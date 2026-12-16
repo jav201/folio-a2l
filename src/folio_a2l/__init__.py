@@ -1,6 +1,6 @@
 """Standalone ASAP2 (.a2l) analyzer and duck-typed folio.plugins v1 entry point.
 
-Zero imports of ``folio``, ``s19_app``, or ``textual`` at import time or during
+Zero imports of host or sibling packages or ``textual`` at import time or during
 plugin discovery, path matching, dossier preview rendering, or unsupported-path
 screen launch attempts.
 """
@@ -70,8 +70,10 @@ class A2LFolioPlugin:
             return None
         try:
             from .screen import A2LInspectorScreen
-        except ModuleNotFoundError:
-            return None
+        except ModuleNotFoundError as exc:
+            if exc.name == f"{__name__}.screen":
+                return None
+            raise
         return A2LInspectorScreen(path=canon, pal=resolve_palette(pal))
 
 

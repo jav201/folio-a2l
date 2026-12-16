@@ -2,7 +2,7 @@
 
 Provides safe palette resolution, cell-width text clipping, horizontal panel
 rules, ASAP2 formatting helpers, proportional Braille dot-matrix bars, and the
-3-row Spatial Memory Atlas without importing ``folio``, ``s19_app``, or
+3-row Spatial Memory Atlas without importing host or sibling packages or
 ``textual``.
 """
 

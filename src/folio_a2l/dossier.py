@@ -1,6 +1,6 @@
 """Lexical A2L path matching and compact Option-B Dossier preview rendering.
 
-Zero imports of ``folio``, ``s19_app``, or ``textual``; uses only Python stdlib
+Zero imports of host or sibling packages or ``textual``; uses only Python stdlib
 and ``rich.text`` / ``rich.cells`` plus ``folio_a2l`` core and render helpers.
 """
 
@@ -85,7 +85,7 @@ def _has_trailing_raw_separator(path: Path) -> bool:
         raw_parts = _RAW_PATHS_DESC.__get__(path)
     except AttributeError:
         return False
-    if not isinstance(raw_parts, list):
+    if type(raw_parts) is not list:
         return False
     for part in reversed(raw_parts):
         if type(part) is str and part:
@@ -185,29 +185,29 @@ def _build_clipped_line(runs: list[tuple[str, str]], width: int) -> Text:
         return line
 
     budget = max(0, width - 1)
-    acc = ""
+    used = 0
     last_style = cleaned[0][1]
 
     for piece, style in cleaned:
         last_style = style
-        candidate = acc + piece
-        if cell_len(candidate) <= budget:
+        piece_w = cell_len(piece)
+        if used + piece_w <= budget:
             line.append(piece, style=style)
-            acc = candidate
+            used += piece_w
             continue
 
         partial_chars: list[str] = []
         for ch in piece:
-            next_acc = acc + ch
-            if cell_len(next_acc) > budget:
+            ch_w = cell_len(ch)
+            if used + ch_w > budget:
                 break
             partial_chars.append(ch)
-            acc = next_acc
+            used += ch_w
         if partial_chars:
             line.append("".join(partial_chars), style=style)
         break
 
-    if width >= 1 and cell_len(acc + "…") <= width:
+    if width >= 1 and used + 1 <= width:
         line.append("…", style=last_style)
 
     return line
@@ -263,14 +263,14 @@ def _wrap_error_lines(
             )
             break
 
-        # Find longest prefix that fits within ``width`` cells.
+        # Find longest prefix that fits within ``width`` cells in O(L) time.
         fit_end = 0
-        acc = ""
+        used = 0
         for idx, ch in enumerate(remaining):
-            next_acc = acc + ch
-            if cell_len(next_acc) > width:
+            ch_w = cell_len(ch)
+            if used + ch_w > width:
                 break
-            acc = next_acc
+            used += ch_w
             fit_end = idx + 1
 
         if fit_end <= 0:

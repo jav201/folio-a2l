@@ -649,6 +649,20 @@ def test_path_rejects_control_bidi_trailing_sep_and_str_subclass() -> None:
         assert coerce_supported_a2l_path(candidate) is None, f"Must reject {raw!r}"
         assert plugin.matches(candidate) is False, f"Plugin must reject {raw!r}"
 
+    # F-9: Exercise real stdlib Path objects with trailing separators / dot segments (T-212).
+    stdlib_trailing: list[Path] = [
+        Path("dir.a2l/"),
+        Path("dir.a2l//"),
+        Path("dir.a2l/."),
+        Path("dir.a2l", "."),
+        Path("dir.a2l/.."),
+        Path("sub/dir.a2l/"),
+    ]
+    for std_bad in stdlib_trailing:
+        assert is_supported_a2l_path(std_bad) is False, f"Must reject stdlib {std_bad!r}"
+        assert coerce_supported_a2l_path(std_bad) is None, f"Must reject stdlib {std_bad!r}"
+        assert plugin.matches(std_bad) is False, f"Plugin must reject stdlib {std_bad!r}"
+
 
 def test_path_matching_performs_zero_filesystem_io(
     monkeypatch: pytest.MonkeyPatch,
@@ -723,10 +737,32 @@ def test_open_screen_malformed_paths_return_none() -> None:
 def test_open_screen_absent_screen_module_returns_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify R-PLG-003 (R-PLG-003/3): absent folio_a2l.screen returns None cleanly."""
+    """Verify R-PLG-003 (R-PLG-003/3): absent folio_a2l.screen returns None; transitive missing dep propagates."""
     monkeypatch.setitem(sys.modules, "folio_a2l.screen", None)
     plugin = create_plugin()
     assert plugin.open_screen(Path("ecu.a2l"), {}) is None
+
+    # F-7: If folio_a2l.screen exists but raises a transitive ModuleNotFoundError
+    # (e.g. missing textual), open_screen must propagate it rather than swallowing it.
+    class _BrokenScreenLoader:
+        def create_module(self, spec: Any) -> None:
+            return None
+
+        def exec_module(self, module: Any) -> None:
+            raise ModuleNotFoundError("No module named 'textual'", name="textual")
+
+    class _BrokenScreenFinder:
+        def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> Any:
+            if fullname == "folio_a2l.screen":
+                import importlib.machinery
+
+                return importlib.machinery.ModuleSpec(fullname, _BrokenScreenLoader())
+            return None
+
+    monkeypatch.delitem(sys.modules, "folio_a2l.screen", raising=False)
+    monkeypatch.setattr(sys, "meta_path", [_BrokenScreenFinder(), *sys.meta_path])
+    with pytest.raises(ModuleNotFoundError, match="textual"):
+        plugin.open_screen(Path("ecu.a2l"), {})
 
 
 def test_open_screen_never_mutates_host_palette(
@@ -910,15 +946,15 @@ def test_dossier_wide_and_dense_enforces_line_and_segment_caps(tmp_path: Path) -
 
 
 def test_dossier_strips_u2028_u2029_and_disables_markup(tmp_path: Path) -> None:
-    """Verify R-PLG-007 (R-PLG-007/6): \\u2028/\\u2029 stripped and Rich markup rendered literally."""
+    """Verify R-PLG-007 (R-PLG-007/6): \\u2028/\\u2029 stripped from rendered fields and Rich markup rendered literally."""
     payload_a2l = (
         "ASAP2_VERSION 1 71\n"
-        '/begin PROJECT PRJ_SAFE "Proj\u2028Split\u2029[bold red]PWN[/]"\n'
+        '/begin PROJECT "PRJ\u2028SPLIT\u2029X" "Proj\u2028Split\u2029[bold red]PWN[/]"\n'
         '  /begin HEADER "Hdr\u2028[bold red]PWN[/]" VERSION "V1\u2028[bold red]PWN[/]\u2029"\n'
         "  /end HEADER\n"
         '  /begin MODULE MOD_SAFE "Mod\u2028[bold red]PWN[/]\u2029"\n'
         '    /begin MOD_PAR "Params"\n'
-        '      /begin MEMORY_SEGMENT SEG_MAIN "Seg\u2028[bold red]PWN[/]\u2029"\n'
+        '      /begin MEMORY_SEGMENT "SEG\u2028MAIN" "Seg\u2028[bold red]PWN[/]\u2029"\n'
         "        DATA FLASH INTERN 0x80000000 0x00000100 -1 -1 -1 -1 -1\n"
         "      /end MEMORY_SEGMENT\n"
         "    /end MOD_PAR\n"
@@ -930,7 +966,7 @@ def test_dossier_strips_u2028_u2029_and_disables_markup(tmp_path: Path) -> None:
         "      AXIS_PTS_X 2 UWORD INDEX_INCR DIRECT\n"
         "      FNC_VALUES 3 UWORD ROW_DIR DIRECT\n"
         "    /end RECORD_LAYOUT\n"
-        '    /begin CHARACTERISTIC Fuel_Curve "Curve\u2028[bold red]PWN[/]\u2029"\n'
+        '    /begin CHARACTERISTIC "CRV\u2028SPLIT\u2029MAP" "Curve\u2028[bold red]PWN[/]\u2029"\n'
         "      CURVE 0x80000010 RL_CURVE_U16 0 CM_PCT 0 100\n"
         "      /begin AXIS_DESCR STD_AXIS N_Eng CM_PCT 8 0 100\n"
         "      /end AXIS_DESCR\n"
@@ -951,6 +987,11 @@ def test_dossier_strips_u2028_u2029_and_disables_markup(tmp_path: Path) -> None:
     hostile_path.write_text(payload_a2l, encoding="utf-8")
     report = analyze_a2l(hostile_path)
 
+    # Anti-vacuous precondition (F-8): confirm \u2028/\u2029 actually entered rendered report fields!
+    assert "\u2028" in report.project_name and "\u2029" in report.project_name
+    assert any("\u2028" in seg.name for seg in report.segments)
+    assert any("\u2028" in sym.name and "\u2029" in sym.name for sym in report.symbols)
+
     # Use all-hex Ledger palette so any named "red" style could only come from markup parsing.
     out = render_dossier_for_path(hostile_path, 80, _LEDGER_PALETTE)
     _assert_bounded_dossier_text(out, 80)
@@ -958,6 +999,8 @@ def test_dossier_strips_u2028_u2029_and_disables_markup(tmp_path: Path) -> None:
 
     assert "\u2028" not in out.plain
     assert "\u2029" not in out.plain
+    assert "PRJSPLITX" in out.plain or "PRJ" in out.plain
+    assert "CRVSPLITMAP" in out.plain or "CRV" in out.plain
     assert "[bold red]PWN[red]" in out.plain, (
         f"Expected literal markup brackets in filename, got:\n{out.plain}"
     )
@@ -1115,3 +1158,25 @@ def test_dossier_error_notice_sanitizes_controls_u2028_and_markup(
         )
     if "PWN" in out_stat_fail.plain:
         assert "[" in out_stat_fail.plain
+
+
+def test_e5_f10_combining_chars_linear_time(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify R-PLG-008 (E5 F-10): heavy combining-char error notice renders in O(L) linear time."""
+    import time
+
+    target = _write_sample_a2l(tmp_path, "heavy_err.a2l")
+    heavy_msg = "A" + ("\u0301" * 15_000) + ("B" * 100)
+
+    def _boom(*args: Any, **kwargs: Any) -> Any:
+        raise ValueError(heavy_msg)
+
+    monkeypatch.setattr("folio_a2l.dossier.analyze_a2l", _boom)
+    t0 = time.perf_counter()
+    out = render_dossier_for_path(target, 48, _LEDGER_PALETTE)
+    elapsed = time.perf_counter() - t0
+    _assert_bounded_dossier_text(out, 48)
+    assert out is not None
+    assert elapsed < 0.5, f"Expected linear O(L) rendering (<0.5s), took {elapsed:.2f}s"

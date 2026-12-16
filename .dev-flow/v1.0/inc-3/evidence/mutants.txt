@@ -1,25 +1,25 @@
 mutant-run: 8 mutant(s)
 R-PLG-001: KILLED
-    [M1 src/folio_a2l/__init__.py] 1 failed, 52 passed in 0.64s
+    [M1 src/folio_a2l/__init__.py] 1 failed, 53 passed in 0.55s
 
 R-PLG-002: KILLED
-    [M2 src/folio_a2l/dossier.py] 2 failed, 51 passed in 0.63s
+    [M2 src/folio_a2l/dossier.py] 2 failed, 52 passed in 0.55s
 
 R-PLG-003: KILLED
-    [M3 src/folio_a2l/__init__.py] 2 failed, 51 passed in 0.72s
+    [M3 src/folio_a2l/__init__.py] 2 failed, 52 passed in 0.60s
 
 R-PLG-004: KILLED
-    [M4 src/folio_a2l/render.py] 3 failed, 50 passed in 0.64s
+    [M4 src/folio_a2l/render.py] 3 failed, 51 passed in 0.56s
 
 R-PLG-005: KILLED
-    [M5 src/folio_a2l/render.py] 11 failed, 42 passed in 0.69s
+    [M5 src/folio_a2l/render.py] 11 failed, 43 passed in 0.59s
 
 R-PLG-006: KILLED
-    [M6 src/folio_a2l/render.py] 1 failed, 52 passed in 0.64s
+    [M6 src/folio_a2l/render.py] 1 failed, 53 passed in 0.55s
 
 R-PLG-007: KILLED
-    [M7 src/folio_a2l/dossier.py] 1 failed, 52 passed in 0.63s
+    [M7 src/folio_a2l/dossier.py] 1 failed, 53 passed in 0.54s
 
 R-PLG-008: KILLED
-    [M8 src/folio_a2l/dossier.py] 3 failed, 50 passed in 0.70s
+    [M8 src/folio_a2l/dossier.py] 4 failed, 50 passed in 0.59s
 
