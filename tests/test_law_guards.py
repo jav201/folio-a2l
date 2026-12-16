@@ -20,7 +20,16 @@ SRC_DIR = REPO_ROOT / "src" / "folio_a2l"
 
 FORBIDDEN_HOST_OR_SIBLING = frozenset({"folio", "s19_app"})
 FORBIDDEN_UI_MODULES = frozenset({"textual"})
-NON_UI_FILENAMES = ("__init__.py", "model.py", "parser.py", "audit.py")
+NON_UI_FILENAMES = (
+    "__init__.py",
+    "model.py",
+    "parser.py",
+    "audit.py",
+    "export_text.py",
+    "export_html.py",
+    "render.py",
+    "dossier.py",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -216,6 +225,10 @@ def test_law_guard_runtime_lazy_imports_subprocess() -> None:
         "import folio_a2l.model\n"
         "import folio_a2l.parser\n"
         "import folio_a2l.audit\n"
+        "import folio_a2l.export_text\n"
+        "import folio_a2l.export_html\n"
+        "import folio_a2l.render\n"
+        "import folio_a2l.dossier\n"
         "leaked = [m for m in ('textual', 'folio', 's19_app') if m in sys.modules]\n"
         "assert not leaked, f'Forbidden modules loaded: {leaked}'\n"
     )
