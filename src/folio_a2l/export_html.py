@@ -1,0 +1,1772 @@
+"""Standalone offline zero-CDN interactive HTML report renderer and exporter for folio-a2l."""
+
+from __future__ import annotations
+
+from collections import Counter
+import html
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+from .export_text import atomic_write_text, validate_output_path
+from .model import A2LReport, sanitize_text
+
+__all__ = (
+    "build_memory_svg",
+    "render_html_report",
+    "export_html_report",
+)
+
+_SVG_WIDTH: float = 1040.0
+_SVG_HEIGHT: int = 158
+_SVG_PAD_X: float = 18.0
+
+
+def _esc_html_raw(text: str) -> str:
+    """HTML-escape ``text`` (all 5 HTML chars plus U+2028/U+2029 line separators)."""
+    return (
+        html.escape(text, quote=True)
+        .replace("\u2028", "&#x2028;")
+        .replace("\u2029", "&#x2029;")
+    )
+
+
+def _esc(value: object) -> str:
+    """Sanitize and HTML-escape arbitrary A2L text including quotes and line separators."""
+    return _esc_html_raw(sanitize_text(value))
+
+
+def _fmt_num(val: float) -> str:
+    """Format an SVG coordinate compactly without unnecessary trailing zeros."""
+    rounded = round(val, 2)
+    if rounded == int(rounded):
+        return str(int(rounded))
+    return f"{rounded:.2f}".rstrip("0").rstrip(".")
+
+
+def _safe_float(value: object, default: float = 0.0) -> float:
+    """Return a finite float or ``default``."""
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        fval = float(value)
+        return fval if math.isfinite(fval) else default
+    return default
+
+
+def _compute_zone_boxes(
+    weights: list[float],
+    *,
+    svg_w: float = _SVG_WIDTH,
+    pad_x: float = _SVG_PAD_X,
+) -> list[tuple[float, float]]:
+    """Compute strictly positive ``(x, width)`` boxes fitting within ``[pad_x, svg_w - pad_x]``.
+
+    Adaptively shrinks inter-box gap down to 0 and minimum box width below 112 px
+    as zone count grows, with proportional weight distribution and a uniform fallback
+    whenever total weight is non-positive or non-finite.
+    """
+    n = len(weights)
+    if n <= 0:
+        return []
+
+    inner_w = max(1.0, svg_w - 2.0 * pad_x)
+    if n == 1:
+        gap = 0.0
+    else:
+        max_gap_budget = inner_w * 0.25
+        ideal_gap = min(10.0, max_gap_budget / (n - 1))
+        per_zone_raw = inner_w / n
+        if per_zone_raw < 20.0:
+            gap = 0.0
+        elif per_zone_raw < 40.0:
+            gap = min(ideal_gap, 4.0)
+        else:
+            gap = ideal_gap
+
+    usable_w = max(1.0, inner_w - gap * max(0, n - 1))
+    avg_w = usable_w / n
+    min_w = 112.0 if avg_w >= 112.0 else avg_w * 0.65
+
+    clean_weights = [
+        float(w) if (isinstance(w, (int, float)) and not isinstance(w, bool) and math.isfinite(w) and w > 0.0) else 0.0
+        for w in weights
+    ]
+    total_weight = sum(clean_weights)
+
+    if total_weight > 0.0 and math.isfinite(total_weight):
+        extra_w = max(0.0, usable_w - min_w * n)
+        raw_widths = [min_w + extra_w * (w / total_weight) for w in clean_weights]
+        raw_sum = sum(raw_widths)
+        scale = usable_w / raw_sum if raw_sum > 0.0 and math.isfinite(raw_sum) else 1.0
+        widths = [w * scale for w in raw_widths]
+    else:
+        widths = [avg_w for _ in range(n)]
+
+    right_bound = svg_w - pad_x
+    boxes: list[tuple[float, float]] = []
+    cursor = pad_x
+    for idx, width in enumerate(widths):
+        x0 = round(cursor, 2)
+        raw_end = right_bound if idx == n - 1 else min(right_bound, cursor + width)
+        x1 = round(raw_end, 2)
+        bw = round(x1 - x0, 2)
+        if bw <= 0.0:
+            bw = round(max(0.01, min(width, svg_w)), 4)
+            x0 = round(min(cursor, svg_w - bw), 4)
+        boxes.append((x0, bw))
+        cursor = raw_end + gap
+
+    return boxes
+
+
+def build_memory_svg(report: A2LReport) -> str:
+    """Build an inline HTML5 SVG proportional memory segment and unmapped-cluster map.
+
+    Omits ``xmlns`` so emitted HTML contains zero ``http://`` or ``https://`` URLs.
+    Guarantees strictly positive ``width > 0`` and ``x + width <= 1040`` for every
+    ``<rect>`` element across any number of zones, and returns a clean empty-state
+    paragraph when both ``segments`` and ``unmapped_ranges`` are empty.
+    """
+    zones: list[dict[str, Any]] = []
+
+    for ur in report.unmapped_ranges:
+        if not isinstance(ur, dict):
+            continue
+        start = int(ur.get("start", 0) or 0)
+        end = int(ur.get("end", start) or start)
+        if end < start:
+            end = start
+        effective_end = max(end, start + 1)
+        count = max(0, int(ur.get("count", 0) or 0))
+        ovl = sum(
+            1
+            for sym in report.symbols
+            if sym.address is not None
+            and start <= sym.address < effective_end
+            and sym.overlap_count > 0
+        )
+        zones.append(
+            {
+                "name": f"UNMAPPED 0x{start:X}",
+                "kind": "UNMAPPED",
+                "base": start,
+                "end": end,
+                "size": max(1, end - start),
+                "tags": count,
+                "occ_pct": 100.0,
+                "ovl": ovl,
+                "filter_seg": "(unmapped)",
+            }
+        )
+
+    for seg in report.segments:
+        zones.append(
+            {
+                "name": sanitize_text(seg.name),
+                "kind": sanitize_text(seg.kind),
+                "base": int(seg.base),
+                "end": int(seg.end),
+                "size": max(0, int(seg.size)),
+                "tags": max(0, int(seg.tag_count)),
+                "occ_pct": _safe_float(seg.occupancy_pct, 0.0),
+                "ovl": max(0, int(seg.overlap_count)),
+                "filter_seg": seg.name,
+            }
+        )
+
+    if not zones:
+        return '<p class="muted">No MEMORY_SEGMENT or addressed symbols declared.</p>'
+
+    zones.sort(key=lambda z: (int(z["base"]), str(z["name"])))
+    weights = [float(max(0, int(z["tags"])) + 4) for z in zones]
+    boxes = _compute_zone_boxes(weights, svg_w=_SVG_WIDTH, pad_x=_SVG_PAD_X)
+
+    parts: list[str] = [
+        f'<svg class="mem-svg" viewBox="0 0 {int(_SVG_WIDTH)} {_SVG_HEIGHT}" '
+        'role="img" aria-label="A2L Memory Segment Map">',
+        "<defs>",
+    ]
+
+    for idx, (x, bw) in enumerate(boxes):
+        clip_pad = min(4.0, bw * 0.15)
+        clip_x = round(x + clip_pad, 2)
+        clip_w = round(max(bw - 2.0 * clip_pad, bw * 0.5), 2)
+        if clip_w <= 0.0:
+            clip_x = x
+            clip_w = bw
+        elif clip_x + clip_w > _SVG_WIDTH:
+            clip_w = round(max(0.01, _SVG_WIDTH - clip_x), 2)
+        clip_rx = min(6.0, clip_w * 0.25)
+        parts.append(
+            f'<clipPath id="seg-clip-{idx}">'
+            f'<rect x="{_fmt_num(clip_x)}" y="28" width="{_fmt_num(clip_w)}" '
+            f'height="82" rx="{_fmt_num(clip_rx)}" />'
+            "</clipPath>"
+        )
+
+    parts.append("</defs>")
+    parts.append(
+        '<text x="18" y="18" class="svg-kicker">'
+        "ADDRESS SPACE MAP (CLICK ANY BLOCK TO FILTER SYMBOLS)"
+        "</text>"
+    )
+
+    total_symbols = max(1, len(report.symbols))
+    last_axis_x = -1e9
+    last_idx = len(zones) - 1
+
+    for idx, (zone, (x, bw)) in enumerate(zip(zones, boxes)):
+        zkind = str(zone["kind"])
+        zname_raw = str(zone["name"])
+        fseg = _esc_html_raw(str(zone["filter_seg"]))
+        tags = int(zone["tags"])
+        ovl = int(zone["ovl"])
+        base = int(zone["base"])
+        end = int(zone["end"])
+        fill_cls = (
+            "seg-unmap"
+            if zkind == "UNMAPPED"
+            else ("seg-flash" if zkind == "FLASH" else "seg-ext")
+        )
+
+        title_budget = max(4, int((bw - (58.0 if ovl > 0 and bw >= 70.0 else 18.0)) // 7))
+        lbl = (
+            zname_raw
+            if len(zname_raw) <= title_budget
+            else zname_raw[: max(3, title_budget - 1)] + "…"
+        )
+        meta_raw = f"{zkind} · {tags}t" if bw < 150.0 else f"{zkind} · {tags} syms"
+        end_inclusive = max(base, end - 1) if end > base else base
+        addr_raw = (
+            f"0x{base:08X}..0x{end_inclusive:08X}"
+            if bw >= 190.0
+            else f"0x{base:08X}"
+        )
+        tooltip = (
+            f"{zname_raw} ({zkind}) 0x{base:08X}..0x{end_inclusive:08X} · "
+            f"{tags} symbol(s) · {ovl} overlap(s)"
+        )
+
+        box_rx = min(8.0, bw * 0.25)
+        parts.append(f'<g class="svg-seg" data-seg="{fseg}" tabindex="0" role="button">')
+        parts.append(f"<title>{_esc_html_raw(tooltip)}</title>")
+        parts.append(
+            f'<rect x="{_fmt_num(x)}" y="28" width="{_fmt_num(bw)}" height="82" '
+            f'rx="{_fmt_num(box_rx)}" class="seg-box {fill_cls}" />'
+        )
+        parts.append(f'<g clip-path="url(#seg-clip-{idx})">')
+
+        if tags > 0:
+            occ_pad = min(6.0, bw * 0.15)
+            occ_max = round(bw - 2.0 * occ_pad, 2)
+            if occ_max > 0.0:
+                ratio = min(1.0, max(0.14, (tags / total_symbols) * 2.2))
+                occ_w = round(min(occ_max, max(min(8.0, occ_max), occ_max * ratio)), 2)
+                occ_x = round(x + occ_pad, 2)
+                if occ_w > 0.0 and occ_x + occ_w <= _SVG_WIDTH:
+                    occ_rx = min(4.0, occ_w * 0.25)
+                    parts.append(
+                        f'<rect x="{_fmt_num(occ_x)}" y="86" width="{_fmt_num(occ_w)}" '
+                        f'height="18" rx="{_fmt_num(occ_rx)}" class="seg-fill {fill_cls}" />'
+                    )
+
+        if ovl > 0:
+            if bw >= 54.0:
+                pill_w = 42.0
+                pill_x = round(x + bw - 48.0, 2)
+            else:
+                pill_pad = min(4.0, bw * 0.1)
+                pill_w = round(min(42.0, max(bw - 2.0 * pill_pad, bw * 0.5)), 2)
+                pill_x = round(max(x, x + bw - pill_pad - pill_w), 2)
+            if pill_w <= 0.0:
+                pill_w = bw
+                pill_x = x
+            if pill_x + pill_w > _SVG_WIDTH:
+                pill_w = round(max(0.01, _SVG_WIDTH - pill_x), 2)
+            pill_cx = round(pill_x + pill_w / 2.0, 2)
+            pill_rx = min(4.0, pill_w * 0.25)
+            parts.append(
+                f'<rect x="{_fmt_num(pill_x)}" y="34" width="{_fmt_num(pill_w)}" '
+                f'height="18" rx="{_fmt_num(pill_rx)}" class="seg-ovl-pill" />'
+            )
+            parts.append(
+                f'<text x="{_fmt_num(pill_cx)}" y="47" text-anchor="middle" '
+                f'class="svg-ovl-txt">▲{ovl}</text>'
+            )
+
+        txt_x = round(x + min(10.0, bw * 0.2), 2)
+        parts.append(
+            f'<text x="{_fmt_num(txt_x)}" y="48" class="svg-seg-name">'
+            f"{_esc_html_raw(lbl)}</text>"
+        )
+        parts.append(
+            f'<text x="{_fmt_num(txt_x)}" y="65" class="svg-seg-meta">'
+            f"{_esc_html_raw(meta_raw)}</text>"
+        )
+        parts.append(
+            f'<text x="{_fmt_num(txt_x)}" y="80" class="svg-seg-addr">'
+            f"{_esc_html_raw(addr_raw)}</text>"
+        )
+        parts.append("</g>")
+
+        axis_x = round(min(x + 4.0, _SVG_WIDTH - 76.0), 2)
+        if bw >= 62.0 or idx == 0 or (axis_x - last_axis_x >= 78.0 and (idx == last_idx or _SVG_WIDTH - axis_x >= 86.0)):
+            parts.append(
+                f'<text x="{_fmt_num(axis_x)}" y="128" class="svg-axis">'
+                f"0x{base:08X}</text>"
+            )
+            last_axis_x = axis_x
+
+        parts.append("</g>")
+
+    parts.append(
+        '<text x="18" y="148" class="svg-legend">'
+        "Cyan: FLASH segment   ·   Amber: Unmapped addresses outside MEMORY_SEGMENT   ·   "
+        "Red ▲: Overlapping address spans   ·   Muted: NOT_IN_ECU"
+        "</text>"
+    )
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
+def _serialize_embedded_json(payload: dict[str, Any]) -> str:
+    """Serialize payload as strict RFC 8259 JSON safe for inline HTML ``<script>`` embedding."""
+    raw = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+    return (
+        raw.replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+def _build_payload(
+    report: A2LReport,
+    sev_counts: Counter[str],
+    code_counts: Counter[str],
+) -> dict[str, Any]:
+    """Build the complete JSON-safe structured explorer payload without mutating ``report``."""
+    data = report.to_dict()
+    return {
+        "meta": {
+            "filename": data.get("filename", ""),
+            "path": data.get("path", ""),
+            "size_bytes": data.get("size_bytes", 0),
+            "line_count": data.get("line_count", 0),
+            "parse_ms": data.get("parse_ms", 0.0),
+            "asap2_version": data.get("asap2_version", ""),
+            "project_name": data.get("project_name", ""),
+            "project_comment": data.get("project_comment", ""),
+            "header_comment": data.get("header_comment", ""),
+            "header_version": data.get("header_version", ""),
+            "project_no": data.get("project_no", ""),
+            "module_name": data.get("module_name", ""),
+            "mod_common": data.get("mod_common", {}),
+            "mod_par": data.get("mod_par", {"system_constants": []}),
+            "kind_counts": data.get("kind_counts", {}),
+            "region_counts": data.get("region_counts", {}),
+            "section_counts": data.get("section_counts", {}),
+            "sev_counts": dict(sev_counts),
+            "code_counts": dict(code_counts),
+        },
+        "segments": data.get("segments", []),
+        "unmapped_ranges": data.get("unmapped_ranges", []),
+        "symbols": data.get("symbols", []),
+        "groups": data.get("groups", []),
+        "functions": data.get("functions", []),
+        "compu_methods": data.get("compu_methods", []),
+        "record_layouts": data.get("record_layouts", []),
+        "protocol": data.get("protocol", {}),
+        "findings": data.get("findings", []),
+    }
+
+
+_REPORT_CSS = r"""
+  :root, html[data-theme="dark"] {
+    --bg: #0D0D0D;
+    --panel: #16181D;
+    --elevated: #1F232B;
+    --border: #2C323E;
+    --ink: #F2F2F2;
+    --dim: #9AA4B5;
+    --accent: #FF8A3D;
+    --accent-soft: rgba(255, 138, 61, 0.16);
+    --source: #5CB8E4;
+    --source-soft: rgba(92, 184, 228, 0.16);
+    --ready: #7BC96F;
+    --ready-soft: rgba(123, 201, 111, 0.15);
+    --warn: #FFB000;
+    --warn-soft: rgba(255, 176, 0, 0.16);
+    --alert: #FF5C5C;
+    --alert-soft: rgba(255, 92, 92, 0.16);
+    --code-bg: #101217;
+    --selected: #2D2118;
+  }
+  html[data-theme="light"] {
+    --bg: #EAE2D0;
+    --panel: #F6F1E6;
+    --elevated: #E4DAC4;
+    --border: #C4B89E;
+    --ink: #1C1A15;
+    --dim: #5E584B;
+    --accent: #23438C;
+    --accent-soft: rgba(35, 67, 140, 0.13);
+    --source: #1B6B6B;
+    --source-soft: rgba(27, 107, 107, 0.13);
+    --ready: #2B6E3A;
+    --ready-soft: rgba(43, 110, 58, 0.13);
+    --warn: #9A5B00;
+    --warn-soft: rgba(154, 91, 0, 0.14);
+    --alert: #B32424;
+    --alert-soft: rgba(179, 36, 36, 0.14);
+    --code-bg: #EDE6D6;
+    --selected: #DCD0B8;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    line-height: 1.48;
+  }
+  .mono { font-family: "DejaVu Sans Mono", "JetBrains Mono", Consolas, monospace; }
+  .muted { color: var(--dim); }
+
+  /* Top sticky header */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 18px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand-pill {
+    background: var(--accent);
+    color: #0D0D0D;
+    font-weight: 800;
+    font-size: 12px;
+    padding: 3px 9px;
+    border-radius: 5px;
+    letter-spacing: 0.04em;
+  }
+  html[data-theme="light"] .brand-pill { color: #FFFFFF; }
+  .topbar-title { font-weight: 700; font-size: 15px; }
+  .topbar-sub { font-size: 12px; color: var(--dim); }
+  .omnibox-wrap { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: 1 1 260px; max-width: 460px; }
+  .omnibox {
+    width: 100%;
+    padding: 6px 11px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .omnibox:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+  .btn {
+    padding: 6px 11px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--elevated);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--accent); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-accent { background: var(--accent); color: #0D0D0D; border-color: var(--accent); }
+  html[data-theme="light"] .btn-accent { color: #FFFFFF; }
+
+  /* Shell layout */
+  .shell {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    min-height: calc(100vh - 52px);
+  }
+  .sidebar {
+    position: sticky;
+    top: 52px;
+    height: calc(100vh - 52px);
+    overflow-y: auto;
+    padding: 16px 12px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+  }
+  .toc-hdr {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--dim);
+    margin: 8px 8px 6px;
+    text-transform: uppercase;
+  }
+  .toc-link {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 7px 10px;
+    margin: 2px 0;
+    border-radius: 6px;
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 13px;
+  }
+  .toc-link:hover, .toc-link.active { background: var(--selected); color: var(--accent); }
+  .toc-badge {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: var(--elevated);
+    color: var(--dim);
+  }
+  .toc-badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .main { padding: 20px 26px 64px; max-width: 1380px; }
+
+  /* Sections & cards */
+  section.block {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px;
+    margin-bottom: 20px;
+    scroll-margin-top: 66px;
+  }
+  .sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+  .sec-head h2 { margin: 0; font-size: 17px; color: var(--accent); }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .kpi-card {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .kpi-lbl { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi-val { font-size: 20px; font-weight: 800; margin-top: 2px; }
+  .kpi-sub { font-size: 11px; color: var(--dim); margin-top: 2px; }
+  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  .subcard {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .subcard h3 { margin: 0 0 10px; font-size: 13px; color: var(--source); text-transform: uppercase; letter-spacing: 0.05em; }
+
+  /* Kind bars */
+  .kbar-row {
+    display: grid;
+    grid-template-columns: 118px 1fr 94px;
+    align-items: center;
+    gap: 10px;
+    margin: 6px 0;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+  .kbar-row:hover { background: var(--elevated); }
+  .kbar-lbl { font-size: 12px; font-weight: 700; }
+  .kbar-track { height: 10px; background: var(--elevated); border-radius: 5px; overflow: hidden; }
+  .kbar-fill { height: 100%; border-radius: 5px; }
+  .bar-accent { background: var(--accent); }
+  .bar-cyan { background: var(--source); }
+  .bar-green { background: var(--ready); }
+  .bar-warn { background: var(--warn); }
+  .kbar-val { font-size: 12px; text-align: right; }
+
+  /* SVG Memory Map */
+  .mem-svg { width: 100%; height: auto; display: block; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 14px; }
+  .svg-kicker { fill: var(--dim); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; }
+  .svg-seg { cursor: pointer; }
+  .svg-seg:hover .seg-box, .svg-seg:focus .seg-box { stroke-width: 2.2; }
+  .seg-box { fill: var(--panel); stroke-width: 1.4; }
+  .seg-box.seg-flash { stroke: var(--source); }
+  .seg-box.seg-unmap { stroke: var(--warn); }
+  .seg-box.seg-ext { stroke: var(--dim); }
+  .seg-fill.seg-flash { fill: var(--source); opacity: 0.85; }
+  .seg-fill.seg-unmap { fill: var(--warn); opacity: 0.85; }
+  .seg-fill.seg-ext { fill: var(--dim); opacity: 0.6; }
+  .seg-ovl-pill { fill: var(--alert); }
+  .svg-ovl-txt { fill: #0D0D0D; font-size: 10px; font-weight: 800; }
+  .svg-seg-name { fill: var(--ink); font-size: 12px; font-weight: 700; }
+  .svg-seg-meta { fill: var(--dim); font-size: 11px; }
+  .svg-seg-addr { fill: var(--source); font-size: 10px; font-family: monospace; }
+  .svg-axis { fill: var(--dim); font-size: 10px; font-family: monospace; }
+  .svg-legend { fill: var(--dim); font-size: 10.5px; }
+
+  /* Tables, pills, filters */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .chip {
+    padding: 4px 10px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--elevated);
+    color: var(--ink);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .chip.active { background: var(--accent); color: #0D0D0D; border-color: var(--accent); font-weight: 700; }
+  html[data-theme="light"] .chip.active { color: #FFFFFF; }
+  .chip.warn.active { background: var(--warn); color: #0D0D0D; border-color: var(--warn); }
+  .chip.alert.active { background: var(--alert); color: #0D0D0D; border-color: var(--alert); }
+  .input-sm {
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 12.5px;
+    min-width: 210px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 7px 9px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); background: var(--elevated); }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { color: var(--accent); }
+  tbody tr.clickable { cursor: pointer; }
+  tbody tr.clickable:hover { background: var(--elevated); }
+  tbody tr.selected-row { background: var(--selected); }
+  .pill {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .p-accent { background: var(--accent-soft); color: var(--accent); }
+  .p-source { background: var(--source-soft); color: var(--source); }
+  .p-ready { background: var(--ready-soft); color: var(--ready); }
+  .p-warn { background: var(--warn-soft); color: var(--warn); }
+  .p-alert { background: var(--alert-soft); color: var(--alert); }
+  .p-dim { background: var(--elevated); color: var(--dim); }
+
+  /* Pinned parameter detail drawer */
+  .detail-drawer {
+    margin-top: 14px;
+    background: var(--bg);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
+  pre.a2l-code {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow-x: auto;
+    font-size: 11.5px;
+    line-height: 1.42;
+    max-height: 280px;
+  }
+  .sym-jump {
+    display: inline-block;
+    margin: 2px 4px 2px 0;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: var(--source-soft);
+    color: var(--source);
+    font-size: 11.5px;
+    font-family: monospace;
+    cursor: pointer;
+    border: none;
+  }
+  .sym-jump:hover { background: var(--accent); color: #0D0D0D; }
+  details.tree-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 12px;
+    margin-bottom: 8px;
+  }
+  details.tree-card summary { cursor: pointer; font-weight: 700; font-size: 13px; }
+  .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; font-size: 12px; color: var(--dim); }
+
+  @media (max-width: 920px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+  }
+  @media print {
+    .topbar, .sidebar, .toolbar, .pager, .btn { display: none !important; }
+    .shell { display: block; }
+    section.block { break-inside: avoid; border: 1px solid #999; }
+  }
+"""
+
+_REPORT_JS_BODY = r"""
+"use strict";
+const state = {
+  symQuery: "",
+  symKind: "ALL",
+  symSeg: "ALL",
+  symIssuesOnly: false,
+  symOvlOnly: false,
+  symSort: "address",
+  symAsc: true,
+  symPage: 0,
+  pageSize: 20,
+  selectedSym: null,
+  treeTab: "groups",
+  compuQuery: "",
+  compuUnused: false,
+  rlQuery: "",
+  rlUnused: false,
+  auditCode: "ALL",
+};
+
+const ESC_MAP = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC_MAP[c]);
+
+const fmtHex = (v) => {
+  if (v === null || v === undefined) return "—";
+  const num = Number(v);
+  if (!Number.isFinite(num)) return "—";
+  const sign = num < 0 ? "-" : "";
+  return sign + "0x" + Math.abs(Math.trunc(num)).toString(16).toUpperCase().padStart(8, "0");
+};
+
+const fmtCsvHex = (v) => {
+  if (v === null || v === undefined) return "";
+  const num = Number(v);
+  if (!Number.isFinite(num)) return "";
+  const sign = num < 0 ? "-" : "";
+  return sign + "0x" + Math.abs(Math.trunc(num)).toString(16).toUpperCase().padStart(8, "0");
+};
+
+const fmtBytes = (n) => {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return "0 B";
+  return num >= 1048576
+    ? (num / 1048576).toFixed(1) + " MiB"
+    : num >= 1024
+      ? (num / 1024).toFixed(1) + " KiB"
+      : num + " B";
+};
+
+const FINITE_LIMIT_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const CSV_HEADERS = [
+  "name",
+  "section",
+  "kind",
+  "address",
+  "length",
+  "datatype",
+  "segment",
+  "memory_region",
+  "compu_method",
+  "record_layout",
+  "unit",
+  "lower_limit",
+  "upper_limit",
+  "groups",
+  "functions",
+  "issues",
+];
+
+function isFiniteNumericLimit(val) {
+  if (!FINITE_LIMIT_RE.test(val)) return false;
+  return Number.isFinite(Number(val));
+}
+
+function neutralizeCsvCell(raw, isLimitCol) {
+  const s = String(raw ?? "");
+  if (!s) return "";
+  if (isLimitCol && isFiniteNumericLimit(s)) return s;
+  const first = s.charAt(0);
+  const trimmed = s.replace(/^[ \t\r\n]+/, "");
+  const trimmedFirst = trimmed.charAt(0);
+  if (
+    first === "=" || first === "+" || first === "-" || first === "@" ||
+    first === "\t" || first === "\r" || first === "\n" ||
+    trimmedFirst === "=" || trimmedFirst === "+" || trimmedFirst === "-" || trimmedFirst === "@"
+  ) {
+    return "'" + s;
+  }
+  return s;
+}
+
+function quoteCsvCell(val) {
+  const s = String(val);
+  if (/[",\r\n]/.test(s)) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  return s;
+}
+
+function buildCsvSlice(rows) {
+  const lines = [CSV_HEADERS.map(quoteCsvCell).join(",")];
+  for (const r of rows) {
+    const rawCells = [
+      r.name,
+      r.section,
+      r.kind,
+      fmtCsvHex(r.address),
+      r.length === null || r.length === undefined ? "" : String(r.length),
+      r.datatype,
+      r.segment_name,
+      r.memory_region,
+      r.compu_method,
+      r.record_layout,
+      r.unit,
+      r.lower_limit,
+      r.upper_limit,
+      (r.groups || []).join(";"),
+      (r.functions || []).join(";"),
+      (r.issue_codes || []).join(";"),
+    ];
+    const encoded = rawCells.map((val, idx) => {
+      const isLimit = idx === 11 || idx === 12;
+      return quoteCsvCell(neutralizeCsvCell(val, isLimit));
+    });
+    lines.push(encoded.join(","));
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+function kindPill(k) {
+  const cls = ["CURVE", "MAP", "CUBOID", "CUBE_4", "CUBE_5"].includes(k)
+    ? "p-accent"
+    : k === "MEASUREMENT"
+      ? "p-source"
+      : k === "AXIS_PTS"
+        ? "p-warn"
+        : "p-ready";
+  return `<span class="pill ${cls}">${esc(k)}</span>`;
+}
+
+function renderSegments() {
+  const tb = document.getElementById("segTableBody");
+  let rows = (REPORT.segments || []).map((s) => {
+    const endAddr = Number(s.size) > 0 ? Math.max(Number(s.base), Number(s.end) - 1) : Number(s.base);
+    return `
+    <tr class="clickable" data-filter-seg="${esc(s.name)}">
+      <td class="mono"><strong>${esc(s.name)}</strong></td>
+      <td class="mono muted">${esc(s.usage)}</td>
+      <td><span class="pill ${s.kind === "FLASH" ? "p-source" : "p-dim"}">${esc(s.kind)}</span></td>
+      <td class="mono">${fmtHex(s.base)}</td>
+      <td class="mono">${fmtHex(endAddr)}</td>
+      <td class="mono">${fmtBytes(s.size)}</td>
+      <td class="mono">${esc(s.tag_count)}</td>
+      <td class="mono">${fmtBytes(s.occupied_bytes)} (${esc(s.occupancy_pct)}%)</td>
+      <td>${Number(s.overlap_count) > 0 ? `<span class="pill p-alert">▲ ${esc(s.overlap_count)}</span>` : `<span class="pill p-ready">clean</span>`}</td>
+      <td class="mono muted">L${esc(s.line_start)}</td>
+    </tr>`;
+  }).join("");
+
+  for (const ur of (REPORT.unmapped_ranges || [])) {
+    const start = Number(ur.start ?? 0);
+    const end = Number(ur.end ?? start);
+    const endInc = Math.max(start, end - 1);
+    const span = Math.max(1, end - start);
+    rows += `
+    <tr class="clickable" data-filter-seg="(unmapped)">
+      <td class="mono" style="color:var(--warn)"><strong>!UNMAPPED_CLUSTER</strong></td>
+      <td class="muted">OUTSIDE</td>
+      <td><span class="pill p-warn">UNMAPPED</span></td>
+      <td class="mono">${fmtHex(start)}</td>
+      <td class="mono">${fmtHex(endInc)}</td>
+      <td class="mono">${fmtBytes(span)}</td>
+      <td class="mono">${esc(ur.count ?? 0)}</td>
+      <td class="muted">outside segments</td>
+      <td><span class="pill p-warn">? check</span></td>
+      <td class="muted">—</td>
+    </tr>`;
+  }
+
+  if (!rows) {
+    rows = `<tr><td colspan="10" class="muted">No MEMORY_SEGMENT or unmapped clusters declared.</td></tr>`;
+  }
+
+  tb.innerHTML = rows;
+  tb.querySelectorAll("tr[data-filter-seg]").forEach((tr) => {
+    tr.addEventListener("click", () => filterBySegment(tr.dataset.filterSeg));
+  });
+  document.querySelectorAll(".svg-seg").forEach((g) => {
+    g.addEventListener("click", () => filterBySegment(g.dataset.seg));
+    g.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        filterBySegment(g.dataset.seg);
+      }
+    });
+  });
+}
+
+function filterBySegment(segName) {
+  state.symSeg = segName;
+  state.symPage = 0;
+  const segSel = document.getElementById("symSegSel");
+  if (segSel) segSel.value = segName;
+  renderSymbols();
+  document.getElementById("sec-symbols").scrollIntoView({ behavior: "smooth" });
+}
+
+function jumpToSymbol(symName) {
+  const found = (REPORT.symbols || []).find((s) => s.name === symName);
+  if (!found) return;
+  state.symQuery = "";
+  state.symKind = "ALL";
+  state.symSeg = "ALL";
+  state.symIssuesOnly = false;
+  state.symOvlOnly = false;
+  state.selectedSym = found.name;
+  document.getElementById("symSearch").value = "";
+  document.getElementById("symKindSel").value = "ALL";
+  document.getElementById("symSegSel").value = "ALL";
+  document.getElementById("symIssueChip").classList.remove("active");
+  document.getElementById("symOvlChip").classList.remove("active");
+  const filtered = getFilteredSymbols();
+  const idx = filtered.findIndex((s) => s.name === found.name);
+  if (idx >= 0) state.symPage = Math.floor(idx / state.pageSize);
+  renderSymbols();
+  document.getElementById("symDetailDrawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function getFilteredSymbols() {
+  const q = state.symQuery.trim().toLowerCase();
+  const list = (REPORT.symbols || []).filter((s) => {
+    if (state.symKind !== "ALL" && s.kind !== state.symKind) return false;
+    if (state.symSeg !== "ALL" && s.segment_name !== state.symSeg) return false;
+    if (state.symIssuesOnly && (s.issue_codes || []).length === 0) return false;
+    if (state.symOvlOnly && Number(s.overlap_count) === 0) return false;
+    if (q) {
+      const hay = [
+        s.name,
+        s.description,
+        fmtHex(s.address),
+        s.compu_method,
+        s.record_layout,
+        s.unit,
+        (s.groups || []).join(" "),
+        (s.functions || []).join(" "),
+        (s.issue_codes || []).join(" "),
+      ].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const dir = state.symAsc ? 1 : -1;
+  list.sort((a, b) => {
+    const isNum = state.symSort === "address" || state.symSort === "length";
+    const va = a[state.symSort] ?? (isNum ? -1 : "");
+    const vb = b[state.symSort] ?? (isNum ? -1 : "");
+    if (va < vb) return -1 * dir;
+    if (va > vb) return 1 * dir;
+    return 0;
+  });
+  return list;
+}
+
+function renderDetailDrawer(sym) {
+  const host = document.getElementById("symDetailDrawer");
+  if (!sym) {
+    host.innerHTML = `<div class="muted">Select any symbol row above to inspect its full technical card, COMPU_METHOD formula, RECORD_LAYOUT, axes, cross-references, and raw A2L snippet.</div>`;
+    return;
+  }
+  const cm = (REPORT.compu_methods || []).find((c) => c.name === sym.compu_method);
+  const rl = (REPORT.record_layouts || []).find((r) => r.name === sym.record_layout);
+  const axes = sym.axes || [];
+  const axesHtml = axes.length
+    ? axes.map((ax) => `<div class="mono" style="font-size:11.5px;margin:2px 0">• ${esc(ax)}</div>`).join("")
+    : `<span class="muted">Scalar / no axes</span>`;
+  const peers = sym.overlap_with || [];
+  const peersHtml = peers.length
+    ? peers.map((p) => `<button class="sym-jump" type="button" data-jump="${esc(p)}">${esc(p)}</button>`).join("")
+    : `<span class="pill p-ready">No overlaps</span>`;
+  const cmTabHtml = cm && (cm.tab_entries || []).length
+    ? `<div class="mono muted" style="font-size:11px;margin-top:4px">${cm.tab_entries.slice(0, 6).map(esc).join(" · ")}</div>`
+    : "";
+  const extraMeta = [
+    sym.access ? `Access: ${sym.access}` : "",
+    sym.virtual ? "VIRTUAL" : "",
+    sym.symbol_link ? `Link: ${sym.symbol_link}` : "",
+    sym.display_identifier ? `Display: ${sym.display_identifier}` : "",
+  ].filter(Boolean).join(" · ");
+  const issues = sym.issue_codes || [];
+
+  host.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+      <div>${kindPill(sym.kind)} <strong class="mono" style="font-size:14px;margin-left:6px">${esc(sym.name)}</strong>
+        <span class="muted mono" style="margin-left:8px">L${esc(sym.line_start)}..${esc(sym.line_end)}</span></div>
+      <div>${issues.map((c) => `<span class="pill ${c.includes("OVERLAP") ? "p-alert" : "p-warn"}" style="margin-left:4px">${esc(c)}</span>`).join("") || `<span class="pill p-ready">CLEAN</span>`}</div>
+    </div>
+    ${sym.description ? `<div class="muted" style="font-style:italic;margin-top:4px">&quot;${esc(sym.description)}&quot;</div>` : ""}
+    ${extraMeta ? `<div class="mono muted" style="font-size:11.5px;margin-top:4px">${esc(extraMeta)}</div>` : ""}
+    <div class="detail-grid">
+      <div class="subcard">
+        <h3>Address &amp; Storage</h3>
+        <div class="mono" style="font-size:12px">ECU Addr: <strong>${fmtHex(sym.address)}</strong> (${sym.length !== null && sym.length !== undefined ? esc(sym.length) : "?"} B)</div>
+        <div class="mono" style="font-size:12px">Segment : ${esc(sym.segment_name)} [${esc(sym.memory_region)}]</div>
+        <div class="mono" style="font-size:12px">Datatype: ${esc(sym.datatype || "via RECORD_LAYOUT")} · ${esc(sym.endian || "n/a")}</div>
+        <div class="mono" style="font-size:12px">Limits  : [${esc(sym.lower_limit)} .. ${esc(sym.upper_limit)}] ${esc(sym.unit)}</div>
+      </div>
+      <div class="subcard">
+        <h3>Conversion &amp; Layout</h3>
+        <div class="mono" style="font-size:12px">COMPU : <strong>${esc(sym.compu_method || "NO_COMPU_METHOD")}</strong></div>
+        <div class="mono muted" style="font-size:11.5px">${cm ? esc(cm.conversion_type + " · " + cm.formula_summary) : "—"}</div>
+        ${cmTabHtml}
+        <div class="mono" style="font-size:12px;margin-top:6px">LAYOUT: <strong>${esc(sym.record_layout || "—")}</strong></div>
+        <div class="mono muted" style="font-size:11.5px">${rl ? esc(rl.deposit_summary) : "—"}</div>
+      </div>
+      <div class="subcard">
+        <h3>Axes, Groups &amp; Overlaps</h3>
+        ${axesHtml}
+        <div style="margin-top:6px;font-size:12px"><span class="muted">Groups:</span> ${esc((sym.groups || []).join(", ") || "—")}</div>
+        <div style="font-size:12px"><span class="muted">Funcs :</span> ${esc((sym.functions || []).join(", ") || "—")}</div>
+        <div style="margin-top:6px;font-size:12px"><span class="muted">Overlap peers:</span> ${peersHtml}</div>
+      </div>
+    </div>
+    ${sym.raw_snippet ? `<div style="margin-top:10px"><span class="muted mono" style="font-size:11px">RAW A2L BLOCK (L${esc(sym.line_start)}..${esc(sym.line_end)})</span><pre class="a2l-code mono">${esc(sym.raw_snippet)}</pre></div>` : ""}
+  `;
+  host.querySelectorAll("button[data-jump]").forEach((btn) => {
+    btn.addEventListener("click", () => jumpToSymbol(btn.dataset.jump));
+  });
+}
+
+function renderSymbols() {
+  const filtered = getFilteredSymbols();
+  const maxPage = Math.max(0, Math.ceil(filtered.length / state.pageSize) - 1);
+  if (state.symPage > maxPage) state.symPage = maxPage;
+  const start = state.symPage * state.pageSize;
+  const slice = filtered.slice(start, start + state.pageSize);
+
+  if (!state.selectedSym || !filtered.some((s) => s.name === state.selectedSym)) {
+    const pref = slice[0] || null;
+    state.selectedSym = pref ? pref.name : null;
+  }
+
+  document.getElementById("symCountBadge").textContent = `${filtered.length} / ${(REPORT.symbols || []).length} shown`;
+  document.getElementById("symPagerInfo").textContent = filtered.length
+    ? `Rows ${start + 1}–${Math.min(filtered.length, start + state.pageSize)} of ${filtered.length} (Page ${state.symPage + 1}/${maxPage + 1})`
+    : "No matching symbols";
+
+  const prevBtn = document.getElementById("symPrevBtn");
+  const nextBtn = document.getElementById("symNextBtn");
+  prevBtn.disabled = state.symPage <= 0;
+  nextBtn.disabled = state.symPage >= maxPage;
+
+  const tb = document.getElementById("symTableBody");
+  if (!slice.length) {
+    tb.innerHTML = `<tr><td colspan="8" class="muted">No symbols match the current filter.</td></tr>`;
+  } else {
+    tb.innerHTML = slice.map((s) => {
+      const sel = s.name === state.selectedSym ? "selected-row" : "";
+      const flags = (s.issue_codes || []).map((c) => `<span class="pill ${c.includes("OVERLAP") ? "p-alert" : "p-warn"}">${esc(c.replace("_ADDR", ""))}</span>`).join(" ");
+      const lenStr = s.length !== null && s.length !== undefined ? esc(s.length) + "B" : "—";
+      return `
+        <tr class="clickable ${sel}" data-sym="${esc(s.name)}">
+          <td class="mono"><strong>${esc(s.name)}</strong></td>
+          <td>${kindPill(s.kind)}</td>
+          <td class="mono">${fmtHex(s.address)}</td>
+          <td class="mono">${lenStr}</td>
+          <td class="mono ${s.segment_name === "(unmapped)" ? "muted" : ""}">${esc(s.segment_name)}</td>
+          <td class="mono muted">${esc(s.compu_method || "—")}</td>
+          <td class="mono muted">${esc(s.lower_limit)}..${esc(s.upper_limit)} ${esc(s.unit)}</td>
+          <td>${flags || `<span class="pill p-ready">OK</span>`}</td>
+        </tr>`;
+    }).join("");
+  }
+
+  tb.querySelectorAll("tr[data-sym]").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      state.selectedSym = tr.dataset.sym;
+      renderSymbols();
+    });
+  });
+
+  const activeObj = filtered.find((s) => s.name === state.selectedSym) || null;
+  renderDetailDrawer(activeObj);
+}
+
+function renderHierarchy() {
+  const host = document.getElementById("hierarchyHost");
+  const items = state.treeTab === "groups" ? (REPORT.groups || []) : (REPORT.functions || []);
+  if (!items.length) {
+    const label = state.treeTab === "groups" ? "GROUP" : "FUNCTION";
+    host.innerHTML = `<p class="muted">No ${label} blocks declared.</p>`;
+    return;
+  }
+  host.innerHTML = items.map((n, i) => {
+    const pills = (list, lbl) => list.length
+      ? `<div style="margin-top:6px"><span class="muted" style="font-size:11px">${esc(lbl)} (${list.length}): </span>` +
+        list.map((s) => `<button class="sym-jump" type="button" data-jump="${esc(s)}">${esc(s)}</button>`).join("") +
+        `</div>`
+      : "";
+    const children = n.children || [];
+    const sub = children.length
+      ? `<div class="muted" style="font-size:12px;margin-top:4px">Sub-nodes: <span class="mono">${esc(children.join(", "))}</span></div>`
+      : "";
+    const rootTag = n.is_root ? `<span class="pill p-accent" style="margin-left:6px">ROOT</span>` : "";
+    return `
+      <details class="tree-card" ${i < 3 ? "open" : ""}>
+        <summary class="mono">${esc(n.name)} ${rootTag} <span class="muted" style="font-weight:400;margin-left:8px">${esc(n.description)} (L${esc(n.line_start)})</span></summary>
+        ${sub}
+        ${pills(n.def_chars || [], "DEF_CHARACTERISTIC")}
+        ${pills(n.ref_chars || [], "REF_CHARACTERISTIC")}
+        ${pills(n.in_meas || [], "IN_MEASUREMENT")}
+        ${pills(n.out_meas || [], "OUT_MEASUREMENT")}
+        ${pills(n.ref_meas || [], "REF_MEASUREMENT")}
+      </details>`;
+  }).join("");
+  host.querySelectorAll("button[data-jump]").forEach((b) => {
+    b.addEventListener("click", () => jumpToSymbol(b.dataset.jump));
+  });
+}
+
+function renderCompu() {
+  const q = state.compuQuery.trim().toLowerCase();
+  const list = (REPORT.compu_methods || []).filter((c) => {
+    if (state.compuUnused && !c.unused) return false;
+    if (q) {
+      const hay = [c.name, c.conversion_type, c.formula_summary, c.unit, c.tab_ref, (c.tab_entries || []).join(" ")].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const body = document.getElementById("compuBody");
+  if (!list.length) {
+    body.innerHTML = `<tr><td colspan="6" class="muted">No COMPU_METHOD entries match the current filter.</td></tr>`;
+    return;
+  }
+  body.innerHTML = list.map((c) => {
+    const entries = c.tab_entries || [];
+    const tabHtml = entries.length
+      ? `<div class="muted" style="font-size:11px">${entries.slice(0, 5).map(esc).join(" · ")}${entries.length > 5 ? ` (+${entries.length - 5} more)` : ""}</div>`
+      : "";
+    return `
+    <tr>
+      <td class="mono"><strong>${esc(c.name)}</strong></td>
+      <td><span class="pill p-source">${esc(c.conversion_type)}</span></td>
+      <td class="mono">${esc(c.formula_summary)}${tabHtml}</td>
+      <td class="mono muted">${esc(c.unit || "—")} ${esc(c.format_str)}</td>
+      <td class="mono">${esc(c.ref_count)}</td>
+      <td>${c.unused ? `<span class="pill p-warn">ORPHAN</span>` : `<span class="pill p-ready">USED</span>`}</td>
+    </tr>`;
+  }).join("");
+}
+
+function renderLayouts() {
+  const q = state.rlQuery.trim().toLowerCase();
+  const list = (REPORT.record_layouts || []).filter((r) => {
+    if (state.rlUnused && !r.unused) return false;
+    if (q && !(r.name + " " + r.deposit_summary + " " + (r.fields || []).join(" ")).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const body = document.getElementById("rlBody");
+  if (!list.length) {
+    body.innerHTML = `<tr><td colspan="5" class="muted">No RECORD_LAYOUT entries match the current filter.</td></tr>`;
+    return;
+  }
+  body.innerHTML = list.map((r) => `
+    <tr>
+      <td class="mono"><strong>${esc(r.name)}</strong></td>
+      <td class="mono">${esc(r.deposit_summary)}</td>
+      <td class="mono muted" style="font-size:11px">${(r.fields || []).slice(0, 3).map(esc).join(" | ") || "—"}</td>
+      <td class="mono">${esc(r.ref_count)}</td>
+      <td>${r.unused ? `<span class="pill p-warn">ORPHAN</span>` : `<span class="pill p-ready">USED</span>`}</td>
+    </tr>`).join("");
+}
+
+function renderProtocol() {
+  const p = REPORT.protocol || {};
+  const xcpRows = Object.entries(p.xcp_can || {}).map(([k, v]) =>
+    `<tr><td class="mono muted">${esc(k)}</td><td class="mono">${esc(v)}</td></tr>`
+  ).join("") || `<tr><td colspan="2" class="muted">No XCP_ON_CAN block declared</td></tr>`;
+  const events = p.events || [];
+  document.getElementById("protoCards").innerHTML = `
+    <div class="subcard">
+      <h3>XCP_ON_CAN Transport</h3>
+      <table><tbody>${xcpRows}</tbody></table>
+    </div>
+    <div class="subcard">
+      <h3>Protocol Layer, DAQ &amp; Events</h3>
+      <div class="mono" style="font-size:12px"><strong>PROTOCOL_LAYER:</strong> ${esc(p.protocol_layer || "—")}</div>
+      <div class="mono" style="font-size:12px;margin-top:6px"><strong>DAQ:</strong> ${esc(p.daq_summary || "—")}</div>
+      <div class="mono" style="font-size:12px;margin-top:6px"><strong>EVENTS:</strong> ${events.length ? events.map(esc).join(" · ") : "none"}</div>
+      <div class="mono muted" style="font-size:12px;margin-top:8px">TYPEDEF=${esc(p.typedef_count ?? 0)} · INSTANCE=${esc(p.instance_count ?? 0)} · BLOB=${esc(p.blob_count ?? 0)} · TRANSFORMER=${esc(p.transformer_count ?? 0)}</div>
+    </div>`;
+  const adv = p.advanced_items || [];
+  document.getElementById("advBody").innerHTML = adv.map((a) => `
+    <tr>
+      <td><span class="pill p-accent">${esc(a.kind ?? "")}</span></td>
+      <td class="mono"><strong>${esc(a.name ?? "")}</strong></td>
+      <td class="muted">${esc(a.description || "—")}</td>
+      <td class="mono muted">L${esc(a.line ?? "")}</td>
+    </tr>`).join("") || `<tr><td colspan="4" class="muted">None declared</td></tr>`;
+}
+
+function renderAudit() {
+  const codes = (REPORT.meta && REPORT.meta.code_counts) || {};
+  const findings = REPORT.findings || [];
+  const chipHost = document.getElementById("auditChips");
+  const allCodes = ["ALL", ...Object.keys(codes)];
+  chipHost.innerHTML = allCodes.map((c) => {
+    const cnt = c === "ALL" ? findings.length : codes[c];
+    const act = state.auditCode === c ? "active" : "";
+    const extra = c === "ADDR_OVERLAP" ? "alert" : (c === "UNMAPPED_ADDR" ? "warn" : "");
+    return `<button class="chip ${extra} ${act}" type="button" data-acode="${esc(c)}">${esc(c)} (${esc(cnt)})</button>`;
+  }).join("");
+  chipHost.querySelectorAll("button[data-acode]").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.auditCode = b.dataset.acode;
+      renderAudit();
+    });
+  });
+
+  const list = findings.filter((f) => state.auditCode === "ALL" || f.code === state.auditCode);
+  document.getElementById("auditCount").textContent = `${list.length} finding(s)`;
+  const symNameSet = new Set((REPORT.symbols || []).map((s) => s.name));
+  const body = document.getElementById("auditBody");
+
+  if (!list.length) {
+    body.innerHTML = `<tr><td colspan="5" class="muted">No audit findings — report is clean.</td></tr>`;
+    return;
+  }
+
+  const maxRows = 250;
+  let rowsHtml = list.slice(0, maxRows).map((f) => {
+    const sc = (f.severity === "ERROR" || f.code === "ADDR_OVERLAP")
+      ? "p-alert"
+      : (f.severity === "WARNING" ? "p-warn" : "p-dim");
+    const symCell = f.symbol && symNameSet.has(f.symbol)
+      ? `<button class="sym-jump" type="button" data-jump="${esc(f.symbol)}">${esc(f.symbol)}</button>`
+      : `<span class="mono">${esc(f.symbol || "—")}</span>`;
+    return `
+      <tr>
+        <td><span class="pill ${sc}">${esc(f.severity)}</span></td>
+        <td class="mono">${esc(f.code)}</td>
+        <td>${symCell}</td>
+        <td class="mono muted">${fmtHex(f.address)}</td>
+        <td>${esc(f.message)}</td>
+      </tr>`;
+  }).join("");
+
+  if (list.length > maxRows) {
+    rowsHtml += `<tr><td colspan="5" class="muted">Showing first ${maxRows} of ${list.length} findings — use Download Full JSON for the complete list.</td></tr>`;
+  }
+
+  body.innerHTML = rowsHtml;
+  body.querySelectorAll("button[data-jump]").forEach((b) => {
+    b.addEventListener("click", () => jumpToSymbol(b.dataset.jump));
+  });
+}
+
+function downloadBlob(filename, mime, content) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+    a.remove();
+  }, 500);
+}
+
+function init() {
+  const kindSel = document.getElementById("symKindSel");
+  const kindCounts = (REPORT.meta && REPORT.meta.kind_counts) || {};
+  kindSel.innerHTML = `<option value="ALL">All Kinds (${(REPORT.symbols || []).length})</option>` +
+    Object.entries(kindCounts).map(([k, v]) => `<option value="${esc(k)}">${esc(k)} (${esc(v)})</option>`).join("");
+
+  const segSel = document.getElementById("symSegSel");
+  const segSet = new Set();
+  for (const seg of (REPORT.segments || [])) segSet.add(seg.name);
+  for (const sym of (REPORT.symbols || [])) {
+    if (sym.segment_name) segSet.add(sym.segment_name);
+  }
+  if ((REPORT.unmapped_ranges || []).length > 0) segSet.add("(unmapped)");
+  segSel.innerHTML = `<option value="ALL">All Segments</option>` +
+    Array.from(segSet).map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+
+  document.getElementById("themeBtn").addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme");
+    document.documentElement.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+  });
+  document.getElementById("printBtn").addEventListener("click", () => window.print());
+
+  document.querySelectorAll(".toc-link").forEach((link) => {
+    link.addEventListener("click", () => {
+      document.querySelectorAll(".toc-link").forEach((el) => el.classList.remove("active"));
+      link.classList.add("active");
+    });
+  });
+
+  document.getElementById("symSearch").addEventListener("input", (e) => {
+    state.symQuery = e.target.value;
+    state.symPage = 0;
+    renderSymbols();
+  });
+  document.getElementById("omnibox").addEventListener("input", (e) => {
+    const val = e.target.value;
+    state.symQuery = val;
+    state.compuQuery = val;
+    state.rlQuery = val;
+    document.getElementById("symSearch").value = val;
+    document.getElementById("compuSearch").value = val;
+    document.getElementById("rlSearch").value = val;
+    state.symPage = 0;
+    renderSymbols();
+    renderCompu();
+    renderLayouts();
+  });
+  document.addEventListener("keydown", (e) => {
+    const tag = document.activeElement ? document.activeElement.tagName : "";
+    if (e.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+      e.preventDefault();
+      document.getElementById("omnibox").focus();
+    }
+  });
+
+  kindSel.addEventListener("change", (e) => { state.symKind = e.target.value; state.symPage = 0; renderSymbols(); });
+  segSel.addEventListener("change", (e) => { state.symSeg = e.target.value; state.symPage = 0; renderSymbols(); });
+  document.getElementById("symIssueChip").addEventListener("click", (e) => {
+    state.symIssuesOnly = !state.symIssuesOnly;
+    e.currentTarget.classList.toggle("active", state.symIssuesOnly);
+    state.symPage = 0;
+    renderSymbols();
+  });
+  document.getElementById("symOvlChip").addEventListener("click", (e) => {
+    state.symOvlOnly = !state.symOvlOnly;
+    e.currentTarget.classList.toggle("active", state.symOvlOnly);
+    state.symPage = 0;
+    renderSymbols();
+  });
+  document.getElementById("symResetBtn").addEventListener("click", () => {
+    state.symQuery = "";
+    state.symKind = "ALL";
+    state.symSeg = "ALL";
+    state.symIssuesOnly = false;
+    state.symOvlOnly = false;
+    state.symPage = 0;
+    document.getElementById("symSearch").value = "";
+    kindSel.value = "ALL";
+    segSel.value = "ALL";
+    document.getElementById("symIssueChip").classList.remove("active");
+    document.getElementById("symOvlChip").classList.remove("active");
+    renderSymbols();
+  });
+  document.getElementById("symPrevBtn").addEventListener("click", () => {
+    if (state.symPage > 0) {
+      state.symPage--;
+      renderSymbols();
+    }
+  });
+  document.getElementById("symNextBtn").addEventListener("click", () => {
+    state.symPage++;
+    renderSymbols();
+  });
+
+  document.querySelectorAll("th.sortable").forEach((th) => {
+    th.addEventListener("click", () => {
+      const k = th.dataset.sort;
+      if (state.symSort === k) state.symAsc = !state.symAsc;
+      else {
+        state.symSort = k;
+        state.symAsc = true;
+      }
+      renderSymbols();
+    });
+  });
+  document.querySelectorAll(".kbar-row[data-jump-kind]").forEach((row) => {
+    row.addEventListener("click", () => {
+      state.symKind = row.dataset.jumpKind;
+      kindSel.value = state.symKind;
+      state.symPage = 0;
+      renderSymbols();
+      document.getElementById("sec-symbols").scrollIntoView({ behavior: "smooth" });
+    });
+  });
+
+  document.getElementById("tabGroups").addEventListener("click", () => {
+    state.treeTab = "groups";
+    document.getElementById("tabGroups").classList.add("active");
+    document.getElementById("tabFuncs").classList.remove("active");
+    renderHierarchy();
+  });
+  document.getElementById("tabFuncs").addEventListener("click", () => {
+    state.treeTab = "functions";
+    document.getElementById("tabFuncs").classList.add("active");
+    document.getElementById("tabGroups").classList.remove("active");
+    renderHierarchy();
+  });
+  document.getElementById("expandTreeBtn").addEventListener("click", () => {
+    document.querySelectorAll("details.tree-card").forEach((d) => { d.open = true; });
+  });
+  document.getElementById("collapseTreeBtn").addEventListener("click", () => {
+    document.querySelectorAll("details.tree-card").forEach((d) => { d.open = false; });
+  });
+
+  document.getElementById("compuSearch").addEventListener("input", (e) => { state.compuQuery = e.target.value; renderCompu(); });
+  document.getElementById("compuUnusedChip").addEventListener("click", (e) => {
+    state.compuUnused = !state.compuUnused;
+    e.currentTarget.classList.toggle("active", state.compuUnused);
+    renderCompu();
+  });
+  document.getElementById("rlSearch").addEventListener("input", (e) => { state.rlQuery = e.target.value; renderLayouts(); });
+  document.getElementById("rlUnusedChip").addEventListener("click", (e) => {
+    state.rlUnused = !state.rlUnused;
+    e.currentTarget.classList.toggle("active", state.rlUnused);
+    renderLayouts();
+  });
+
+  const safeBaseName = (String((REPORT.meta && REPORT.meta.filename) || "a2l_report")
+    .replace(/\.a2l$/i, "")
+    .replace(/[^A-Za-z0-9._-]+/g, "_")) || "a2l_report";
+
+  document.getElementById("exportCsvBtn").addEventListener("click", () => {
+    const csv = buildCsvSlice(getFilteredSymbols());
+    downloadBlob(safeBaseName + "_symbols.csv", "text/csv;charset=utf-8", csv);
+  });
+  document.getElementById("exportJsonBtn").addEventListener("click", () => {
+    downloadBlob(safeBaseName + "_report.json", "application/json;charset=utf-8", JSON.stringify(REPORT, null, 2));
+  });
+
+  renderSegments();
+  renderSymbols();
+  renderHierarchy();
+  renderCompu();
+  renderLayouts();
+  renderProtocol();
+  renderAudit();
+}
+init();
+"""
+
+
+def render_html_report(report: A2LReport) -> str:
+    """Render a standalone zero-CDN offline 8-section UTF-8 HTML5 A2L report.
+
+    Treats ``report`` as strictly read-only. Escapes all server-rendered A2L
+    values, strictly RFC 8259 Unicode-escapes the embedded JSON payload, uses
+    5-character client-side DOM escaping with zero inline ``on*=`` attributes,
+    and emits zero ``http://`` or ``https://`` URLs.
+    """
+    sev_counts = Counter(f.severity for f in report.findings)
+    code_counts = Counter(f.code for f in report.findings)
+    mem_svg = build_memory_svg(report)
+
+    payload = _build_payload(report, sev_counts, code_counts)
+    payload_json = _serialize_embedded_json(payload)
+
+    fname_clean = sanitize_text(report.filename) or "untitled.a2l"
+    title_esc = _esc(f"A2L Analysis Report — {fname_clean}")
+    fname_esc = _esc(fname_clean)
+    proj_parts = [p for p in (sanitize_text(report.project_name), sanitize_text(report.module_name)) if p]
+    proj_esc = _esc(" / ".join(proj_parts) if proj_parts else "—")
+    ver_esc = _esc(report.asap2_version or "—")
+    hdr_ver_esc = _esc(report.header_version or "—")
+    proj_no_esc = _esc(report.project_no or "—")
+    hdr_cmt_esc = _esc(report.header_comment or "—")
+
+    size_bytes = max(0, int(report.size_bytes))
+    line_count = max(0, int(report.line_count))
+    parse_ms = _safe_float(report.parse_ms, 0.0)
+
+    # Symbol breakdown bars
+    max_k = max((max(0, int(v)) for v in report.kind_counts.values()), default=0) or 1
+    total_syms = max(1, len(report.symbols))
+    kind_bars_html: list[str] = []
+    for k, raw_cnt in report.kind_counts.items():
+        cnt = max(0, int(raw_cnt))
+        pct = round((cnt / max_k) * 100.0, 1)
+        share = round((cnt / total_syms) * 100.0, 1)
+        cls = (
+            "bar-accent"
+            if k in ("CURVE", "MAP", "CUBOID", "CUBE_4", "CUBE_5")
+            else ("bar-cyan" if k == "MEASUREMENT" else ("bar-warn" if k == "AXIS_PTS" else "bar-green"))
+        )
+        k_esc = _esc(k)
+        kind_bars_html.append(
+            f'<div class="kbar-row" data-jump-kind="{k_esc}" title="Click to filter Symbols by {k_esc}">'
+            f'<span class="kbar-lbl">{k_esc}</span>'
+            f'<div class="kbar-track"><div class="kbar-fill {cls}" style="width:{pct}%"></div></div>'
+            f'<span class="kbar-val">{cnt} <span class="muted">({share}%)</span></span>'
+            "</div>"
+        )
+    kind_bars_str = (
+        "\n".join(kind_bars_html)
+        if kind_bars_html
+        else '<p class="muted" style="font-size:12px;margin:4px 0">No symbols declared.</p>'
+    )
+
+    mod_common_items = report.mod_common.items() if isinstance(report.mod_common, dict) else ()
+    mod_common_rows = "".join(
+        f"<tr><td class='mono muted'>{_esc(k)}</td><td class='mono'>{_esc(v)}</td></tr>"
+        for k, v in mod_common_items
+    ) or "<tr><td colspan='2' class='muted'>Not declared</td></tr>"
+
+    mod_par = report.mod_par if isinstance(report.mod_par, dict) else {}
+    raw_sys_consts = mod_par.get("system_constants", [])
+    sys_consts = raw_sys_consts if isinstance(raw_sys_consts, (list, tuple)) else []
+    sys_const_html = (
+        "".join(f"<li class='mono'>{_esc(sc)}</li>" for sc in sys_consts)
+        or "<li class='muted'>None</li>"
+    )
+
+    char_count = int(report.section_counts.get("CHARACTERISTIC", sum(1 for s in report.symbols if s.section == "CHARACTERISTIC")))
+    meas_count = int(report.section_counts.get("MEASUREMENT", sum(1 for s in report.symbols if s.section == "MEASUREMENT")))
+    axis_count = int(report.section_counts.get("AXIS_PTS", sum(1 for s in report.symbols if s.section == "AXIS_PTS")))
+    orphan_compu = int(code_counts.get("ORPHAN_COMPU", 0))
+    orphan_layout = int(code_counts.get("ORPHAN_LAYOUT", 0))
+    addr_overlap = int(code_counts.get("ADDR_OVERLAP", 0))
+    unmapped_addr = int(code_counts.get("UNMAPPED_ADDR", 0))
+    if_data_count = int(report.protocol.if_data_count)
+    a2ml_state = "present" if report.protocol.has_a2ml else "absent"
+
+    script_block = f"const REPORT = {payload_json};\n{_REPORT_JS_BODY}"
+
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="en" data-theme="dark">\n'
+        "<head>\n"
+        '<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>{title_esc}</title>\n"
+        f"<style>{_REPORT_CSS}</style>\n"
+        "</head>\n"
+        "<body>\n"
+        '<header class="topbar">\n'
+        '  <span class="brand-pill">FOLIO-A2L · REPORT</span>\n'
+        "  <div>\n"
+        f'    <div class="topbar-title mono">{fname_esc}</div>\n'
+        f'    <div class="topbar-sub">ASAP2 {ver_esc} · {proj_esc} · {line_count:,} lines · parsed in {parse_ms:.1f} ms via folio-a2l</div>\n'
+        "  </div>\n"
+        '  <div class="omnibox-wrap">\n'
+        '    <input id="omnibox" class="omnibox" type="search" placeholder="Global search (/): symbol, 0x address, group, COMPU, issue…" aria-label="Global report search">\n'
+        "  </div>\n"
+        '  <button class="btn" id="themeBtn" type="button">Light / Dark</button>\n'
+        '  <button class="btn" id="printBtn" type="button">Print / PDF</button>\n'
+        "</header>\n\n"
+        '<div class="shell">\n'
+        '  <nav class="sidebar" aria-label="Report Sections">\n'
+        '    <div class="toc-hdr">Report Sections</div>\n'
+        f'    <a class="toc-link active" href="#sec-overview"><span>1. Executive Overview</span><span class="toc-badge">{ver_esc}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-memory"><span>2. Memory Map</span><span class="toc-badge">{len(report.segments)} seg</span></a>\n'
+        f'    <a class="toc-link" href="#sec-symbols"><span>3. Symbol Explorer</span><span class="toc-badge">{len(report.symbols)}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-hierarchy"><span>4. Groups &amp; Functions</span><span class="toc-badge">{len(report.groups) + len(report.functions)}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-compu"><span>5. COMPU_METHOD</span><span class="toc-badge">{len(report.compu_methods)}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-layouts"><span>6. RECORD_LAYOUT</span><span class="toc-badge">{len(report.record_layouts)}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-protocol"><span>7. XCP &amp; ASAP2 1.7</span><span class="toc-badge">{if_data_count}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-audit"><span>8. Integrity Audit</span><span class="toc-badge warn">{len(report.findings)}</span></a>\n\n'
+        '    <div class="toc-hdr" style="margin-top:16px">Quick Slice Export</div>\n'
+        '    <div style="display:flex;flex-direction:column;gap:6px;padding:0 6px;">\n'
+        '      <button class="btn" id="exportCsvBtn" type="button">Download Filtered CSV</button>\n'
+        '      <button class="btn" id="exportJsonBtn" type="button">Download Full JSON</button>\n'
+        "    </div>\n"
+        '    <div class="toc-hdr" style="margin-top:16px">Provenance</div>\n'
+        '    <div class="muted" style="font-size:11px;padding:0 8px;">\n'
+        '      100% offline single-file HTML report (zero external CDN calls). Generated standalone by <span class="mono">folio-a2l</span>.\n'
+        "    </div>\n"
+        "  </nav>\n\n"
+        '  <main class="main">\n'
+        "    <!-- §1 Executive Overview -->\n"
+        '    <section id="sec-overview" class="block">\n'
+        '      <div class="sec-head">\n'
+        "        <h2>§1 Executive Overview &amp; ECU Identity</h2>\n"
+        f'        <span class="muted mono">{size_bytes:,} B · {line_count:,} lines · {hdr_ver_esc}</span>\n'
+        "      </div>\n"
+        '      <div class="kpi-grid">\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Symbols Total</div><div class="kpi-val">{len(report.symbols)}</div><div class="kpi-sub">{char_count} CHAR · {meas_count} MEAS · {axis_count} AXIS</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Memory Segments</div><div class="kpi-val" style="color:var(--source)">{len(report.segments)}</div><div class="kpi-sub">{len(report.unmapped_ranges)} unmapped cluster(s)</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Groups / Functions</div><div class="kpi-val">{len(report.groups)} / {len(report.functions)}</div><div class="kpi-sub">Cross-linked hierarchy</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Compu / Layouts</div><div class="kpi-val">{len(report.compu_methods)} / {len(report.record_layouts)}</div><div class="kpi-sub">{orphan_compu} + {orphan_layout} unused</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Address Overlaps</div><div class="kpi-val" style="color:var(--alert)">{addr_overlap}</div><div class="kpi-sub">Span collisions detected</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Unmapped Addrs</div><div class="kpi-val" style="color:var(--warn)">{unmapped_addr}</div><div class="kpi-sub">Outside MEMORY_SEGMENT</div></div>\n'
+        "      </div>\n\n"
+        '      <div class="two-col">\n'
+        '        <div class="subcard">\n'
+        "          <h3>Project &amp; MOD_COMMON Identity</h3>\n"
+        "          <table>\n"
+        "            <tbody>\n"
+        f'              <tr><td class="mono muted">ASAP2_VERSION</td><td class="mono">{ver_esc}</td></tr>\n'
+        f'              <tr><td class="mono muted">PROJECT / MODULE</td><td class="mono">{proj_esc}</td></tr>\n'
+        f'              <tr><td class="mono muted">HEADER</td><td>{hdr_cmt_esc} ({hdr_ver_esc})</td></tr>\n'
+        f'              <tr><td class="mono muted">PROJECT_NO</td><td class="mono">{proj_no_esc}</td></tr>\n'
+        f"              {mod_common_rows}\n"
+        "            </tbody>\n"
+        "          </table>\n"
+        "        </div>\n"
+        '        <div class="subcard">\n'
+        "          <h3>Symbol Breakdown by Kind (Click to Filter)</h3>\n"
+        f"          {kind_bars_str}\n"
+        '          <h3 style="margin-top:14px">MOD_PAR System Constants</h3>\n'
+        f'          <ul style="margin:0;padding-left:18px;font-size:12px;">{sys_const_html}</ul>\n'
+        "        </div>\n"
+        "      </div>\n"
+        "    </section>\n\n"
+        "    <!-- §2 Interactive Memory Map -->\n"
+        '    <section id="sec-memory" class="block">\n'
+        '      <div class="sec-head">\n'
+        "        <h2>§2 Memory Segment &amp; Address-Density Map</h2>\n"
+        '        <span class="muted">Click any block in the map or row below to filter §3 Symbol Explorer</span>\n'
+        "      </div>\n"
+        f"      {mem_svg}\n"
+        '      <div style="overflow-x:auto">\n'
+        "        <table>\n"
+        "          <thead><tr><th>Segment</th><th>Usage</th><th>Kind</th><th>Base</th><th>End</th><th>Size</th><th>Symbols</th><th>Occupied</th><th>Overlaps</th><th>Line</th></tr></thead>\n"
+        '          <tbody id="segTableBody"></tbody>\n'
+        "        </table>\n"
+        "      </div>\n"
+        "    </section>\n\n"
+        "    <!-- §3 Interactive Symbol Explorer -->\n"
+        '    <section id="sec-symbols" class="block">\n'
+        '      <div class="sec-head">\n'
+        "        <h2>§3 Symbol Explorer (CHARACTERISTIC · MEASUREMENT · AXIS_PTS)</h2>\n"
+        '        <span id="symCountBadge" class="muted mono"></span>\n'
+        "      </div>\n"
+        '      <div class="toolbar">\n'
+        '        <input id="symSearch" class="input-sm" type="search" placeholder="Filter name, 0x addr, unit, compu…">\n'
+        '        <select id="symKindSel" class="input-sm" style="min-width:140px"></select>\n'
+        '        <select id="symSegSel" class="input-sm" style="min-width:150px"></select>\n'
+        '        <button class="chip" id="symIssueChip" type="button">Issues Only</button>\n'
+        '        <button class="chip alert" id="symOvlChip" type="button">Overlaps Only</button>\n'
+        '        <button class="btn" id="symResetBtn" type="button">Reset Filters</button>\n'
+        "      </div>\n"
+        '      <div style="overflow-x:auto">\n'
+        "        <table>\n"
+        "          <thead>\n"
+        "            <tr>\n"
+        '              <th class="sortable" data-sort="name">Symbol Name ↕</th>\n'
+        '              <th class="sortable" data-sort="kind">Kind ↕</th>\n'
+        '              <th class="sortable" data-sort="address">Address ↕</th>\n'
+        '              <th class="sortable" data-sort="length">Size ↕</th>\n'
+        "              <th>Segment</th>\n"
+        "              <th>COMPU_METHOD</th>\n"
+        "              <th>Limits / Unit</th>\n"
+        "              <th>Flags</th>\n"
+        "            </tr>\n"
+        "          </thead>\n"
+        '          <tbody id="symTableBody"></tbody>\n'
+        "        </table>\n"
+        "      </div>\n"
+        '      <div class="pager">\n'
+        '        <span id="symPagerInfo"></span>\n'
+        '        <div style="display:flex;gap:6px">\n'
+        '          <button class="btn" id="symPrevBtn" type="button">← Prev</button>\n'
+        '          <button class="btn" id="symNextBtn" type="button">Next →</button>\n'
+        "        </div>\n"
+        "      </div>\n"
+        '      <div id="symDetailDrawer" class="detail-drawer"></div>\n'
+        "    </section>\n\n"
+        "    <!-- §4 Hierarchy Tree -->\n"
+        '    <section id="sec-hierarchy" class="block">\n'
+        '      <div class="sec-head">\n'
+        "        <h2>§4 GROUP &amp; FUNCTION Hierarchy</h2>\n"
+        '        <div style="display:flex;gap:6px">\n'
+        f'          <button class="chip active" id="tabGroups" type="button">GROUPs ({len(report.groups)})</button>\n'
+        f'          <button class="chip" id="tabFuncs" type="button">FUNCTIONs ({len(report.functions)})</button>\n'
+        '          <button class="btn" id="expandTreeBtn" type="button">Expand All</button>\n'
+        '          <button class="btn" id="collapseTreeBtn" type="button">Collapse All</button>\n'
+        "        </div>\n"
+        "      </div>\n"
+        '      <div id="hierarchyHost"></div>\n'
+        "    </section>\n\n"
+        "    <!-- §5 COMPU_METHOD -->\n"
+        '    <section id="sec-compu" class="block">\n'
+        '      <div class="sec-head">\n'
+        "        <h2>§5 Conversions (COMPU_METHOD &amp; COMPU_TAB / VTAB)</h2>\n"
+        '        <div style="display:flex;gap:8px;align-items:center">\n'
+        '          <input id="compuSearch" class="input-sm" type="search" placeholder="Search COMPU_METHOD…">\n'
+        f'          <button class="chip warn" id="compuUnusedChip" type="button">Unused Only ({orphan_compu})</button>\n'
+        "        </div>\n"
+        "      </div>\n"
+        '      <div style="overflow-x:auto">\n'
+        "        <table>\n"
+        "          <thead><tr><th>Name</th><th>Type</th><th>Formula / Table Ref</th><th>Unit / Format</th><th>Refs</th><th>Status</th></tr></thead>\n"
+        '          <tbody id="compuBody"></tbody>\n'
+        "        </table>\n"
+        "      </div>\n"
+        "    </section>\n\n"
+        "    <!-- §6 RECORD_LAYOUT -->\n"
+        '    <section id="sec-layouts" class="block">\n'
+        '      <div class="sec-head">\n'
+        "        <h2>§6 RECORD_LAYOUT Reference</h2>\n"
+        '        <div style="display:flex;gap:8px;align-items:center">\n'
+        '          <input id="rlSearch" class="input-sm" type="search" placeholder="Search RECORD_LAYOUT…">\n'
+        f'          <button class="chip warn" id="rlUnusedChip" type="button">Unused Only ({orphan_layout})</button>\n'
+        "        </div>\n"
+        "      </div>\n"
+        '      <div style="overflow-x:auto">\n'
+        "        <table>\n"
+        "          <thead><tr><th>Name</th><th>FNC_VALUES / Deposit Summary</th><th>Fields</th><th>Refs</th><th>Status</th></tr></thead>\n"
+        '          <tbody id="rlBody"></tbody>\n'
+        "        </table>\n"
+        "      </div>\n"
+        "    </section>\n\n"
+        "    <!-- §7 Protocol & ASAP2 1.7 -->\n"
+        '    <section id="sec-protocol" class="block">\n'
+        '      <div class="sec-head">\n'
+        "        <h2>§7 XCP / IF_DATA / DAQ &amp; ASAP2 1.7 Advanced Blocks</h2>\n"
+        f'        <span class="muted">A2ML: {a2ml_state} · {if_data_count} IF_DATA block(s)</span>\n'
+        "      </div>\n"
+        '      <div class="two-col" id="protoCards"></div>\n'
+        '      <div style="overflow-x:auto;margin-top:14px">\n'
+        "        <table>\n"
+        "          <thead><tr><th>Block Kind</th><th>Name</th><th>Description</th><th>Line</th></tr></thead>\n"
+        '          <tbody id="advBody"></tbody>\n'
+        "        </table>\n"
+        "      </div>\n"
+        "    </section>\n\n"
+        "    <!-- §8 Integrity Audit -->\n"
+        '    <section id="sec-audit" class="block">\n'
+        '      <div class="sec-head">\n'
+        "        <h2>§8 Integrity &amp; Hygiene Audit</h2>\n"
+        '        <span id="auditCount" class="muted mono"></span>\n'
+        "      </div>\n"
+        '      <div class="toolbar" id="auditChips"></div>\n'
+        '      <div style="overflow-x:auto">\n'
+        "        <table>\n"
+        "          <thead><tr><th>Severity</th><th>Code</th><th>Symbol / Target</th><th>Address</th><th>Message</th></tr></thead>\n"
+        '          <tbody id="auditBody"></tbody>\n'
+        "        </table>\n"
+        "      </div>\n"
+        "    </section>\n"
+        "  </main>\n"
+        "</div>\n\n"
+        f"<script>\n{script_block}\n</script>\n"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
+def export_html_report(report: A2LReport, out_path: object) -> tuple[Path, int]:
+    """Validate ``out_path`` fail-fast and atomically write the standalone HTML report."""
+    target = validate_output_path(out_path)
+    html_doc = render_html_report(report)
+    return atomic_write_text(target, html_doc)
