@@ -1016,10 +1016,13 @@ def test_param_card_expanded_record_fields(sample_report: A2LReport) -> None:
     assert fuel_sym.name in joined
     assert fuel_sym.kind in joined
     assert "80040100" in joined.lower()
+    assert fuel_sym.datatype in joined
+    assert fuel_sym.lower_limit in joined and fuel_sym.upper_limit in joined
     assert fuel_sym.compu_method in joined
     assert fuel_sym.record_layout in joined
     assert fuel_sym.segment_name in joined
     assert fuel_sym.unit in joined
+    assert "Axis_RPM" in joined
     assert "/begin CHARACTERISTIC" in joined
 
 
@@ -1503,13 +1506,16 @@ async def test_screen_fault_isolated_missing_oversize_and_hostile_inputs(
     sample_a2l: Path,
     tmp_path: Path,
 ) -> None:
-    """Verify R-UI-007 missing, oversize, hostile path/report, and standalone app mount sanitized errors."""
-    missing_path = tmp_path / "missing_[bold red]ecu[/]\x1b[31m.a2l"
+    """Verify R-UI-007 missing, oversize, overflow max_bytes, Rich-only colors, and hostile inputs mount sanitized errors."""
+    missing_path = tmp_path / "missing_[bold red]ecu[/]\u2028\u2029\x1b[31m.a2l"
 
     fault_screens: list[tuple[str, A2LInspectorScreen]] = [
         ("missing", A2LInspectorScreen(missing_path, pal=CORGI_PALETTE)),
         ("oversize", A2LInspectorScreen(sample_a2l, pal=CORGI_PALETTE, max_bytes=16)),
+        ("overflow_max_bytes", A2LInspectorScreen(sample_a2l, pal=CORGI_PALETTE, max_bytes=10**30)),
+        ("bool_max_bytes", A2LInspectorScreen(sample_a2l, pal=CORGI_PALETTE, max_bytes=True)),  # type: ignore[arg-type]
         ("none_path", A2LInspectorScreen(None, pal=CORGI_PALETTE)),
+        ("bytes_path", A2LInspectorScreen(b"raw_bytes.a2l", pal=CORGI_PALETTE)),
         ("bad_report", A2LInspectorScreen(sample_a2l, pal=CORGI_PALETTE, report="not_a_report")),  # type: ignore[arg-type]
     ]
 
@@ -1517,19 +1523,39 @@ async def test_screen_fault_isolated_missing_oversize_and_hostile_inputs(
         app = _ModalHarnessApp(screen)
         async with app.run_test(size=(120, 34)) as pilot:
             await pilot.pause()
-            all_lines = (
-                _widget_lines(screen.query_one("#a2l-header"))
-                + _widget_lines(screen.query_one("#a2l-kpi"))
-                + _widget_lines(screen.query_one("#a2l-center"))
-            )
+            err_banner = screen.query_one("#a2l-error-banner")
+            columns = screen.query_one("#a2l-columns")
+            assert err_banner.display is True, f"{label}: #a2l-error-banner must be visible"
+            assert columns.display is False, f"{label}: #a2l-columns must be hidden on load error"
+
+            banner_lines = _widget_lines(err_banner)
+            kpi_lines = _widget_lines(screen.query_one("#a2l-kpi"))
+            header_lines = _widget_lines(screen.query_one("#a2l-header"))
+            all_lines = header_lines + kpi_lines + banner_lines
+
+            banner_plain = "\n".join(line.plain for line in banner_lines)
+            assert "LOAD ERROR" in banner_plain, f"{label}: expected error banner content"
             combined = "\n".join(line.plain for line in all_lines)
-            assert combined.strip() != "", f"{label}: expected visible error banner"
             assert "Traceback" not in combined, f"{label}: raw traceback leaked"
             _assert_no_markup_or_ctrl_leak(all_lines)
+            _assert_bounded_lines(kpi_lines, 120)
+            _assert_bounded_lines(banner_lines, 120)
 
             await pilot.press("escape")
             await pilot.pause()
             assert app.dismiss_results == [False], f"{label}: expected False on error dismiss"
+
+    # F-9: Rich-only named colors (accepted by rich.Color.parse but rejected by Textual Color.parse)
+    # must fall back cleanly to valid defaults instead of crashing on mount.
+    rich_only_pal = {**CORGI_PALETTE, "ground": "orange3", "elevated": "deep_sky_blue1"}
+    rich_screen = A2LInspectorScreen(sample_a2l, pal=rich_only_pal)
+    rich_app = _ModalHarnessApp(rich_screen)
+    async with rich_app.run_test(size=(120, 34)) as pilot:
+        await pilot.pause()
+        assert rich_screen.styles.background.hex.lower() == CORGI_PALETTE["ground"].lower()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert rich_app.dismiss_results == [False]
 
     # A2LStandaloneApp on missing file mounts fault-isolated banner and exits cleanly on escape.
     standalone = A2LStandaloneApp(tmp_path / "missing_standalone.a2l", pal=LEDGER_PALETTE)

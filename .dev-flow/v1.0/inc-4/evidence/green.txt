@@ -261,4 +261,4 @@ tests/test_screen.py::test_keyboard_section_views_1_through_6_render_content PAS
 tests/test_screen.py::test_keyboard_search_input_suppresses_shortcuts_and_esc_priority PASSED [ 99%]
 tests/test_screen.py::test_keyboard_quit_key_dismisses_unmodified PASSED [100%]
 
-============================= 251 passed in 25.29s =============================
+============================= 251 passed in 26.16s =============================

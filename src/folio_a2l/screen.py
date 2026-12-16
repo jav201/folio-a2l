@@ -31,7 +31,7 @@ from .model import (
     SymbolReport,
     sanitize_text,
 )
-from .render import format_bytes, panel_rule, resolve_palette
+from .render import DEFAULT_PALETTE, clip_text, format_bytes, panel_rule, resolve_palette
 from .widgets import (
     RIGHT_DOCK_MIN_WIDTH,
     SECTION_IDS,
@@ -55,6 +55,7 @@ __all__ = [
 
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 _MAX_STEM_BYTES = 180
+_MAX_SCREEN_BYTES = 1 << 30
 _EXPORT_SUFFIXES: dict[str, str] = {
     "html": "_report.html",
     "md": "_report.md",
@@ -90,10 +91,27 @@ def _join_lines(lines: list[Text]) -> Text:
     return Text("\n", no_wrap=True, overflow="crop").join(lines)
 
 
+def _clean_screen_text(raw: object, *, max_len: int | None = None) -> str:
+    """Sanitize display/error text and strip Unicode line/paragraph separators."""
+    text = sanitize_text(raw, max_len=max_len)
+    return _CTRL_RE.sub("", text)
+
+
+def _resolve_textual_palette(pal: Mapping[str, str] | None) -> dict[str, str]:
+    """Resolve host palette and verify every color token is valid for Textual CSS/Color."""
+    resolved = resolve_palette(pal)
+    for key, val in list(resolved.items()):
+        try:
+            Color.parse(val)
+        except Exception:
+            resolved[key] = DEFAULT_PALETTE[key]
+    return resolved
+
+
 def _safe_display_filename(raw_path: object, report: object) -> str:
     """Derive a sanitized display filename without ever raising on hostile inputs."""
     if isinstance(report, A2LReport) and report.filename:
-        cleaned = sanitize_text(report.filename, max_len=256).strip()
+        cleaned = _clean_screen_text(report.filename, max_len=256).strip()
         if cleaned:
             return cleaned
     try:
@@ -101,11 +119,11 @@ def _safe_display_filename(raw_path: object, report: object) -> str:
             fsp = os.fspath(raw_path)
             if isinstance(fsp, str):
                 name = Path(fsp).name or fsp
-                return sanitize_text(name, max_len=256).strip() or "(unnamed)"
-            return sanitize_text(fsp, max_len=128).strip() or "(unnamed)"
+                return _clean_screen_text(name, max_len=256).strip() or "(unnamed)"
+            return _clean_screen_text(fsp, max_len=128).strip() or "(unnamed)"
         if isinstance(raw_path, str):
             name = Path(raw_path).name or raw_path
-            return sanitize_text(name, max_len=256).strip() or "(unnamed)"
+            return _clean_screen_text(name, max_len=256).strip() or "(unnamed)"
     except Exception:
         pass
     return "(unnamed)"
@@ -113,10 +131,10 @@ def _safe_display_filename(raw_path: object, report: object) -> str:
 
 def _bounded_stem(raw_stem: str) -> str:
     """Sanitize and UTF-8-byte-cap a filename stem for safe default export paths."""
-    cleaned = sanitize_text(raw_stem).replace("/", "_").replace("\\", "_").strip(" .")
+    cleaned = _clean_screen_text(raw_stem).replace("/", "_").replace("\\", "_").strip(" .")
     if not cleaned or cleaned in (".", ".."):
         return "a2l"
-    out = cleaned
+    out = cleaned[:_MAX_STEM_BYTES]
     while out and len(out.encode("utf-8")) > _MAX_STEM_BYTES:
         out = out[:-1]
     return out.strip(" .") or "a2l"
@@ -376,7 +394,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
     ) -> None:
         super().__init__()
         self._raw_path: object = path
-        self._pal: dict[str, str] = resolve_palette(pal)
+        self._pal: dict[str, str] = _resolve_textual_palette(pal)
         self._max_bytes: object = max_bytes
         self._preloaded_report: object = report
         self._report: A2LReport | None = None
@@ -480,12 +498,24 @@ class A2LInspectorScreen(ModalScreen[bool]):
             )
             return
 
+        if (
+            isinstance(self._max_bytes, bool)
+            or not isinstance(self._max_bytes, int)
+            or self._max_bytes <= 0
+            or self._max_bytes > _MAX_SCREEN_BYTES
+        ):
+            self._report = None
+            self._load_error = (
+                f"Invalid max_bytes limit (expected 1..{_MAX_SCREEN_BYTES} bytes)"
+            )
+            return
+
         try:
             self._report = analyze_a2l(self._raw_path, max_bytes=self._max_bytes)  # type: ignore[arg-type]
             self._filename = _safe_display_filename(self._raw_path, self._report)
-        except (OSError, ValueError, TypeError) as exc:
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
             self._report = None
-            self._load_error = sanitize_text(str(exc) or type(exc).__name__, max_len=300)
+            self._load_error = _clean_screen_text(str(exc) or type(exc).__name__, max_len=300)
 
     def _apply_palette_styles(self) -> None:
         p = self._pal
@@ -689,14 +719,15 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self._refresh_export_chrome()
 
         if self._report is None:
+            banner_w = max(20, w - 4)
             kpi_err1 = Text(
-                f" LOAD FAILED · {sanitize_text(self._filename, max_len=64)}",
+                clip_text(f" LOAD FAILED · {self._filename}", w),
                 style=f"bold {p['alert']} on {p['panel']}",
                 no_wrap=True,
                 overflow="crop",
             )
             kpi_err2 = Text(
-                " Press [Esc] or [q] to close analyzer.",
+                clip_text(" Press [Esc] or [q] to close analyzer.", w),
                 style=f"{p['dim']} on {p['panel']}",
                 no_wrap=True,
                 overflow="crop",
@@ -704,23 +735,26 @@ class A2LInspectorScreen(ModalScreen[bool]):
             self.query_one("#a2l-kpi", Static).update(_join_lines([kpi_err1, kpi_err2]))
 
             err_lines = [
-                panel_rule("A2L LOAD ERROR", max(20, w - 4), p, right="FAULT ISOLATED"),
+                panel_rule("A2L LOAD ERROR", banner_w, p, right="FAULT ISOLATED"),
                 Text("", style=p["ink"], no_wrap=True, overflow="crop"),
                 Text(
-                    f"  File: {sanitize_text(self._filename, max_len=200)}",
+                    clip_text(f"  File: {self._filename}", banner_w),
                     style=f"bold {p['ink']}",
                     no_wrap=True,
                     overflow="crop",
                 ),
                 Text(
-                    f"  Error: {sanitize_text(self._load_error or 'Unable to analyze A2L file.', max_len=240)}",
+                    clip_text(
+                        f"  Error: {self._load_error or 'Unable to analyze A2L file.'}",
+                        banner_w,
+                    ),
                     style=f"bold {p['alert']}",
                     no_wrap=True,
                     overflow="crop",
                 ),
                 Text("", style=p["ink"], no_wrap=True, overflow="crop"),
                 Text(
-                    "  Press [Esc] or [q] to dismiss safely.",
+                    clip_text("  Press [Esc] or [q] to dismiss safely.", banner_w),
                     style=p["dim"],
                     no_wrap=True,
                     overflow="crop",
@@ -1088,7 +1122,7 @@ class A2LStandaloneApp(App[None]):
     ) -> None:
         super().__init__()
         self._raw_path: object = path
-        self._pal: dict[str, str] = resolve_palette(pal)
+        self._pal: dict[str, str] = _resolve_textual_palette(pal)
         self._max_bytes: int = max_bytes
         self._preloaded_report: A2LReport | None = report
         self.last_dismiss_result: bool | None = None

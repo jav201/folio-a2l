@@ -154,9 +154,9 @@ ANCHORS: tuple[MutantSpec, ...] = (
             "        try:\n"
             "            self._report = analyze_a2l(self._raw_path, max_bytes=self._max_bytes)  # type: ignore[arg-type]\n"
             "            self._filename = _safe_display_filename(self._raw_path, self._report)\n"
-            "        except (OSError, ValueError, TypeError) as exc:\n"
+            "        except (OSError, ValueError, TypeError, OverflowError) as exc:\n"
             "            self._report = None\n"
-            '            self._load_error = sanitize_text(str(exc) or type(exc).__name__, max_len=300)'
+            '            self._load_error = _clean_screen_text(str(exc) or type(exc).__name__, max_len=300)'
         ),
         new=(
             "        self._report = analyze_a2l(self._raw_path, max_bytes=self._max_bytes)  # type: ignore[arg-type]\n"

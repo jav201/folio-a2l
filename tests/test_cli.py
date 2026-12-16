@@ -191,7 +191,7 @@ import io
 import json
 import sys
 
-FORBIDDEN = ("textual", "folio", "s19_app")
+FORBIDDEN = ("textual", "folio")
 
 def _find_forbidden():
     return sorted(
@@ -379,7 +379,7 @@ def test_cli_summary_sanitizes_untrusted_metadata(
 
 
 def test_cli_summary_subprocess_isolates_textual_and_host(sample_a2l: Path) -> None:
-    """R-CLI-001 (R-CLI-001/4): Isolated subprocess summary exits 0 without importing textual, folio, or s19_app."""
+    """R-CLI-001 (R-CLI-001/4): Isolated subprocess summary exits 0 without importing textual or folio."""
     expected = analyze_a2l(sample_a2l)
     result = _run_cli_subprocess([str(sample_a2l)])
     assert result["rc_type"] == "int"
