@@ -1,0 +1,3426 @@
+{
+  "marks": [
+    {
+      "name": "A2LFolioPlugin.matches",
+      "reqs": [
+        "R-PLG-001",
+        "R-PLG-002"
+      ],
+      "file": "src/folio_a2l/__init__.py",
+      "line": 53,
+      "def": {
+        "qualname": "A2LFolioPlugin.matches",
+        "line": 54,
+        "params": [
+          {
+            "name": "path",
+            "type": "Path",
+            "default": null
+          }
+        ],
+        "returns": "bool"
+      }
+    },
+    {
+      "name": "A2LFolioPlugin.render_dossier",
+      "reqs": [
+        "R-PLG-001",
+        "R-PLG-007",
+        "R-PLG-008"
+      ],
+      "file": "src/folio_a2l/__init__.py",
+      "line": 58,
+      "def": {
+        "qualname": "A2LFolioPlugin.render_dossier",
+        "line": 59,
+        "params": [
+          {
+            "name": "path",
+            "type": "Path",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str]",
+            "default": null
+          }
+        ],
+        "returns": "Text | None"
+      }
+    },
+    {
+      "name": "A2LFolioPlugin.open_screen",
+      "reqs": [
+        "R-PLG-001",
+        "R-PLG-003"
+      ],
+      "file": "src/folio_a2l/__init__.py",
+      "line": 68,
+      "def": {
+        "qualname": "A2LFolioPlugin.open_screen",
+        "line": 69,
+        "params": [
+          {
+            "name": "path",
+            "type": "Path",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str]",
+            "default": null
+          }
+        ],
+        "returns": "Any"
+      }
+    },
+    {
+      "name": "create_plugin",
+      "reqs": [
+        "R-PLG-001"
+      ],
+      "file": "src/folio_a2l/__init__.py",
+      "line": 83,
+      "def": {
+        "qualname": "create_plugin",
+        "line": 84,
+        "params": [],
+        "returns": "A2LFolioPlugin"
+      }
+    },
+    {
+      "name": "audit_a2l_data",
+      "reqs": [
+        "R-A2L-003",
+        "R-A2L-009",
+        "R-A2L-010",
+        "R-A2L-011",
+        "R-A2L-012"
+      ],
+      "file": "src/folio_a2l/audit.py",
+      "line": 282,
+      "def": {
+        "qualname": "audit_a2l_data",
+        "line": 283,
+        "params": [
+          {
+            "name": "raw_symbols",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "seg_defs",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "groups",
+            "type": "list[HierarchyNode]",
+            "default": null
+          },
+          {
+            "name": "functions",
+            "type": "list[HierarchyNode]",
+            "default": null
+          },
+          {
+            "name": "sym_groups",
+            "type": "dict[str, list[str]]",
+            "default": null
+          },
+          {
+            "name": "sym_funcs",
+            "type": "dict[str, list[str]]",
+            "default": null
+          },
+          {
+            "name": "compu_methods_raw",
+            "type": "dict[str, dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "record_layouts_raw",
+            "type": "dict[str, dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "parse_errors",
+            "type": "list[tuple[int | None, str]]",
+            "default": null
+          }
+        ],
+        "returns": "tuple[list[MemorySegmentReport], list[dict[str, Any]], list[SymbolReport], list[CompuMethodReport], list[RecordLayoutReport], list[AuditFinding]]"
+      }
+    },
+    {
+      "name": "analyze_a2l",
+      "reqs": [
+        "R-A2L-001",
+        "R-A2L-002",
+        "R-A2L-003",
+        "R-A2L-004",
+        "R-A2L-005",
+        "R-A2L-006",
+        "R-A2L-007",
+        "R-A2L-008",
+        "R-A2L-009",
+        "R-A2L-010",
+        "R-A2L-011",
+        "R-A2L-012",
+        "R-A2L-013",
+        "R-A2L-014",
+        "R-A2L-015",
+        "R-A2L-016"
+      ],
+      "file": "src/folio_a2l/audit.py",
+      "line": 824,
+      "def": {
+        "qualname": "analyze_a2l",
+        "line": 825,
+        "params": [
+          {
+            "name": "path",
+            "type": "str | os.PathLike[str]",
+            "default": null
+          },
+          {
+            "name": "max_bytes",
+            "type": "int",
+            "default": "DEFAULT_MAX_A2L_BYTES"
+          }
+        ],
+        "returns": "A2LReport"
+      }
+    },
+    {
+      "name": "coerce_supported_a2l_path",
+      "reqs": [
+        "R-PLG-002"
+      ],
+      "file": "src/folio_a2l/dossier.py",
+      "line": 98,
+      "def": {
+        "qualname": "coerce_supported_a2l_path",
+        "line": 99,
+        "params": [
+          {
+            "name": "path",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "Path | None"
+      }
+    },
+    {
+      "name": "is_supported_a2l_path",
+      "reqs": [
+        "R-PLG-002"
+      ],
+      "file": "src/folio_a2l/dossier.py",
+      "line": 142,
+      "def": {
+        "qualname": "is_supported_a2l_path",
+        "line": 143,
+        "params": [
+          {
+            "name": "path",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "bool"
+      }
+    },
+    {
+      "name": "render_dossier_for_path",
+      "reqs": [
+        "R-PLG-004",
+        "R-PLG-006",
+        "R-PLG-007",
+        "R-PLG-008"
+      ],
+      "file": "src/folio_a2l/dossier.py",
+      "line": 606,
+      "def": {
+        "qualname": "render_dossier_for_path",
+        "line": 607,
+        "params": [
+          {
+            "name": "path",
+            "type": "object",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "max_bytes",
+            "type": "int",
+            "default": "DEFAULT_MAX_A2L_BYTES"
+          }
+        ],
+        "returns": "Text | None"
+      }
+    },
+    {
+      "name": "build_memory_svg",
+      "reqs": [
+        "R-EXP-002"
+      ],
+      "file": "src/folio_a2l/export_html.py",
+      "line": 125,
+      "def": {
+        "qualname": "build_memory_svg",
+        "line": 126,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "render_html_report",
+      "reqs": [
+        "R-EXP-001",
+        "R-EXP-002",
+        "R-EXP-003",
+        "R-EXP-004"
+      ],
+      "file": "src/folio_a2l/export_html.py",
+      "line": 1473,
+      "def": {
+        "qualname": "render_html_report",
+        "line": 1474,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "export_html_report",
+      "reqs": [
+        "R-EXP-001",
+        "R-EXP-008",
+        "R-EXP-009"
+      ],
+      "file": "src/folio_a2l/export_html.py",
+      "line": 1770,
+      "def": {
+        "qualname": "export_html_report",
+        "line": 1771,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "out_path",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "tuple[Path, int]"
+      }
+    },
+    {
+      "name": "validate_output_path",
+      "reqs": [
+        "R-EXP-009"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 70,
+      "def": {
+        "qualname": "validate_output_path",
+        "line": 71,
+        "params": [
+          {
+            "name": "out_path",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "Path"
+      }
+    },
+    {
+      "name": "atomic_write_text",
+      "reqs": [
+        "R-EXP-008",
+        "R-EXP-009"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 186,
+      "def": {
+        "qualname": "atomic_write_text",
+        "line": 187,
+        "params": [
+          {
+            "name": "out_path",
+            "type": "object",
+            "default": null
+          },
+          {
+            "name": "content",
+            "type": "str",
+            "default": null
+          }
+        ],
+        "returns": "tuple[Path, int]"
+      }
+    },
+    {
+      "name": "render_markdown_report",
+      "reqs": [
+        "R-EXP-005"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 757,
+      "def": {
+        "qualname": "render_markdown_report",
+        "line": 758,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "render_csv_symbols",
+      "reqs": [
+        "R-EXP-006"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 805,
+      "def": {
+        "qualname": "render_csv_symbols",
+        "line": 806,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "render_json_report",
+      "reqs": [
+        "R-EXP-007"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 848,
+      "def": {
+        "qualname": "render_json_report",
+        "line": 849,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "export_markdown_report",
+      "reqs": [
+        "R-EXP-005",
+        "R-EXP-008",
+        "R-EXP-009"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 855,
+      "def": {
+        "qualname": "export_markdown_report",
+        "line": 856,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "out_path",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "tuple[Path, int]"
+      }
+    },
+    {
+      "name": "export_csv_symbols",
+      "reqs": [
+        "R-EXP-006",
+        "R-EXP-008",
+        "R-EXP-009"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 862,
+      "def": {
+        "qualname": "export_csv_symbols",
+        "line": 863,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "out_path",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "tuple[Path, int]"
+      }
+    },
+    {
+      "name": "export_json_report",
+      "reqs": [
+        "R-EXP-007",
+        "R-EXP-008",
+        "R-EXP-009"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 869,
+      "def": {
+        "qualname": "export_json_report",
+        "line": 870,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "out_path",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "tuple[Path, int]"
+      }
+    },
+    {
+      "name": "export_report",
+      "reqs": [
+        "R-EXP-008",
+        "R-EXP-009",
+        "R-EXP-010"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 876,
+      "def": {
+        "qualname": "export_report",
+        "line": 877,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "fmt",
+            "type": "object",
+            "default": null
+          },
+          {
+            "name": "out_path",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "tuple[Path, int]"
+      }
+    },
+    {
+      "name": "sanitize_text",
+      "reqs": [
+        "R-A2L-013",
+        "R-A2L-016"
+      ],
+      "file": "src/folio_a2l/model.py",
+      "line": 40,
+      "def": {
+        "qualname": "sanitize_text",
+        "line": 41,
+        "params": [
+          {
+            "name": "raw",
+            "type": "object",
+            "default": null
+          },
+          {
+            "name": "max_len",
+            "type": "int | None",
+            "default": "None"
+          },
+          {
+            "name": "multiline",
+            "type": "bool",
+            "default": "False"
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "validate_input_path",
+      "reqs": [
+        "R-A2L-013",
+        "R-A2L-014"
+      ],
+      "file": "src/folio_a2l/model.py",
+      "line": 85,
+      "def": {
+        "qualname": "validate_input_path",
+        "line": 86,
+        "params": [
+          {
+            "name": "path",
+            "type": "object",
+            "default": null
+          },
+          {
+            "name": "max_bytes",
+            "type": "int",
+            "default": "DEFAULT_MAX_A2L_BYTES"
+          }
+        ],
+        "returns": "tuple[Path, int]"
+      }
+    },
+    {
+      "name": "A2LReport.to_dict",
+      "reqs": [
+        "R-A2L-001"
+      ],
+      "file": "src/folio_a2l/model.py",
+      "line": 346,
+      "def": {
+        "qualname": "A2LReport.to_dict",
+        "line": 347,
+        "params": [],
+        "returns": "dict[str, Any]"
+      }
+    },
+    {
+      "name": "strip_a2l_comments",
+      "reqs": [
+        "R-A2L-001",
+        "R-A2L-015"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 318,
+      "def": {
+        "qualname": "strip_a2l_comments",
+        "line": 319,
+        "params": [
+          {
+            "name": "text",
+            "type": "str",
+            "default": null
+          }
+        ],
+        "returns": "tuple[str, list[tuple[int | None, str]]]"
+      }
+    },
+    {
+      "name": "build_section_tree",
+      "reqs": [
+        "R-A2L-002",
+        "R-A2L-015"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 446,
+      "def": {
+        "qualname": "build_section_tree",
+        "line": 447,
+        "params": [
+          {
+            "name": "text",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "max_depth",
+            "type": "int",
+            "default": "MAX_SECTION_DEPTH"
+          },
+          {
+            "name": "max_errors",
+            "type": "int",
+            "default": "MAX_PARSE_ERRORS"
+          }
+        ],
+        "returns": "tuple[list[dict[str, Any]], list[tuple[int | None, str]], dict[str, int]]"
+      }
+    },
+    {
+      "name": "flatten_sections",
+      "reqs": [
+        "R-A2L-002"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 626,
+      "def": {
+        "qualname": "flatten_sections",
+        "line": 627,
+        "params": [
+          {
+            "name": "sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          }
+        ],
+        "returns": "list[dict[str, Any]]"
+      }
+    },
+    {
+      "name": "extract_metadata",
+      "reqs": [
+        "R-A2L-001",
+        "R-A2L-016"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 640,
+      "def": {
+        "qualname": "extract_metadata",
+        "line": 641,
+        "params": [
+          {
+            "name": "raw_text",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          }
+        ],
+        "returns": "dict[str, Any]"
+      }
+    },
+    {
+      "name": "extract_memory_segments",
+      "reqs": [
+        "R-A2L-003"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 751,
+      "def": {
+        "qualname": "extract_memory_segments",
+        "line": 752,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          }
+        ],
+        "returns": "list[dict[str, Any]]"
+      }
+    },
+    {
+      "name": "extract_compu_and_layouts",
+      "reqs": [
+        "R-A2L-007"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 938,
+      "def": {
+        "qualname": "extract_compu_and_layouts",
+        "line": 939,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "file_lines",
+            "type": "list[str]",
+            "default": null
+          }
+        ],
+        "returns": "tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]"
+      }
+    },
+    {
+      "name": "extract_symbols",
+      "reqs": [
+        "R-A2L-004",
+        "R-A2L-005"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 1160,
+      "def": {
+        "qualname": "extract_symbols",
+        "line": 1161,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "file_lines",
+            "type": "list[str]",
+            "default": null
+          },
+          {
+            "name": "mod_common",
+            "type": "dict[str, str]",
+            "default": null
+          },
+          {
+            "name": "compu_methods_raw",
+            "type": "dict[str, dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "record_layouts_raw",
+            "type": "dict[str, dict[str, Any]]",
+            "default": null
+          }
+        ],
+        "returns": "list[dict[str, Any]]"
+      }
+    },
+    {
+      "name": "extract_hierarchy",
+      "reqs": [
+        "R-A2L-006"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 1617,
+      "def": {
+        "qualname": "extract_hierarchy",
+        "line": 1618,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          }
+        ],
+        "returns": "tuple[list[HierarchyNode], list[HierarchyNode], dict[str, list[str]], dict[str, list[str]]]"
+      }
+    },
+    {
+      "name": "extract_protocol",
+      "reqs": [
+        "R-A2L-008"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 1708,
+      "def": {
+        "qualname": "extract_protocol",
+        "line": 1709,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "section_counts",
+            "type": "dict[str, int]",
+            "default": null
+          }
+        ],
+        "returns": "ProtocolReport"
+      }
+    },
+    {
+      "name": "resolve_palette",
+      "reqs": [
+        "R-PLG-004"
+      ],
+      "file": "src/folio_a2l/render.py",
+      "line": 128,
+      "def": {
+        "qualname": "resolve_palette",
+        "line": 129,
+        "params": [
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          }
+        ],
+        "returns": "dict[str, str]"
+      }
+    },
+    {
+      "name": "clip_text",
+      "reqs": [
+        "R-PLG-005",
+        "R-PLG-006",
+        "R-PLG-007"
+      ],
+      "file": "src/folio_a2l/render.py",
+      "line": 148,
+      "def": {
+        "qualname": "clip_text",
+        "line": 149,
+        "params": [
+          {
+            "name": "text",
+            "type": "object",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "panel_rule",
+      "reqs": [
+        "R-PLG-007"
+      ],
+      "file": "src/folio_a2l/render.py",
+      "line": 186,
+      "def": {
+        "qualname": "panel_rule",
+        "line": 187,
+        "params": [
+          {
+            "name": "title",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "right",
+            "type": "str",
+            "default": "''"
+          }
+        ],
+        "returns": "Text"
+      }
+    },
+    {
+      "name": "kind_color",
+      "reqs": [
+        "R-PLG-004",
+        "R-PLG-007"
+      ],
+      "file": "src/folio_a2l/render.py",
+      "line": 255,
+      "def": {
+        "qualname": "kind_color",
+        "line": 256,
+        "params": [
+          {
+            "name": "kind",
+            "type": "object",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "format_addr",
+      "reqs": [
+        "R-PLG-007"
+      ],
+      "file": "src/folio_a2l/render.py",
+      "line": 273,
+      "def": {
+        "qualname": "format_addr",
+        "line": 274,
+        "params": [
+          {
+            "name": "addr",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "format_bytes",
+      "reqs": [
+        "R-PLG-007"
+      ],
+      "file": "src/folio_a2l/render.py",
+      "line": 281,
+      "def": {
+        "qualname": "format_bytes",
+        "line": 282,
+        "params": [
+          {
+            "name": "size",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "render_braille_bar",
+      "reqs": [
+        "R-PLG-005"
+      ],
+      "file": "src/folio_a2l/render.py",
+      "line": 296,
+      "def": {
+        "qualname": "render_braille_bar",
+        "line": 297,
+        "params": [
+          {
+            "name": "value",
+            "type": "float",
+            "default": null
+          },
+          {
+            "name": "maximum",
+            "type": "float",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "filled_color",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "track_color",
+            "type": "str",
+            "default": null
+          }
+        ],
+        "returns": "Text"
+      }
+    },
+    {
+      "name": "render_braille_atlas",
+      "reqs": [
+        "R-PLG-006"
+      ],
+      "file": "src/folio_a2l/render.py",
+      "line": 452,
+      "def": {
+        "qualname": "render_braille_atlas",
+        "line": 453,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "active_address",
+            "type": "int | None",
+            "default": "None"
+          },
+          {
+            "name": "compact",
+            "type": "bool",
+            "default": "False"
+          }
+        ],
+        "returns": "list[Text]"
+      }
+    }
+  ],
+  "graph_nodes": [
+    {
+      "name": "sanitize_text",
+      "reqs": [
+        "R-A2L-013",
+        "R-A2L-016"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "raw",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "max_len",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "multiline",
+          "default": "False"
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "cleaned"
+        ],
+        "raw": "str cleaned"
+      },
+      "module": "src/folio_a2l/model.py",
+      "examples": [
+        "(T-1) raw `\"\\x1b[31mECU\\u202e\\x7f\\x9b31m\\x1b[0m\"` -> cleaned `\"ECU\"`; (T-2) raw `\"a\\tb\\r\\nc\"`, multiline `True` -> cleaned `\"a    b\\nc\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "converts raw to str, normalizes CRLF/CR to LF when multiline is True, replaces tabs with spaces, strips 7-bit and 8-bit ANSI CSI/OSC/DCS/ESC sequences, C0/C1/DEL control chars, and Unicode bidirectional overrides, and optionally clamps length",
+      "volatile": [],
+      "oracle": [],
+      "key": "sanitize_text"
+    },
+    {
+      "name": "validate_input_path",
+      "reqs": [
+        "R-A2L-013",
+        "R-A2L-014"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_bytes",
+          "default": "67108864"
+        }
+      ],
+      "out": {
+        "type": "tuple[Path, int]",
+        "names": [
+          "resolved_and_size"
+        ],
+        "raw": "tuple[Path, int] resolved_and_size"
+      },
+      "module": "src/folio_a2l/model.py",
+      "examples": [
+        "(T-3) path `\"bad\\x00.a2l\"` -> raises `ValueError`; (T-4) path `b\"a.a2l\"` -> raises `ValueError`; (T-5) 200-byte file with max_bytes `100` -> raises `ValueError(\"A2L file exceeds size limit of 100 bytes\")`; (T-6) max_bytes `True` -> raises `ValueError`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "rejects bool or non-positive max_bytes, rejects bytes/PathLike[bytes], non-path-like values, embedded NUL/C0/C1/DEL chars, missing paths (FileNotFoundError), non-regular files via S_ISREG (ValueError), and files with st_size > max_bytes (ValueError `A2L file exceeds size limit of <limit> bytes`)",
+      "volatile": [],
+      "oracle": [],
+      "key": "validate_input_path"
+    },
+    {
+      "name": "A2LReport.to_dict",
+      "reqs": [
+        "R-A2L-001"
+      ],
+      "in": [
+        {
+          "kind": "self",
+          "type": "A2LReport",
+          "name": "self",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "dict[str, Any]",
+        "names": [
+          "payload"
+        ],
+        "raw": "dict[str, Any] payload"
+      },
+      "module": "src/folio_a2l/model.py",
+      "examples": [
+        "(T-7) A2LReport with project_name `\"Demo\"` -> `json.dumps(report.to_dict(), allow_nan=False)` succeeds and `payload[\"project_name\"] == \"Demo\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "converts the A2LReport tree into strict RFC 8259 JSON-compatible Python dicts/lists with finite numbers and no Path or set objects",
+      "volatile": [],
+      "oracle": [],
+      "key": "A2LReport.to_dict"
+    },
+    {
+      "name": "strip_a2l_comments",
+      "reqs": [
+        "R-A2L-001",
+        "R-A2L-015"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "text",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[str, list[tuple[int | None, str]]]",
+        "names": [
+          "stripped_and_errors"
+        ],
+        "raw": "tuple[str, list[tuple[int | None, str]]] stripped_and_errors"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-8) text `'A/*c*/B \"keep \\\\\" /* in */\" // tail\\nC'` -> stripped `'A B \"keep \\\\\" /* in */\" \\nC'`, errors `[]`; (T-9) text `'line1\\nA /* unclosed'` -> errors `[(2, \"Unterminated block comment\")]`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "single-pass linear scanner that removes `/* ... */` and `// ...` outside double-quoted strings (honoring `\\\"` escapes), preserves newlines and replaces inline block comments with a space for token separation, and reports unterminated block comments with 1-based line number",
+      "volatile": [],
+      "oracle": [],
+      "key": "strip_a2l_comments"
+    },
+    {
+      "name": "build_section_tree",
+      "reqs": [
+        "R-A2L-002",
+        "R-A2L-015"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "text",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_depth",
+          "default": "32"
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_errors",
+          "default": "200"
+        }
+      ],
+      "out": {
+        "type": "tuple[list[dict[str, Any]], list[tuple[int | None, str]], dict[str, int]]",
+        "names": [
+          "tree_errors_counts"
+        ],
+        "raw": "tuple[list[dict[str, Any]], list[tuple[int | None, str]], dict[str, int]] tree_errors_counts"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-10) PROJECT containing MODULE with `\"see /end MODULE\"` in quotes -> 1 root PROJECT with child MODULE and exact 1-based lines; (T-11) 35-level nested `/begin` -> no RecursionError and parse error with 1-based line"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "iteratively parses `/begin <NAME>` and `/end <NAME>` outside quoted strings storing only each section's own lines plus 1-based line_start and line_end, sanitizes section names and tallies section_counts, enforces max_depth without recursion error, and caps parse errors at max_errors with a truncation notice",
+      "volatile": [],
+      "oracle": [],
+      "key": "build_section_tree"
+    },
+    {
+      "name": "flatten_sections",
+      "reqs": [
+        "R-A2L-002"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "sections",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "list[dict[str, Any]]",
+        "names": [
+          "flat_sections"
+        ],
+        "raw": "list[dict[str, Any]] flat_sections"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-12) tree `[PROJECT -> [HEADER, MODULE]]` -> `[PROJECT, HEADER, MODULE]`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "iteratively returns every section dict in pre-order depth-first sequence without recursion",
+      "volatile": [],
+      "oracle": [],
+      "key": "flatten_sections"
+    },
+    {
+      "name": "extract_metadata",
+      "reqs": [
+        "R-A2L-001",
+        "R-A2L-016"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "raw_text",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "dict[str, Any]",
+        "names": [
+          "metadata"
+        ],
+        "raw": "dict[str, Any] metadata"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-13) BOM-prefixed ASAP2 1.71 text with MOD_COMMON `BYTE_ORDER MSB_LAST` and `SYSTEM_CONSTANT \"K1\" \"3.5\"` -> `asap2_version == \"1.71\"`, `mod_common[\"BYTE_ORDER\"] == \"MSB_LAST\"`, `\"K1 = 3.5\"` in `mod_par[\"system_constants\"]`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extracts and sanitizes ASAP2_VERSION, PROJECT name/comment, HEADER comment/version/project_no, MODULE name, MOD_COMMON settings, and MOD_PAR settings including SYSTEM_CONSTANT list",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_metadata"
+    },
+    {
+      "name": "extract_memory_segments",
+      "reqs": [
+        "R-A2L-003"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "list[dict[str, Any]]",
+        "names": [
+          "seg_defs"
+        ],
+        "raw": "list[dict[str, Any]] seg_defs"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-14) segments at `0x810000` (64K) and `0x16000` (2K) plus invalid size `0` -> 2 sorted dicts starting with `0x16000`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "parses MEMORY_SEGMENT sections with base >= 0, size > 0, and base + size <= 2**32 into sanitized dicts sorted by base address",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_memory_segments"
+    },
+    {
+      "name": "extract_compu_and_layouts",
+      "reqs": [
+        "R-A2L-007"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[str]",
+          "name": "file_lines",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]",
+        "names": [
+          "compu_tabs_layouts"
+        ],
+        "raw": "tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]] compu_tabs_layouts"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-15) LINEAR `COEFFS_LINEAR 2.5 -10` + TAB_VERB `VT_MODE` -> formula `\"phys = 2.5 * raw + -10\"`, linked enum entries"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extracts sanitized COMPU_METHOD definitions (IDENTICAL, LINEAR, RAT_FUNC, FORM, TAB_INTP, TAB_NOINTP, TAB_VERB, rejecting non-finite coeffs) linked with COMPU_TAB/VTAB/VTAB_RANGE entries and RECORD_LAYOUT definitions with fields, elem_size, and bounded sanitized raw snippets",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_compu_and_layouts"
+    },
+    {
+      "name": "extract_symbols",
+      "reqs": [
+        "R-A2L-004",
+        "R-A2L-005"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[str]",
+          "name": "file_lines",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, str]",
+          "name": "mod_common",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[str, Any]]",
+          "name": "compu_methods_raw",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[str, Any]]",
+          "name": "record_layouts_raw",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "list[dict[str, Any]]",
+        "names": [
+          "raw_symbols"
+        ],
+        "raw": "list[dict[str, Any]] raw_symbols"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-16) CHARACTERISTIC CURVE at `0x810300` with AXIS_DESCR referencing `CM_RPM` -> `kind == \"CURVE\"`, `axis_compu_refs == (\"CM_RPM\",)`, `len(raw_snippet) <= 4096`; (T-17) MEASUREMENT UWORD with `MATRIX_DIM 4 2` -> `length == 16`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extracts sanitized CHARACTERISTIC (VALUE, VAL_BLK, CURVE, MAP, CUBOID, CUBE_4, CUBE_5, ASCII plus AXIS_DESCR summaries and axis_compu_refs), MEASUREMENT (with ECU_ADDRESS and MATRIX_DIM), and AXIS_PTS records with sanitized raw snippets capped at 24 lines and 4096 chars",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_symbols"
+    },
+    {
+      "name": "extract_hierarchy",
+      "reqs": [
+        "R-A2L-006"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[list[HierarchyNode], list[HierarchyNode], dict[str, list[str]], dict[str, list[str]]]",
+        "names": [
+          "hierarchy_and_maps"
+        ],
+        "raw": "tuple[list[HierarchyNode], list[HierarchyNode], dict[str, list[str]], dict[str, list[str]]] hierarchy_and_maps"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-18) GROUP `G_Root` (ROOT, REF_CHARACTERISTIC `K_Gain`) and FUNCTION `F_Ctrl` (DEF_CHARACTERISTIC `K_Gain`) -> `sym_groups[\"K_Gain\"] == [\"G_Root\"]` and `sym_funcs[\"K_Gain\"] == [\"F_Ctrl\"]`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extracts sanitized GROUP and FUNCTION HierarchyNodes and builds reverse symbol-to-groups and symbol-to-functions maps",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_hierarchy"
+    },
+    {
+      "name": "extract_protocol",
+      "reqs": [
+        "R-A2L-008"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, int]",
+          "name": "section_counts",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "ProtocolReport",
+        "names": [
+          "protocol"
+        ],
+        "raw": "ProtocolReport protocol"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-19) XCP_ON_CAN `BAUDRATE 0x7A120` + 2 EVENTs + 1 BLOB -> `xcp_can[\"BAUDRATE\"] == \"500,000 bps (0x7A120)\"`, `len(events) == 2`, `blob_count == 1`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "detects A2ML presence, counts IF_DATA blocks, extracts sanitized PROTOCOL_LAYER summary, XCP_ON_CAN IDs and hex-to-decimal baudrate, DAQ summary, EVENT entries, and ASAP2 1.7 TYPEDEF/INSTANCE/BLOB/TRANSFORMER inventory",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_protocol"
+    },
+    {
+      "name": "audit_a2l_data",
+      "reqs": [
+        "R-A2L-003",
+        "R-A2L-009",
+        "R-A2L-010",
+        "R-A2L-011",
+        "R-A2L-012"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "raw_symbols",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "seg_defs",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[HierarchyNode]",
+          "name": "groups",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[HierarchyNode]",
+          "name": "functions",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, list[str]]",
+          "name": "sym_groups",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, list[str]]",
+          "name": "sym_funcs",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[str, Any]]",
+          "name": "compu_methods_raw",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[str, Any]]",
+          "name": "record_layouts_raw",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[tuple[int | None, str]]",
+          "name": "parse_errors",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[list[MemorySegmentReport], list[dict[str, Any]], list[SymbolReport], list[CompuMethodReport], list[RecordLayoutReport], list[AuditFinding]]",
+        "names": [
+          "audited"
+        ],
+        "raw": "tuple[list[MemorySegmentReport], list[dict[str, Any]], list[SymbolReport], list[CompuMethodReport], list[RecordLayoutReport], list[AuditFinding]] audited"
+      },
+      "module": "src/folio_a2l/audit.py",
+      "examples": [
+        "(T-20) two 4-byte symbols at `0x810000` and `0x810002` in segment `0x810000..0x810100` -> `occupied_bytes == 6`, segment `overlap_count == 2`, `ADDR_OVERLAP` emitted; (T-21) `NO_COMPU_METHOD` ignored, unused `CM_ORPHAN` emits INFO `ORPHAN_COMPU`, missing `RL_NONE` emits ERROR `MISSING_LAYOUT` sorted before INFO"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "computes clamped interval-union segment occupancy and memory_region classification, merges unmapped addresses within 4096-byte gap, performs O(N log N) sweep-line overlap detection on positive addresses (capping findings at 200 and peers at 16), checks case-insensitive duplicates, broken refs, missing non-sentinel COMPU/RECORD_LAYOUT (counting axis_compu_refs), and orphan definitions, sorting findings by (severity_rank, code, symbol, line or 0, message)",
+      "volatile": [],
+      "oracle": [],
+      "key": "audit_a2l_data"
+    },
+    {
+      "name": "analyze_a2l",
+      "reqs": [
+        "R-A2L-001",
+        "R-A2L-002",
+        "R-A2L-003",
+        "R-A2L-004",
+        "R-A2L-005",
+        "R-A2L-006",
+        "R-A2L-007",
+        "R-A2L-008",
+        "R-A2L-009",
+        "R-A2L-010",
+        "R-A2L-011",
+        "R-A2L-012",
+        "R-A2L-013",
+        "R-A2L-014",
+        "R-A2L-015",
+        "R-A2L-016"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str | os.PathLike[str]",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_bytes",
+          "default": "67108864"
+        }
+      ],
+      "out": {
+        "type": "A2LReport",
+        "names": [
+          "report"
+        ],
+        "raw": "A2LReport report"
+      },
+      "module": "src/folio_a2l/audit.py",
+      "examples": [
+        "(T-22) BOM-prefixed ASAP2 1.71 sample file -> `report.asap2_version == \"1.71\"`, segments populated, `json.dumps(report.to_dict(), allow_nan=False)` succeeds; (T-23) oversize file -> raises `ValueError(\"A2L file exceeds size limit of <limit> bytes\")`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "validates input path via validate_input_path, reads bounded binary content up to max_bytes + 1 bytes (raising ValueError on overflow), decodes UTF-8 with replacement, strips BOM, runs comment stripping, section tree parsing, metadata/segment/compu/layout/symbol/hierarchy/protocol extractors, and audit_a2l_data, returning a fully sanitized strict-JSON-safe A2LReport",
+      "volatile": [],
+      "oracle": [],
+      "key": "analyze_a2l"
+    },
+    {
+      "name": "validate_output_path",
+      "reqs": [
+        "R-EXP-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "out_path",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "Path",
+        "names": [
+          "target"
+        ],
+        "raw": "Path target"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-101) out_path `\"bad\\x00.html\"` or `\"dir/\"` -> raises `ValueError`; (T-102) out_path pointing to symlink -> raises `ValueError`; (T-103) out_path inside missing dir -> raises `FileNotFoundError`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "rejects bytes, non-path-like values, empty or control-character paths, trailing separators or dot tail segments, missing or non-directory parents, and existing directories, symlinks, or non-regular files via lstat on final resolved-parent + leaf target without modifying the filesystem",
+      "volatile": [],
+      "oracle": [],
+      "key": "validate_output_path"
+    },
+    {
+      "name": "atomic_write_text",
+      "reqs": [
+        "R-EXP-008",
+        "R-EXP-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "out_path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "content",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[Path, int]",
+        "names": [
+          "written"
+        ],
+        "raw": "tuple[Path, int] written"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-104) atomic_write_text(target, \"hello\\n\") -> returns `(target, 6)` with zero `.tmp` files left; (T-105) failure during os.replace -> existing target bytes unchanged and temp file removed"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "validates out_path and UTF-8 encodes content before creating a bounded-prefix sibling temp file, closes handle before os.replace or error unlink (Windows-safe), preserves existing target on failure with zero temp files left, and returns target path and exact byte count",
+      "volatile": [],
+      "oracle": [],
+      "key": "atomic_write_text"
+    },
+    {
+      "name": "render_markdown_report",
+      "reqs": [
+        "R-EXP-005"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "markdown"
+        ],
+        "raw": "str markdown"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-106) report with symbol description `\"a | b\\\\\"` -> markdown contains escaped pipe and backslash and all major section headings"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders a structured UTF-8 Markdown report covering ECU identity, MOD_COMMON/MOD_PAR, memory segments, symbol kinds, symbols table, groups/functions, COMPU_METHOD/RECORD_LAYOUT with orphan badges, XCP/ASAP2 1.7, and audit findings with sanitized cells escaping pipes and backslashes without mutating report",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_markdown_report"
+    },
+    {
+      "name": "render_csv_symbols",
+      "reqs": [
+        "R-EXP-006"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "csv_text"
+        ],
+        "raw": "str csv_text"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-107) symbol named `\" =CMD\"` with `lower_limit=\"-255\"` and `upper_limit=\"=1+1\"` -> CSV cells `\"' =CMD\"`, `\"-255\"`, `\"'=1+1\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders RFC 4180 CRLF-terminated UTF-8 CSV with exact 16-column CSV_HEADERS, neutralizing formula triggers (`=`, `+`, `-`, `@`, tab, CR, LF, including after leading whitespace) on all cells by prepending `'`, preserving finite signed numeric strings in lower_limit and upper_limit",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_csv_symbols"
+    },
+    {
+      "name": "render_json_report",
+      "reqs": [
+        "R-EXP-007"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "json_text"
+        ],
+        "raw": "str json_text"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-108) `json.loads(render_json_report(report))[\"filename\"] == report.filename`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "serializes report.to_dict() (finite-coerced) to indented UTF-8 RFC 8259 JSON with allow_nan=False cleanly round-trippable via json.loads",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_json_report"
+    },
+    {
+      "name": "export_markdown_report",
+      "reqs": [
+        "R-EXP-005",
+        "R-EXP-008",
+        "R-EXP-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "out_path",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[Path, int]",
+        "names": [
+          "written"
+        ],
+        "raw": "tuple[Path, int] written"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-109) export_markdown_report(report, tmp_path / \"r.md\") -> writes valid UTF-8 Markdown and returns `(path, byte_count)`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "validates out_path fail-fast and atomically writes render_markdown_report(report) as UTF-8",
+      "volatile": [],
+      "oracle": [],
+      "key": "export_markdown_report"
+    },
+    {
+      "name": "export_csv_symbols",
+      "reqs": [
+        "R-EXP-006",
+        "R-EXP-008",
+        "R-EXP-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "out_path",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[Path, int]",
+        "names": [
+          "written"
+        ],
+        "raw": "tuple[Path, int] written"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-110) export_csv_symbols(report, tmp_path / \"r.csv\") -> writes 16-column CRLF CSV and returns `(path, byte_count)`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "validates out_path fail-fast and atomically writes render_csv_symbols(report) as UTF-8",
+      "volatile": [],
+      "oracle": [],
+      "key": "export_csv_symbols"
+    },
+    {
+      "name": "export_json_report",
+      "reqs": [
+        "R-EXP-007",
+        "R-EXP-008",
+        "R-EXP-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "out_path",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[Path, int]",
+        "names": [
+          "written"
+        ],
+        "raw": "tuple[Path, int] written"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-111) export_json_report(report, tmp_path / \"r.json\") -> writes strict RFC 8259 JSON and returns `(path, byte_count)`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "validates out_path fail-fast and atomically writes render_json_report(report) as UTF-8",
+      "volatile": [],
+      "oracle": [],
+      "key": "export_json_report"
+    },
+    {
+      "name": "export_report",
+      "reqs": [
+        "R-EXP-008",
+        "R-EXP-009",
+        "R-EXP-010"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "fmt",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "out_path",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[Path, int]",
+        "names": [
+          "written"
+        ],
+        "raw": "tuple[Path, int] written"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-112) export_report(report, \"HTML\", out) -> writes HTML report; (T-113) export_report(report, None, out) or `\"xml\"` -> raises ValueError containing `\"html, md, csv, json\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "validates fmt is str matching html/md/markdown/csv/json case-insensitively (else raises ValueError naming `html, md, csv, json`), validates out_path fail-fast, lazily imports export_html_report for html to stay acyclic, and returns `(path, byte_count)`",
+      "volatile": [],
+      "oracle": [],
+      "key": "export_report"
+    },
+    {
+      "name": "build_memory_svg",
+      "reqs": [
+        "R-EXP-002"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "svg_markup"
+        ],
+        "raw": "str svg_markup"
+      },
+      "module": "src/folio_a2l/export_html.py",
+      "examples": [
+        "(T-114) report with 35 segments -> every rect has `width > 0` and `x + width <= 1040` and `seg-clip-0` present; (T-115) empty report -> returns clean empty-state paragraph with no `<svg`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders an inline HTML5 SVG proportional memory map (`viewBox=\"0 0 1040 158\"`, no `xmlns` URL) with adaptive positive widths fitting inside 1040 for any number of zones, per-box clipPath definitions, overlap badges, and `data-seg` attributes, or a clean empty-state paragraph when both lists are empty",
+      "volatile": [],
+      "oracle": [],
+      "key": "build_memory_svg"
+    },
+    {
+      "name": "render_html_report",
+      "reqs": [
+        "R-EXP-001",
+        "R-EXP-002",
+        "R-EXP-003",
+        "R-EXP-004"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "html_doc"
+        ],
+        "raw": "str html_doc"
+      },
+      "module": "src/folio_a2l/export_html.py",
+      "examples": [
+        "(T-116) report containing `<!-- </script><img onerror=1>` -> valid JSON.parse payload with zero raw `</script><img`, zero `http://`/`https://` URLs, and zero inline `onclick=` attributes; (T-117) rendered HTML includes all 8 section ids `#sec-overview`..`#sec-audit` and closes with `</html>`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders a standalone zero-CDN offline 8-section UTF-8 HTML5 report with dark/light toggle, print CSS, inline SVG map, HTML-escaped server markup, RFC 8259 Unicode-escaped embedded JSON payload (`\\u003c`, `\\u003e`, `\\u0026`, `\\u2028`, `\\u2029`), client-side 5-char esc() with zero inline on*= handlers, and formula-neutralized client CSV/JSON export",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_html_report"
+    },
+    {
+      "name": "export_html_report",
+      "reqs": [
+        "R-EXP-001",
+        "R-EXP-008",
+        "R-EXP-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "out_path",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[Path, int]",
+        "names": [
+          "written"
+        ],
+        "raw": "tuple[Path, int] written"
+      },
+      "module": "src/folio_a2l/export_html.py",
+      "examples": [
+        "(T-118) export_html_report(report, tmp_path / \"r.html\") -> writes standalone HTML report and returns `(path, byte_count)`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "validates out_path fail-fast and atomically writes render_html_report(report) as UTF-8",
+      "volatile": [],
+      "oracle": [],
+      "key": "export_html_report"
+    },
+    {
+      "name": "resolve_palette",
+      "reqs": [
+        "R-PLG-004"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "dict[str, str]",
+        "names": [
+          "resolved"
+        ],
+        "raw": "dict[str, str] resolved"
+      },
+      "module": "src/folio_a2l/render.py",
+      "examples": [
+        "(T-201) `resolve_palette(MappingProxyType({\"accent\": \"#4D9FFF\", \"warn\": \"#F80\", \"alert\": \"#FF0000\\n\"}))` -> `resolved[\"accent\"] == \"#4D9FFF\"`, `resolved[\"warn\"] == \"#FFB000\"`, `resolved[\"alert\"] == \"#FF5C5C\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "iterates the 12 fixed DEFAULT_PALETTE keys from host pal (if Mapping, per-key try/except), accepting only exact 6-digit `#RRGGBB` hex or safe named Rich-validated color tokens matching `\\A...\\Z` without newlines or style modifiers, returning a fresh dict without mutating pal",
+      "volatile": [],
+      "oracle": [],
+      "key": "resolve_palette"
+    },
+    {
+      "name": "clip_text",
+      "reqs": [
+        "R-PLG-005",
+        "R-PLG-006",
+        "R-PLG-007"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "text",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "clipped"
+        ],
+        "raw": "str clipped"
+      },
+      "module": "src/folio_a2l/render.py",
+      "examples": [
+        "(T-202) `clip_text(\"ASAM\\u2028CURVE.STD_AXIS\", 10)` -> `cell_len <= 10` and `\"\\u2028\" not in clipped`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "clamps non-bool int width within 0..512, sanitizes single-line text stripping Unicode line/paragraph separators, and truncates strictly by terminal cell width (rich.cells.cell_len) appending `…` when truncated",
+      "volatile": [],
+      "oracle": [],
+      "key": "clip_text"
+    },
+    {
+      "name": "panel_rule",
+      "reqs": [
+        "R-PLG-007"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "title",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "right",
+          "default": "\"\""
+        }
+      ],
+      "out": {
+        "type": "Text",
+        "names": [
+          "rule_line"
+        ],
+        "raw": "Text rule_line"
+      },
+      "module": "src/folio_a2l/render.py",
+      "examples": [
+        "(T-203) `panel_rule(\"ATLAS\", 30, DEFAULT_PALETTE)` -> `cell_len(rule_line.plain) <= 30` and `\"ATLAS\"` in `rule_line.plain`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "builds a single non-wrapping Rich Text horizontal section header rule using resolved palette colors bounded strictly to at most clamped width (1..512) cells",
+      "volatile": [],
+      "oracle": [],
+      "key": "panel_rule"
+    },
+    {
+      "name": "kind_color",
+      "reqs": [
+        "R-PLG-004",
+        "R-PLG-007"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "kind",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "color"
+        ],
+        "raw": "str color"
+      },
+      "module": "src/folio_a2l/render.py",
+      "examples": [
+        "(T-204) `kind_color(\"CURVE\", DEFAULT_PALETTE)` -> `\"#FF8A3D\"`; `kind_color(\"MEASUREMENT\", DEFAULT_PALETTE)` -> `\"#5CB8E4\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "maps an ASAP2 symbol kind string to a resolved palette token without mutating pal or hardcoding literal white/black",
+      "volatile": [],
+      "oracle": [],
+      "key": "kind_color"
+    },
+    {
+      "name": "format_addr",
+      "reqs": [
+        "R-PLG-007"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "addr",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "text"
+        ],
+        "raw": "str text"
+      },
+      "module": "src/folio_a2l/render.py",
+      "examples": [
+        "(T-205) `format_addr(0x810300)` -> `\"0x00810300\"`; `format_addr(None)` -> `\"   (none) \"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "formats a non-negative non-bool int address as `0x{addr:08X}` or returns `\"   (none) \"` for None or invalid values",
+      "volatile": [],
+      "oracle": [],
+      "key": "format_addr"
+    },
+    {
+      "name": "format_bytes",
+      "reqs": [
+        "R-PLG-007"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "size",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "text"
+        ],
+        "raw": "str text"
+      },
+      "module": "src/folio_a2l/render.py",
+      "examples": [
+        "(T-206) `format_bytes(65536)` -> `\"64.0K\"`; `format_bytes(-5)` -> `\"0B\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "formats a non-negative non-bool byte count into compact B/K/M/G units or `\"0B\"` for negative or invalid values",
+      "volatile": [],
+      "oracle": [],
+      "key": "format_bytes"
+    },
+    {
+      "name": "render_braille_bar",
+      "reqs": [
+        "R-PLG-005"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "float",
+          "name": "value",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "float",
+          "name": "maximum",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "filled_color",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "track_color",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "Text",
+        "names": [
+          "bar"
+        ],
+        "raw": "Text bar"
+      },
+      "module": "src/folio_a2l/render.py",
+      "examples": [
+        "(T-207) `render_braille_bar(50, 100, 10, \"#FF8A3D\", \"#3A3A3A\")` -> `cell_len == 10` containing `\"⣿\"` and `\"⣀\"`; (T-208) `render_braille_bar(float(\"nan\"), 0, 8, \"bold red\", \"#F80\")` -> `cell_len == 8`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "clamps non-bool int width to 1..512, validates color tokens safely, and renders a proportional 2-subcolumn Braille dot-matrix bar (`⣿`/`⡇`/`⣀`) with exact cell_len equal to clamped width handling zero, negative, overflowing, and non-finite inputs",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_braille_bar"
+    },
+    {
+      "name": "render_braille_atlas",
+      "reqs": [
+        "R-PLG-006"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "active_address",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "compact",
+          "default": "False"
+        }
+      ],
+      "out": {
+        "type": "list[Text]",
+        "names": [
+          "atlas_lines"
+        ],
+        "raw": "list[Text] atlas_lines"
+      },
+      "module": "src/folio_a2l/render.py",
+      "examples": [
+        "(T-209) report with 40 segments and active_address in segment 35 at width 28 compact=True -> 3 lines each `cell_len <= 28` and `\"◆\"` present; (T-210) empty report -> 1 line bounded `<= width`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "clamps width to 20..512, builds 3 vertically aligned non-wrapping Rich Text lines bounded strictly within clamped width across up to 24 visible ordered zones (reserving dynamic `+N` overflow width and windowing around active_address so `◆` is never dropped), or 1 bounded empty-state line when zero zones exist",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_braille_atlas"
+    },
+    {
+      "name": "coerce_supported_a2l_path",
+      "reqs": [
+        "R-PLG-002"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "path",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "Path | None",
+        "names": [
+          "canonical"
+        ],
+        "raw": "Path | None canonical"
+      },
+      "module": "src/folio_a2l/dossier.py",
+      "examples": [
+        "(T-211) `coerce_supported_a2l_path(Path(\"ecu.A2L\"))` -> `Path(\"ecu.A2L\")`; (T-212) forged `__class__` object or `Path(\"dir.a2l/\")` -> `None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "pure lexical zero-I/O guard verifying `issubclass(type(path), Path)`, invoking `os.fspath(path)` at most once returning exact `str` without NUL/control/bidi/trailing-separator chars whose suffix matches `.a2l` case-insensitively, returning fresh `Path(raw)` or None",
+      "volatile": [],
+      "oracle": [],
+      "key": "coerce_supported_a2l_path"
+    },
+    {
+      "name": "is_supported_a2l_path",
+      "reqs": [
+        "R-PLG-002"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "path",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "bool",
+        "names": [
+          "supported"
+        ],
+        "raw": "bool supported"
+      },
+      "module": "src/folio_a2l/dossier.py",
+      "examples": [
+        "(T-213) `is_supported_a2l_path(Path(\"ecu.A2L\"))` -> `True`; `is_supported_a2l_path(Path(\"fw.s19\"))` -> `False`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "returns strict bool `coerce_supported_a2l_path(path) is not None` with zero filesystem I/O",
+      "volatile": [],
+      "oracle": [],
+      "key": "is_supported_a2l_path"
+    },
+    {
+      "name": "render_dossier_for_path",
+      "reqs": [
+        "R-PLG-004",
+        "R-PLG-006",
+        "R-PLG-007",
+        "R-PLG-008"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_bytes",
+          "default": "67108864"
+        }
+      ],
+      "out": {
+        "type": "Text | None",
+        "names": [
+          "dossier"
+        ],
+        "raw": "Text | None dossier"
+      },
+      "module": "src/folio_a2l/dossier.py",
+      "examples": [
+        "(T-214) valid `.a2l` at width 24 and 48 -> `Text` with `<= 36` lines, every line `cell_len <= w`, Braille atlas and `I Inspect A2L` present; (T-215) missing `nope.a2l` -> sanitized `Text` notice without raising; (T-216) `Path(\"notes.txt\")` -> `None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "coerces path once via coerce_supported_a2l_path (returning None on unsupported), clamps width to 20..512, analyzes the canonical Path into a compact Option-B Braille Atlas + telemetry + top curves/maps + responsive stacked/inline action chips Rich Text(no_wrap=True, overflow=\"crop\") of at most 36 lines and 256 segments/line without mutating pal, or returns a sanitized bounded error notice on OSError/ValueError",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_dossier_for_path"
+    },
+    {
+      "name": "A2LFolioPlugin.matches",
+      "reqs": [
+        "R-PLG-001",
+        "R-PLG-002"
+      ],
+      "in": [
+        {
+          "kind": "self",
+          "type": "A2LFolioPlugin",
+          "name": "self",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Path",
+          "name": "path",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "bool",
+        "names": [
+          "matched"
+        ],
+        "raw": "bool matched"
+      },
+      "module": "src/folio_a2l/__init__.py",
+      "examples": [
+        "(T-217) `A2LFolioPlugin().matches(Path(\"demo.a2l\"))` -> `True`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "delegates directly to is_supported_a2l_path with zero filesystem I/O",
+      "volatile": [],
+      "oracle": [],
+      "key": "A2LFolioPlugin.matches"
+    },
+    {
+      "name": "A2LFolioPlugin.render_dossier",
+      "reqs": [
+        "R-PLG-001",
+        "R-PLG-007",
+        "R-PLG-008"
+      ],
+      "in": [
+        {
+          "kind": "self",
+          "type": "A2LFolioPlugin",
+          "name": "self",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Path",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str]",
+          "name": "pal",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "Text | None",
+        "names": [
+          "dossier"
+        ],
+        "raw": "Text | None dossier"
+      },
+      "module": "src/folio_a2l/__init__.py",
+      "examples": [
+        "(T-218) `A2LFolioPlugin().render_dossier(Path(\"fw.bin\"), 48, {})` -> `None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "delegates directly to render_dossier_for_path without mutating pal",
+      "volatile": [],
+      "oracle": [],
+      "key": "A2LFolioPlugin.render_dossier"
+    },
+    {
+      "name": "A2LFolioPlugin.open_screen",
+      "reqs": [
+        "R-PLG-001",
+        "R-PLG-003"
+      ],
+      "in": [
+        {
+          "kind": "self",
+          "type": "A2LFolioPlugin",
+          "name": "self",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Path",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str]",
+          "name": "pal",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "Any",
+        "names": [
+          "screen_or_none"
+        ],
+        "raw": "Any screen_or_none"
+      },
+      "module": "src/folio_a2l/__init__.py",
+      "examples": [
+        "(T-219) `A2LFolioPlugin().open_screen(Path(\"fw.bin\"), MappingProxyType({}))` -> `None` and `\"textual\" not in sys.modules`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "coerces path once via coerce_supported_a2l_path returning None without importing textual on unsupported paths, lazily imports A2LInspectorScreen from `.screen` (returning None cleanly on ModuleNotFoundError if absent), and passes canonical Path plus fresh resolved palette without mutating pal",
+      "volatile": [],
+      "oracle": [],
+      "key": "A2LFolioPlugin.open_screen"
+    },
+    {
+      "name": "create_plugin",
+      "reqs": [
+        "R-PLG-001"
+      ],
+      "in": [],
+      "out": {
+        "type": "A2LFolioPlugin",
+        "names": [
+          "plugin"
+        ],
+        "raw": "A2LFolioPlugin plugin"
+      },
+      "module": "src/folio_a2l/__init__.py",
+      "examples": [
+        "(T-220) `p = create_plugin()` -> `(p.api_version, p.id, p.label, p.extensions) == (1, \"a2l\", \"A2L Analyzer\", (\".a2l\",))`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "entry-point factory registered under `folio.plugins` returning a fresh A2LFolioPlugin(api_version=1, id=\"a2l\", label=\"A2L Analyzer\", extensions=(\".a2l\",)) without importing folio, s19_app, or textual",
+      "volatile": [],
+      "oracle": [],
+      "key": "create_plugin"
+    }
+  ],
+  "calls": [
+    {
+      "caller": "A2LFolioPlugin.matches",
+      "callee": "is_supported_a2l_path",
+      "sites": [
+        "src/folio_a2l/__init__.py:56"
+      ]
+    },
+    {
+      "caller": "A2LFolioPlugin.open_screen",
+      "callee": "coerce_supported_a2l_path",
+      "sites": [
+        "src/folio_a2l/__init__.py:71"
+      ]
+    },
+    {
+      "caller": "A2LFolioPlugin.open_screen",
+      "callee": "resolve_palette",
+      "sites": [
+        "src/folio_a2l/__init__.py:80"
+      ]
+    },
+    {
+      "caller": "A2LFolioPlugin.render_dossier",
+      "callee": "render_dossier_for_path",
+      "sites": [
+        "src/folio_a2l/__init__.py:66"
+      ]
+    },
+    {
+      "caller": "A2LReport.to_dict",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/model.py:297",
+        "src/folio_a2l/model.py:301",
+        "src/folio_a2l/model.py:302",
+        "src/folio_a2l/model.py:306",
+        "src/folio_a2l/model.py:312"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "audit_a2l_data",
+      "sites": [
+        "src/folio_a2l/audit.py:889"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "build_section_tree",
+      "sites": [
+        "src/folio_a2l/audit.py:860"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_compu_and_layouts",
+      "sites": [
+        "src/folio_a2l/audit.py:868"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_hierarchy",
+      "sites": [
+        "src/folio_a2l/audit.py:878"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_memory_segments",
+      "sites": [
+        "src/folio_a2l/audit.py:867"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_metadata",
+      "sites": [
+        "src/folio_a2l/audit.py:863"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_protocol",
+      "sites": [
+        "src/folio_a2l/audit.py:879"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_symbols",
+      "sites": [
+        "src/folio_a2l/audit.py:871"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "flatten_sections",
+      "sites": [
+        "src/folio_a2l/audit.py:861"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/audit.py:839",
+        "src/folio_a2l/audit.py:915",
+        "src/folio_a2l/audit.py:916"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "strip_a2l_comments",
+      "sites": [
+        "src/folio_a2l/audit.py:859"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "validate_input_path",
+      "sites": [
+        "src/folio_a2l/audit.py:833"
+      ]
+    },
+    {
+      "caller": "atomic_write_text",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/export_text.py:199"
+      ]
+    },
+    {
+      "caller": "atomic_write_text",
+      "callee": "validate_output_path",
+      "sites": [
+        "src/folio_a2l/export_text.py:194"
+      ]
+    },
+    {
+      "caller": "audit_a2l_data",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/audit.py:210",
+        "src/folio_a2l/audit.py:267",
+        "src/folio_a2l/audit.py:409",
+        "src/folio_a2l/audit.py:439",
+        "src/folio_a2l/audit.py:476",
+        "src/folio_a2l/audit.py:500",
+        "src/folio_a2l/audit.py:521",
+        "src/folio_a2l/audit.py:551",
+        "src/folio_a2l/audit.py:590",
+        "src/folio_a2l/audit.py:607",
+        "src/folio_a2l/audit.py:626",
+        "src/folio_a2l/audit.py:638",
+        "src/folio_a2l/audit.py:648",
+        "src/folio_a2l/audit.py:762",
+        "src/folio_a2l/audit.py:797"
+      ]
+    },
+    {
+      "caller": "build_memory_svg",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/export_html.py:168",
+        "src/folio_a2l/export_html.py:169"
+      ]
+    },
+    {
+      "caller": "build_section_tree",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/parser.py:477",
+        "src/folio_a2l/parser.py:568",
+        "src/folio_a2l/parser.py:583",
+        "src/folio_a2l/parser.py:596",
+        "src/folio_a2l/parser.py:615"
+      ]
+    },
+    {
+      "caller": "clip_text",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/render.py:125"
+      ]
+    },
+    {
+      "caller": "export_csv_symbols",
+      "callee": "atomic_write_text",
+      "sites": [
+        "src/folio_a2l/export_text.py:866"
+      ]
+    },
+    {
+      "caller": "export_csv_symbols",
+      "callee": "render_csv_symbols",
+      "sites": [
+        "src/folio_a2l/export_text.py:866"
+      ]
+    },
+    {
+      "caller": "export_csv_symbols",
+      "callee": "validate_output_path",
+      "sites": [
+        "src/folio_a2l/export_text.py:865"
+      ]
+    },
+    {
+      "caller": "export_html_report",
+      "callee": "atomic_write_text",
+      "sites": [
+        "src/folio_a2l/export_html.py:1775"
+      ]
+    },
+    {
+      "caller": "export_html_report",
+      "callee": "render_html_report",
+      "sites": [
+        "src/folio_a2l/export_html.py:1774"
+      ]
+    },
+    {
+      "caller": "export_html_report",
+      "callee": "validate_output_path",
+      "sites": [
+        "src/folio_a2l/export_html.py:1773"
+      ]
+    },
+    {
+      "caller": "export_json_report",
+      "callee": "atomic_write_text",
+      "sites": [
+        "src/folio_a2l/export_text.py:873"
+      ]
+    },
+    {
+      "caller": "export_json_report",
+      "callee": "render_json_report",
+      "sites": [
+        "src/folio_a2l/export_text.py:873"
+      ]
+    },
+    {
+      "caller": "export_json_report",
+      "callee": "validate_output_path",
+      "sites": [
+        "src/folio_a2l/export_text.py:872"
+      ]
+    },
+    {
+      "caller": "export_markdown_report",
+      "callee": "atomic_write_text",
+      "sites": [
+        "src/folio_a2l/export_text.py:859"
+      ]
+    },
+    {
+      "caller": "export_markdown_report",
+      "callee": "render_markdown_report",
+      "sites": [
+        "src/folio_a2l/export_text.py:859"
+      ]
+    },
+    {
+      "caller": "export_markdown_report",
+      "callee": "validate_output_path",
+      "sites": [
+        "src/folio_a2l/export_text.py:858"
+      ]
+    },
+    {
+      "caller": "export_report",
+      "callee": "export_csv_symbols",
+      "sites": [
+        "src/folio_a2l/export_text.py:905"
+      ]
+    },
+    {
+      "caller": "export_report",
+      "callee": "export_html_report",
+      "sites": [
+        "src/folio_a2l/export_text.py:901"
+      ]
+    },
+    {
+      "caller": "export_report",
+      "callee": "export_json_report",
+      "sites": [
+        "src/folio_a2l/export_text.py:906"
+      ]
+    },
+    {
+      "caller": "export_report",
+      "callee": "export_markdown_report",
+      "sites": [
+        "src/folio_a2l/export_text.py:903"
+      ]
+    },
+    {
+      "caller": "export_report",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/export_text.py:887",
+        "src/folio_a2l/export_text.py:893"
+      ]
+    },
+    {
+      "caller": "export_report",
+      "callee": "validate_output_path",
+      "sites": [
+        "src/folio_a2l/export_text.py:896"
+      ]
+    },
+    {
+      "caller": "extract_compu_and_layouts",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/parser.py:1007",
+        "src/folio_a2l/parser.py:1011",
+        "src/folio_a2l/parser.py:1015",
+        "src/folio_a2l/parser.py:1026",
+        "src/folio_a2l/parser.py:1034",
+        "src/folio_a2l/parser.py:1062",
+        "src/folio_a2l/parser.py:1075",
+        "src/folio_a2l/parser.py:1085",
+        "src/folio_a2l/parser.py:1112",
+        "src/folio_a2l/parser.py:298",
+        "src/folio_a2l/parser.py:806",
+        "src/folio_a2l/parser.py:811",
+        "src/folio_a2l/parser.py:825",
+        "src/folio_a2l/parser.py:834",
+        "src/folio_a2l/parser.py:857",
+        "src/folio_a2l/parser.py:867",
+        "src/folio_a2l/parser.py:970",
+        "src/folio_a2l/parser.py:973",
+        "src/folio_a2l/parser.py:974",
+        "src/folio_a2l/parser.py:975"
+      ]
+    },
+    {
+      "caller": "extract_hierarchy",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/parser.py:1614",
+        "src/folio_a2l/parser.py:1641",
+        "src/folio_a2l/parser.py:1644"
+      ]
+    },
+    {
+      "caller": "extract_memory_segments",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/parser.py:765",
+        "src/folio_a2l/parser.py:766",
+        "src/folio_a2l/parser.py:767"
+      ]
+    },
+    {
+      "caller": "extract_metadata",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/parser.py:652",
+        "src/folio_a2l/parser.py:656",
+        "src/folio_a2l/parser.py:679",
+        "src/folio_a2l/parser.py:681",
+        "src/folio_a2l/parser.py:688",
+        "src/folio_a2l/parser.py:693",
+        "src/folio_a2l/parser.py:697",
+        "src/folio_a2l/parser.py:706",
+        "src/folio_a2l/parser.py:715",
+        "src/folio_a2l/parser.py:727",
+        "src/folio_a2l/parser.py:728",
+        "src/folio_a2l/parser.py:733"
+      ]
+    },
+    {
+      "caller": "extract_metadata",
+      "callee": "strip_a2l_comments",
+      "sites": [
+        "src/folio_a2l/parser.py:647"
+      ]
+    },
+    {
+      "caller": "extract_protocol",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/parser.py:1743",
+        "src/folio_a2l/parser.py:1744",
+        "src/folio_a2l/parser.py:1745",
+        "src/folio_a2l/parser.py:1752",
+        "src/folio_a2l/parser.py:1753",
+        "src/folio_a2l/parser.py:1755",
+        "src/folio_a2l/parser.py:1764",
+        "src/folio_a2l/parser.py:1769",
+        "src/folio_a2l/parser.py:1770",
+        "src/folio_a2l/parser.py:1789",
+        "src/folio_a2l/parser.py:1795",
+        "src/folio_a2l/parser.py:1802",
+        "src/folio_a2l/parser.py:1803",
+        "src/folio_a2l/parser.py:1804",
+        "src/folio_a2l/parser.py:1806",
+        "src/folio_a2l/parser.py:1807",
+        "src/folio_a2l/parser.py:1809",
+        "src/folio_a2l/parser.py:1814",
+        "src/folio_a2l/parser.py:1817",
+        "src/folio_a2l/parser.py:1826",
+        "src/folio_a2l/parser.py:1827",
+        "src/folio_a2l/parser.py:1838"
+      ]
+    },
+    {
+      "caller": "extract_symbols",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/parser.py:1169",
+        "src/folio_a2l/parser.py:1185",
+        "src/folio_a2l/parser.py:1186",
+        "src/folio_a2l/parser.py:1187",
+        "src/folio_a2l/parser.py:1189",
+        "src/folio_a2l/parser.py:1190",
+        "src/folio_a2l/parser.py:1191",
+        "src/folio_a2l/parser.py:1192",
+        "src/folio_a2l/parser.py:1207",
+        "src/folio_a2l/parser.py:1218",
+        "src/folio_a2l/parser.py:1222",
+        "src/folio_a2l/parser.py:1226",
+        "src/folio_a2l/parser.py:1234",
+        "src/folio_a2l/parser.py:1258",
+        "src/folio_a2l/parser.py:1259",
+        "src/folio_a2l/parser.py:1260",
+        "src/folio_a2l/parser.py:1262",
+        "src/folio_a2l/parser.py:1263",
+        "src/folio_a2l/parser.py:1274",
+        "src/folio_a2l/parser.py:1283",
+        "src/folio_a2l/parser.py:1355",
+        "src/folio_a2l/parser.py:1395",
+        "src/folio_a2l/parser.py:1396",
+        "src/folio_a2l/parser.py:1397",
+        "src/folio_a2l/parser.py:1398",
+        "src/folio_a2l/parser.py:1399",
+        "src/folio_a2l/parser.py:1400",
+        "src/folio_a2l/parser.py:1420",
+        "src/folio_a2l/parser.py:1434",
+        "src/folio_a2l/parser.py:1438",
+        "src/folio_a2l/parser.py:1442",
+        "src/folio_a2l/parser.py:1463",
+        "src/folio_a2l/parser.py:1499",
+        "src/folio_a2l/parser.py:1500",
+        "src/folio_a2l/parser.py:1502",
+        "src/folio_a2l/parser.py:1503",
+        "src/folio_a2l/parser.py:1504",
+        "src/folio_a2l/parser.py:1506",
+        "src/folio_a2l/parser.py:1507",
+        "src/folio_a2l/parser.py:1519",
+        "src/folio_a2l/parser.py:1523",
+        "src/folio_a2l/parser.py:1527",
+        "src/folio_a2l/parser.py:1531",
+        "src/folio_a2l/parser.py:1539",
+        "src/folio_a2l/parser.py:1568",
+        "src/folio_a2l/parser.py:1577",
+        "src/folio_a2l/parser.py:298"
+      ]
+    },
+    {
+      "caller": "is_supported_a2l_path",
+      "callee": "coerce_supported_a2l_path",
+      "sites": [
+        "src/folio_a2l/dossier.py:145"
+      ]
+    },
+    {
+      "caller": "kind_color",
+      "callee": "resolve_palette",
+      "sites": [
+        "src/folio_a2l/render.py:258"
+      ]
+    },
+    {
+      "caller": "panel_rule",
+      "callee": "clip_text",
+      "sites": [
+        "src/folio_a2l/render.py:208",
+        "src/folio_a2l/render.py:210",
+        "src/folio_a2l/render.py:229",
+        "src/folio_a2l/render.py:240",
+        "src/folio_a2l/render.py:247"
+      ]
+    },
+    {
+      "caller": "panel_rule",
+      "callee": "resolve_palette",
+      "sites": [
+        "src/folio_a2l/render.py:196"
+      ]
+    },
+    {
+      "caller": "panel_rule",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/render.py:125"
+      ]
+    },
+    {
+      "caller": "render_braille_atlas",
+      "callee": "clip_text",
+      "sites": [
+        "src/folio_a2l/render.py:179",
+        "src/folio_a2l/render.py:469",
+        "src/folio_a2l/render.py:510",
+        "src/folio_a2l/render.py:524"
+      ]
+    },
+    {
+      "caller": "render_braille_atlas",
+      "callee": "render_braille_bar",
+      "sites": [
+        "src/folio_a2l/render.py:574"
+      ]
+    },
+    {
+      "caller": "render_braille_atlas",
+      "callee": "resolve_palette",
+      "sites": [
+        "src/folio_a2l/render.py:462"
+      ]
+    },
+    {
+      "caller": "render_braille_atlas",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/render.py:125"
+      ]
+    },
+    {
+      "caller": "render_dossier_for_path",
+      "callee": "analyze_a2l",
+      "sites": [
+        "src/folio_a2l/dossier.py:630"
+      ]
+    },
+    {
+      "caller": "render_dossier_for_path",
+      "callee": "clip_text",
+      "sites": [
+        "src/folio_a2l/dossier.py:232",
+        "src/folio_a2l/dossier.py:260",
+        "src/folio_a2l/dossier.py:281",
+        "src/folio_a2l/dossier.py:300",
+        "src/folio_a2l/dossier.py:332",
+        "src/folio_a2l/dossier.py:348",
+        "src/folio_a2l/dossier.py:386",
+        "src/folio_a2l/dossier.py:532",
+        "src/folio_a2l/dossier.py:543",
+        "src/folio_a2l/dossier.py:558",
+        "src/folio_a2l/dossier.py:592",
+        "src/folio_a2l/dossier.py:598",
+        "src/folio_a2l/dossier.py:642",
+        "src/folio_a2l/dossier.py:685"
+      ]
+    },
+    {
+      "caller": "render_dossier_for_path",
+      "callee": "coerce_supported_a2l_path",
+      "sites": [
+        "src/folio_a2l/dossier.py:622"
+      ]
+    },
+    {
+      "caller": "render_dossier_for_path",
+      "callee": "format_addr",
+      "sites": [
+        "src/folio_a2l/dossier.py:539"
+      ]
+    },
+    {
+      "caller": "render_dossier_for_path",
+      "callee": "kind_color",
+      "sites": [
+        "src/folio_a2l/dossier.py:534"
+      ]
+    },
+    {
+      "caller": "render_dossier_for_path",
+      "callee": "panel_rule",
+      "sites": [
+        "src/folio_a2l/dossier.py:343",
+        "src/folio_a2l/dossier.py:655",
+        "src/folio_a2l/dossier.py:668",
+        "src/folio_a2l/dossier.py:676"
+      ]
+    },
+    {
+      "caller": "render_dossier_for_path",
+      "callee": "render_braille_atlas",
+      "sites": [
+        "src/folio_a2l/dossier.py:660"
+      ]
+    },
+    {
+      "caller": "render_dossier_for_path",
+      "callee": "resolve_palette",
+      "sites": [
+        "src/folio_a2l/dossier.py:627"
+      ]
+    },
+    {
+      "caller": "render_dossier_for_path",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/dossier.py:163"
+      ]
+    },
+    {
+      "caller": "render_html_report",
+      "callee": "A2LReport.to_dict",
+      "sites": [
+        "src/folio_a2l/export_html.py:353"
+      ]
+    },
+    {
+      "caller": "render_html_report",
+      "callee": "build_memory_svg",
+      "sites": [
+        "src/folio_a2l/export_html.py:1484"
+      ]
+    },
+    {
+      "caller": "render_html_report",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/export_html.py:1489",
+        "src/folio_a2l/export_html.py:1492",
+        "src/folio_a2l/export_html.py:38"
+      ]
+    },
+    {
+      "caller": "render_json_report",
+      "callee": "A2LReport.to_dict",
+      "sites": [
+        "src/folio_a2l/export_text.py:851"
+      ]
+    },
+    {
+      "caller": "render_markdown_report",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/export_text.py:243"
+      ]
+    },
+    {
+      "caller": "validate_input_path",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/model.py:100",
+        "src/folio_a2l/model.py:115",
+        "src/folio_a2l/model.py:124",
+        "src/folio_a2l/model.py:132",
+        "src/folio_a2l/model.py:136",
+        "src/folio_a2l/model.py:137",
+        "src/folio_a2l/model.py:142"
+      ]
+    },
+    {
+      "caller": "validate_output_path",
+      "callee": "sanitize_text",
+      "sites": [
+        "src/folio_a2l/export_text.py:102",
+        "src/folio_a2l/export_text.py:108",
+        "src/folio_a2l/export_text.py:115",
+        "src/folio_a2l/export_text.py:122",
+        "src/folio_a2l/export_text.py:130",
+        "src/folio_a2l/export_text.py:134",
+        "src/folio_a2l/export_text.py:138",
+        "src/folio_a2l/export_text.py:139",
+        "src/folio_a2l/export_text.py:144",
+        "src/folio_a2l/export_text.py:154",
+        "src/folio_a2l/export_text.py:158",
+        "src/folio_a2l/export_text.py:159",
+        "src/folio_a2l/export_text.py:164",
+        "src/folio_a2l/export_text.py:168",
+        "src/folio_a2l/export_text.py:172",
+        "src/folio_a2l/export_text.py:93"
+      ]
+    }
+  ],
+  "top_level_sites": {},
+  "findings": [
+    {
+      "kind": "default_mismatch",
+      "where": "src/folio_a2l/model.py:85",
+      "msg": "`max_bytes`: graph default `67108864` vs code default `DEFAULT_MAX_A2L_BYTES`"
+    },
+    {
+      "kind": "default_mismatch",
+      "where": "src/folio_a2l/parser.py:446",
+      "msg": "`max_depth`: graph default `32` vs code default `MAX_SECTION_DEPTH`"
+    },
+    {
+      "kind": "default_mismatch",
+      "where": "src/folio_a2l/parser.py:446",
+      "msg": "`max_errors`: graph default `200` vs code default `MAX_PARSE_ERRORS`"
+    },
+    {
+      "kind": "default_mismatch",
+      "where": "src/folio_a2l/audit.py:824",
+      "msg": "`max_bytes`: graph default `67108864` vs code default `DEFAULT_MAX_A2L_BYTES`"
+    },
+    {
+      "kind": "default_mismatch",
+      "where": "src/folio_a2l/dossier.py:606",
+      "msg": "`max_bytes`: graph default `67108864` vs code default `DEFAULT_MAX_A2L_BYTES`"
+    }
+  ],
+  "parse_failures": []
+}
