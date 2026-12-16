@@ -1,105 +1,131 @@
 # Shared Interfaces — folio-a2l inc-4
 
-## Architectural & Security Invariants
+## Architectural & Security Invariants (F-1..F-6)
 - **Zero imports of host (`folio`) or sibling packages** anywhere in `widgets.py`, `screen.py`, or `cli.py`.
-- **Zero `textual` imports** in `widgets.py` and `cli.py` at module import time (or during headless CLI commands `summary`, `--format`, `--json-summary`). Only `screen.py` imports `textual`; `cli.py` imports `A2LStandaloneApp` lazily ONLY when `--tui` is passed.
+- **Zero `textual` imports** in `widgets.py` and `cli.py` at module import time (or during headless CLI commands `summary`, `--format`, `--json-summary`, or `--tui` on invalid input paths). Only `screen.py` imports `textual`; `cli.py` imports `A2LStandaloneApp` lazily ONLY after input path and theme validation succeed for `--tui`.
 - **Zero `Text.from_markup` on untrusted data** anywhere in `widgets.py`, `screen.py`, or `cli.py`; all Rich renderables are constructed via `Text(plain, style=...)` and `Text.append(...)` so `[bold red]` in A2L metadata/symbols/errors renders literally.
-- **Zero hardcoded `"white"` or `"black"` colors** anywhere in `widgets.py`, `screen.py`, or `cli.py` (including CSS and Python styles!). All surface, border, and foreground colors come strictly from `resolve_palette(pal)`.
+- **Zero hardcoded `"white"` or `"black"` colors** anywhere in `widgets.py`, `screen.py`, or `cli.py` (including CSS and Python styles!). All surface, border, placeholder, and foreground colors come strictly from `resolve_palette(pal)`.
 - **Explicit `encoding="utf-8"`** on all text-mode I/O; CLI safely reconfigures `stdout`/`stderr` to UTF-8 (`errors="replace"`) when supported.
-- **Single-line Unicode hygiene:** Every single-line rendered `Text` strips `\r`, `\n`, `\u2028`, `\u2029` (via `clip_text` / `sanitize_text`), sets `no_wrap=True, overflow="crop"`, and keeps `cell_len(line.plain) <= width` in O(L) linear time.
-- **Pure `.a2l`-only in v1:** No S19/HEX pairing controls or chips in header, KPI strip, or cross-refs dock.
+- **Single-line Unicode hygiene & O(L) clipping:** Every single-line rendered `Text` strips `\r`, `\n`, `\u2028`, `\u2029` (via `clip_text` / `sanitize_text`), sets `no_wrap=True, overflow="crop"`, and keeps `cell_len(line.plain) <= clamped_w` in O(L) linear time (never O(L²) `cell_len(acc + ch)` loops).
+- **Uniform non-bool clamps across `widgets.py`:**
+  - `width`: non-bool `int` clamped to `[MIN_DOSSIER_WIDTH (20), MAX_RENDER_WIDTH (512)]` (fallback `80`).
+  - `height`: non-bool `int` clamped to `[1, 256]` (fallback `24`).
+  - `max_snippet_lines`: non-bool `int` clamped to `[0, MAX_SNIPPET_LINES (24)]` (fallback `8`).
+  - `selected_idx` / `cursor_idx`: non-bool `int` clamped to `[0, max(0, count - 1)]` (fallback `0`).
+- **Pure `.a2l`-only in v1:** No S19/HEX pairing controls or chips anywhere.
 - **Public-repo hygiene:** Zero mentions of private/internal repository names in public source files or docstrings.
+- **Textual & `/tui-design` static/runtime compliance (`F-4`):**
+  - `DEFAULT_CSS` uses zero `!important`, zero hardcoded hex/`black`/`white`, sets `border: none;` on 1-row `Input` bars with explicit `:focus` rule.
+  - Real focusable panes `#a2l-tree` and `#a2l-center` (`can_focus = True`) with visible painted focus highlight delta when focused (`on_focus` / `on_blur`).
+  - Footer widget ID is `#a2l-footer`; all `Binding(..., show=True)` keys are unshifted lowercase keys (`j`, `k`, `tab`, `f`, `/`, `e`, `q`, `escape`).
+  - `pal["track"]` is used ONLY for decorative glyphs (`─`, `│`, `⣀`, `·`) — never readable text.
+  - Avoid Windows Terminal wide-glyph culprits (`☑`, `✖`, `✔`, `⚠`, `⏸`).
+  - No class attribute/method names shadowing Textual framework attributes (`tree`, `query`, `title`, `name`, `styles`, `focused`).
 
 ## Public Constants & Pure View Builders (`src/folio_a2l/widgets.py`)
-- `RIGHT_DOCK_MIN_WIDTH: int = 132` — terminal width threshold at or above which the right Cross-Refs dock is visible (hidden `< 132`, including `120x34`).
+- `RIGHT_DOCK_MIN_WIDTH: int = 132` — terminal width threshold at or above which `#a2l-right` Cross-Refs dock is visible (`display = width >= 132`, hidden at `120x34`).
 - `SYMBOL_FILTERS: tuple[str, ...] = ("ALL", "CURVE/MAP", "MEASUREMENT", "AXIS_PTS", "ISSUES")`
 - `SECTION_IDS: tuple[str, ...] = ("overview", "symbols", "compu", "layouts", "protocol", "audit")`
-- `EXPORT_FORMAT_SPECS: tuple[tuple[str, str, str, str], ...]` — `("H", "html", "HTML Report", "Offline · 8 sections")`, `("M", "md", "Markdown", "Git / PR friendly")`, `("C", "csv", "Symbols CSV", "Spreadsheet / Pandas")`, `("J", "json", "Full JSON", "RFC 8259 / CI")`.
+- `EXPORT_FORMAT_SPECS: tuple[tuple[str, str, str, str], ...]` — non-colliding shortcut keys:
+  - `("H", "html", "HTML Report", "Offline · 8 sections")`
+  - `("M", "md", "Markdown", "Git / PR friendly")`
+  - `("C", "csv", "Symbols CSV", "Spreadsheet / Pandas")`
+  - `("X", "json", "Full JSON", "RFC 8259 / CI")` (uses `X` instead of `J` so `j`/`k` navigation NEVER collides with JSON export!).
 - `@dataclass(frozen=True, slots=True) class TreeEntry`:
-  - `key: str` (unique node ID, e.g. `"sec:overview"`, `"sec:groups"`, `"grp:<name>"`, `"fn:<name>"`, `"seg:<name>"`, `"sec:compu"`, `"sec:layouts"`, `"sec:protocol"`, `"sec:audit"`)
+  - `key: str` (globally unique index-disambiguated ID: `"root:project"`, `"root:module"`, `"sec:overview"`, `"seg:<idx>:<name>"`, `"sec:symbols"`, `"sec:groups"`, `"grp:<idx>:<name>"`, `"sec:functions"`, `"fn:<idx>:<name>"`, `"sec:compu"`, `"sec:layouts"`, `"sec:protocol"`, `"sec:audit"`)
   - `section: str` (one of `SECTION_IDS`)
   - `label: str` (sanitized single-line display text)
   - `depth: int` (`0..3`)
-  - `expandable: bool`
+  - `expandable: bool` (`False` whenever child list is empty!)
   - `expanded: bool`
-  - `color_token: str` (palette key name from `DEFAULT_PALETTE`, e.g. `"accent"`, `"source"`, `"warn"`, `"ready"`, `"ink"`, `"dim"`)
+  - `color_token: str` (palette key name from `DEFAULT_PALETTE`)
   - `scope_kind: str = ""` (`""`, `"group"`, `"function"`, `"segment"`)
   - `scope_name: str = ""`
 - `render_modal_header(report: A2LReport | None, filename: str, width: int, pal: Mapping[str, str] | None, *, export_open: bool = False) -> Text`
-  - Single non-wrapping `Text(no_wrap=True, overflow="crop")` bounded `cell_len <= clamped_w` (`[20, MAX_RENDER_WIDTH]`).
-  - Renders ` A2L ANALYZER ` badge (`bold {ground} on {accent}`), sanitized filename, ASAP2 version + project/module (if `report` present), and right key hints `[E Export] [Esc Close]` (highlighting `[E Export]` when `export_open=True`).
+  - Single non-wrapping `Text(no_wrap=True, overflow="crop")` bounded `cell_len <= clamped_w`.
+  - **F-6 budget reservation:** Reserves exact right-side budget for `[E Export] [Esc Close]` (when `w >= 54`) and clips filename + ASAP2 version/project/module cleanly in the middle so long filenames NEVER push action hints off-screen at 120 cols!
 - `build_kpi_strip(report: A2LReport, width: int, pal: Mapping[str, str] | None) -> list[Text]`
-  - Returns exact 2-row executive KPI strip (`len == 2`), each `Text(no_wrap=True, overflow="crop")` bounded `cell_len <= clamped_w` (`[20, MAX_RENDER_WIDTH]`):
-    - Row 1: `ASAP2 {ver}` badge, `{project}/{module}`, `{byte_order}`, `{len(segments)} Segs`, `{len(symbols)} Syms`, `{len(groups)} Grp/{len(functions)} Fn`, `{len(compu_methods)} CM/{len(record_layouts)} RL`.
-    - Row 2: `Health:` `▲{ovl} OVL` badge, `?{unm} UNMAP` badge, `○{orphans} orphans`, XCP/CAN baud or `No XCP`, `{parse_ms:.0f}ms`.
-- `build_tree_entries(report: A2LReport, expanded_branches: set[str] | frozenset[str]) -> list[TreeEntry]`
+  - Returns exact 2-row executive KPI strip (`len == 2`), each `Text(no_wrap=True, overflow="crop")` bounded `cell_len <= clamped_w`:
+    - Row 1: `ASAP2 {ver}` badge, capped `{project}/{module}` (`<= 26` cells so all counters fit at 120 cols!), `{byte_order}`, `{len(segments)} Segs`, `{len(symbols)} Syms`, `{len(groups)} Grp/{len(functions)} Fn`, `{len(compu_methods)} CM/{len(record_layouts)} RL`.
+    - Row 2: `Health:` `▲{ovl} OVL` badge, `?{unm} UNMAP` badge, `○{orphans} orphans`, capped XCP/CAN baud (`<= 24` cells) or `No XCP`, and finite `{parse_ms:.0f}ms` (`0ms` if non-finite or `< 0`).
+- `build_tree_entries(report: A2LReport, expanded_branches: set[str] | frozenset[str] | None) -> list[TreeEntry]`
+  - Handles `expanded_branches=None` cleanly as empty set.
   - Builds collapsible ASAP2 structural tree purely from `A2LReport` domain lists:
-    - `root:project` (`PROJECT {project_name}`), `root:module` (`MODULE {module_name}`)
-    - `sec:overview` (`MEMORY_SEGMENT ({len(segments)})`, expandable -> up to 24 `seg:<name>` children)
-    - `sec:symbols` (`SYMBOLS ({len(symbols)})`, routes to all symbols)
-    - `sec:groups` (`GROUP ({len(groups)})`, expandable -> up to 32 `grp:<name>` children showing symbol count & `[ROOT]` tag, each scoping Symbols view to that group!)
-    - `sec:functions` (`FUNCTION ({len(functions)})`, expandable -> up to 32 `fn:<name>` children scoping Symbols view to that function!)
-    - `sec:compu` (`COMPU_METHOD ({len(compu_methods)})`)
-    - `sec:layouts` (`RECORD_LAYOUT ({len(record_layouts)})`)
-    - `sec:protocol` (`IF_DATA XCP ({if_data_count}) · 1.7 ({adv_count})`)
-    - `sec:audit` (`! AUDIT ({len(findings)})`)
+    - `root:project` (`section="overview"`), `root:module` (`section="overview"`)
+    - `sec:overview` (`MEMORY_SEGMENT ({len(segments)})`, `expandable=bool(segments)` -> up to 24 `seg:<idx>:<name>` children routing to `section="symbols"`, `scope_kind="segment"`, `scope_name=seg.name`)
+    - `sec:symbols` (`SYMBOLS ({len(symbols)})`, `section="symbols"`)
+    - `sec:groups` (`GROUP ({len(groups)})`, `expandable=bool(groups)` -> up to 32 `grp:<idx>:<name>` children routing to `section="symbols"`, `scope_kind="group"`, `scope_name=grp.name`)
+    - `sec:functions` (`FUNCTION ({len(functions)})`, `expandable=bool(functions)` -> up to 32 `fn:<idx>:<name>` children routing to `section="symbols"`, `scope_kind="function"`, `scope_name=fn.name`)
+    - `sec:compu` (`COMPU_METHOD ({len(compu_methods)})`, `section="compu"`)
+    - `sec:layouts` (`RECORD_LAYOUT ({len(record_layouts)})`, `section="layouts"`)
+    - `sec:protocol` (`IF_DATA XCP ({if_data_count}) · 1.7 ({adv_count})`, `section="protocol"`)
+    - `sec:audit` (`! AUDIT ({len(findings)})`, `section="audit"`)
 - `render_asap2_tree(entries: Sequence[TreeEntry], selected_idx: int, width: int, height: int, pal: Mapping[str, str] | None, *, focused: bool = False) -> list[Text]`
-  - Renders `panel_rule("ASAP2 TREE", w, pal)` + scrollable viewport of `entries` highlighting `selected_idx` with `pal["selected"]` background and `▸`/`▾` glyphs; every line `no_wrap=True, overflow="crop"`, `cell_len <= w`.
+  - Clamps `width`, `height`, `selected_idx`; renders `panel_rule("ASAP2 TREE", w, pal, right="FOCUSED" if focused else "")` + O(height) windowed slice of `entries` highlighting `selected_idx` with `pal["selected"]` background and `▸`/`▾` glyphs; `len(lines) <= clamped_h`, every line `cell_len <= clamped_w`.
 - `filter_symbols(report: A2LReport, category: str = "ALL", query: str = "", *, scope_kind: str = "", scope_name: str = "") -> list[SymbolReport]`
-  - Deterministic filter: optional `scope_kind`/`scope_name` (`"group"` checks `scope_name in s.groups`; `"function"` checks `scope_name in s.functions`; `"segment"` checks `s.segment_name == scope_name`), then category (`"CURVE/MAP"` -> `CURVE`/`MAP`/`CUBOID`/`CUBE_4`/`CUBE_5`; `"MEASUREMENT"` -> `s.section == "MEASUREMENT"`; `"AXIS_PTS"` -> `s.section == "AXIS_PTS"`; `"ISSUES"` -> `bool(s.issue_codes)`; else all), then case-insensitive substring `query.strip().lower()` across `name`, `description`, `unit`, `kind`, `compu_method`, `record_layout`, `segment_name`, and formatted hex address.
+  - Invalid `category` falls back to `"ALL"`; invalid `scope_kind` (not in `{"group", "function", "segment"}`) is ignored (unscoped).
+  - Case-insensitive substring `query.strip().lower()` across `name`, `description`, `unit`, `kind`, `compu_method`, `record_layout`, `segment_name`, and formatted hex address.
 - `render_param_card(sym: SymbolReport, width: int, pal: Mapping[str, str] | None, *, max_snippet_lines: int = 8) -> list[Text]`
-  - Renders expanded parameter record (name, kind badge, address, length/datatype, unit, limits, COMPU_METHOD, RECORD_LAYOUT, segment, axes, groups/functions, overlap/issue badges) + sanitized raw A2L snippet lines (via `sanitize_text` + `clip_text`, zero markup parsing), every line `no_wrap=True, overflow="crop"`, `cell_len <= w`.
+  - Clamps `width` and `max_snippet_lines` (`[0, MAX_SNIPPET_LINES]`).
+  - Renders expanded parameter record + sanitized raw A2L snippet lines (O(L), zero markup parsing), every line `cell_len <= clamped_w`.
 - `render_center_view(report: A2LReport, section: str, width: int, height: int, pal: Mapping[str, str] | None, *, sym_filter: str = "ALL", search_query: str = "", scope_kind: str = "", scope_name: str = "", cursor_idx: int = 0, active_sym: SymbolReport | None = None, focused: bool = False) -> tuple[list[Text], int]`
-  - Returns `(lines, item_count)` where every line is `Text(no_wrap=True, overflow="crop")` with `cell_len <= w`:
-    - `"overview"`: Braille Spatial Memory Atlas (`render_braille_atlas(..., active_address=..., compact=(w < 60))`), `§1 MEMORY SEGMENT DOSSIER` with **Option B Braille dot-matrix bars** (`render_braille_bar`), `§2 SYMBOL COMPOSITION` with **Braille dot-matrix bars**, `§3 PROTOCOL & SYSTEM CONSTANTS`.
-    - `"symbols"`: Scrollable filtered symbol stream + `EXPANDED PARAMETER RECORD` (`render_param_card`) with raw A2L snippet, or clean empty-filter notice when zero symbols match.
-    - `"compu"`: Scrollable `COMPU_METHOD` list + selected conversion detail (type, format, unit, formula summary, ref count, orphan badge, `COMPU_VTAB` entries preview, raw snippet).
-    - `"layouts"`: Scrollable `RECORD_LAYOUT` list + selected layout detail (deposit, byte order, ref count, orphan badge, fields, raw snippet).
-    - `"protocol"`: `IF_DATA XCP` parameters, DAQ summary, Events list, `MOD_PAR` system constants, and ASAP2 1.7 advanced blocks (`TYPEDEF`, `INSTANCE`, `BLOB`, `TRANSFORMER`).
-    - `"audit"`: Severity & finding-code distribution rendered with **Braille dot-matrix bars** (`render_braille_bar`) + scrollable `AuditFinding` stream.
+  - Invalid `section` falls back to `"overview"`; clamps `width`, `height`, `cursor_idx`.
+  - **F-5 O(height) viewport windowing:** Every scrollable stream (`symbols`, `compu`, `layouts`, `protocol`, `audit`) slices strictly around `clamped_cursor` to fit within `clamped_h` lines (`len(lines) <= clamped_h` for all views; never iterates all 14k symbols into `Text` objects!).
+  - For `"symbols"`: uses `active_sym` if explicitly supplied else `filtered[clamped_cursor]` (when `filtered` is non-empty) for `render_param_card`.
+  - `"overview"`: Braille Spatial Memory Atlas + `§1 MEMORY SEGMENT DOSSIER` with **Braille dot-matrix bars** (`render_braille_bar`) + `§2 SYMBOL COMPOSITION` with **Braille dot-matrix bars** + `§3 PROTOCOL & SYSTEM CONSTANTS`.
+  - `"audit"`: Severity & code distribution with **Braille dot-matrix bars** (`render_braille_bar`) + windowed `AuditFinding` stream.
 - `render_right_crossrefs(report: A2LReport, active_sym: SymbolReport | None, width: int, pal: Mapping[str, str] | None) -> list[Text]`
-  - Renders `CROSS-REFS` panel for the active symbol (or report summary when `active_sym is None`): active symbol name/address/kind, matched `COMPU_METHOD` formula & unit, matched `RECORD_LAYOUT` deposit & byte order, matched `MEMORY_SEGMENT` with **Braille occupancy bar**, parent `GROUP`s / `FUNCTION`s, overlap peers & audit codes, and quick shortcut legend (`[E] Slide Export Bar`). Every line `no_wrap=True, overflow="crop"`, `cell_len <= w`.
+  - Clamps `width`; caps groups/functions/overlap peer entries to `<= 6` each (appending `+{rem} more`) and caps total lines to `<= 48`; renders active symbol `COMPU_METHOD` formula, `RECORD_LAYOUT` deposit/byte order, `MEMORY_SEGMENT` with **Braille occupancy bar**, parent groups/functions, overlap peers & audit tags, plus `[E] Slide Export Bar` hint (no S19 pairing).
 - `render_export_bar(selected_fmt: str, target_path: str, status_msg: str, status_kind: str, width: int, pal: Mapping[str, str] | None) -> list[Text]`
+  - Normalizes invalid `selected_fmt` -> `"html"` and invalid `status_kind` -> `"idle"`; clamps `width`.
   - Renders 2-line Option-B non-blocking Slide-Down Export Bar:
-    - Line 1: Format pills `[H] HTML`, `[M] MD`, `[C] CSV`, `[J] JSON` (highlighting `selected_fmt`), plus `[Enter Write]` `[Esc Close]`.
-    - Line 2: Sanitized target path preview + inline status message (`ok` -> `ready`, `error` -> `alert`, `idle` -> `dim`), strictly bounded `<= w`.
+    - Line 1: `[H] HTML`, `[M] MD`, `[C] CSV`, `[X] JSON` format pills (highlighting `selected_fmt`), plus `[W] Write` `[P] Edit Path` `[Esc] Close`.
+    - Line 2: Sanitized target path preview + inline status (`ok` -> `ready`, `error` -> `alert`, `idle` -> `dim`), strictly `<= clamped_w`.
 - `render_status_footer(section: str, focused_pane: str, sym_filter: str, search_query: str, export_open: bool, width: int, pal: Mapping[str, str] | None) -> Text`
-  - Single non-wrapping footer line with active pane/section indicator and keybinding hints (`[Tab] Pane  [j/k] Move  [Enter] Toggle  [f] Filter  [/] Search  [E] Export  [Esc] Close`), strictly bounded `<= w`.
+  - Clamps `width`; single non-wrapping footer line with active section/focus/filter/search indicators and unshifted lowercase shortcut hints (`[Tab] Pane [j/k] Move [f] Filter [/] Search [e] Export [Esc] Close`).
 
 ## Textual Screen & Standalone App (`src/folio_a2l/screen.py`)
 - `A2LInspectorScreen(ModalScreen[bool])`:
-  - `__init__(self, path: Path, pal: Mapping[str, str] | None = None, *, max_bytes: int = DEFAULT_MAX_A2L_BYTES, report: A2LReport | None = None) -> None`
-  - Resolves `self._pal = resolve_palette(pal)` without mutating `pal`.
-  - Never hardcodes dark-only colors or `"white"`/`"black"` in CSS or Python; applies all `self._pal` tokens programmatically in `on_mount()` to the screen, header, KPI strip, tree pane, center pane, right dock, export bar, search bar, and footer.
-  - On mount: uses provided `report` or calls `analyze_a2l(self._path, max_bytes=self._max_bytes)` catching `(OSError, ValueError)` -> populates sanitized `self._load_error` and displays a dismissible error banner cleanly without crashing!
-  - Responsive dock: `_apply_responsive_layout(width: int)` toggles right dock `display = (width >= RIGHT_DOCK_MIN_WIDTH)` on mount and `on_resize`.
-  - Bindings & actions:
-    - `escape` -> closes search bar if open, else closes slide-down export bar if open, else `dismiss(False)`.
-    - `q` -> `dismiss(False)` (ignored while an `Input` widget has focus).
-    - `j`/`down`, `k`/`up` -> move cursor in active pane (`tree` or `center`).
-    - `tab` -> toggle focus between `tree` and `center` panes.
-    - `enter`/`space` -> expand/collapse branch when focused on an expandable tree node, or focus center pane / trigger export when export bar is open.
-    - `1`..`6` -> jump directly to `overview`, `symbols`, `compu`, `layouts`, `protocol`, `audit`.
-    - `f` -> cycle `SYMBOL_FILTERS` (`ALL` -> `CURVE/MAP` -> `MEASUREMENT` -> `AXIS_PTS` -> `ISSUES`).
-    - `/` -> toggle live Search `Input` bar (live-updates `self._search_query` and jumps to `symbols` view if on overview).
-    - `e` -> toggle Option-B non-blocking Slide-Down Export Bar (`display` toggle without resetting tree/symbol cursor!).
-    - While Export Bar is open (and path input not focused): `h`/`m`/`c`/`j` (or export action buttons) switch format (`html`/`md`/`csv`/`json`) and update default output path; `action_run_export(fmt: str | None = None, out_path: Path | None = None)` runs `export_report(self._report, fmt, target)` inside `try/except (OSError, ValueError)` and updates sanitized inline confirmation or error status without crashing!
+  - `__init__(self, path: object, pal: Mapping[str, str] | None = None, *, max_bytes: int = DEFAULT_MAX_A2L_BYTES, report: A2LReport | None = None) -> None`
+  - **F-2 hardening:** Never raises inside `__init__` on hostile `path`, invalid `max_bytes`, or non-`A2LReport` `report`; resolves `self._pal = resolve_palette(pal)` without mutating `pal`; tracks `self._exported_any: bool = False`.
+  - On mount: validates `report` / loads `analyze_a2l(self._raw_path, max_bytes=self._max_bytes)` inside `try/except (OSError, ValueError, TypeError)` -> populates sanitized `self._load_error` and displays a dismissible error banner cleanly without crashing!
+  - **F-4 focusable layout & Light Ledger parity:**
+    - Composes `#a2l-header`, `#a2l-kpi`, `#a2l-export-bar` (display=False initially; contains 2-line `#a2l-export-chrome` + 1-row borderless `#a2l-export-path` `Input`), `#a2l-search-bar` (display=False initially; contains 1-row borderless `#a2l-search-input` `Input`), `#a2l-columns` containing real focusable `#a2l-tree` (`can_focus = True`), `#a2l-center` (`can_focus = True`), and `#a2l-right` (hidden when `width < RIGHT_DOCK_MIN_WIDTH`), plus `#a2l-footer`.
+    - Applies all surface, border, ink, dim, accent, selected, and `.input--placeholder` styles programmatically from `self._pal` (zero hardcoded dark/light hexes or `"white"`/`"black"`, zero `!important`, zero `border` on 1-row `Input`s, real painted focus delta on `#a2l-tree` / `#a2l-center` via `on_focus`/`on_blur`, re-rendered via `call_after_refresh` & `on_resize`).
+  - **F-1 non-colliding keybindings & `Input` suppression:**
+    - `check_action` / `on_key` suppresses ALL single-character shortcuts (`j`, `k`, `f`, `e`, `/`, `q`, `1..6`, `h`, `m`, `c`, `x`, `w`, `p`, `space`) whenever `isinstance(self.focused, Input)`!
+    - `escape` priority: (1) if Search bar open -> close Search bar & focus `#a2l-center`; (2) else if Export bar open -> close Export bar & restore previous pane focus; (3) else `self.dismiss(self._exported_any)` (**F-4 host rescan contract!**).
+    - `q` (when not in `Input`) -> `self.dismiss(self._exported_any)`.
+    - `j`/`down`, `k`/`up` -> ALWAYS move cursor in active pane (`#a2l-tree` or `#a2l-center`) — NEVER collide with Export Bar!
+    - `tab` -> toggles real Textual `.focus()` between `#a2l-tree` and `#a2l-center` (or exits `Input` cleanly).
+    - `enter`/`space` -> toggles expand/collapse on expandable tree nodes or moves focus to `#a2l-center` — NEVER accidentally writes a file from the tree! (Inside `#a2l-export-path` `Input`, `Input.Submitted` runs `action_run_export()`; inside `#a2l-search-input` `Input`, `Input.Submitted` focuses `#a2l-center`.)
+    - `e` -> toggles Option-B non-blocking Slide-Down Export Bar without resetting tree/symbol cursor.
+    - While Export Bar is open (and not focused in an `Input`): `h` (HTML), `m` (Markdown), `c` (CSV), `x` (JSON) switch format and update `#a2l-export-path`; `p` focuses `#a2l-export-path` for editing; `w` triggers `action_run_export()`.
+    - `action_run_export(fmt: str | None = None, out_path: Path | None = None) -> bool`: guards `if self._report is None:` -> sets sanitized error status & returns `False`; otherwise calls `export_report(self._report, chosen_fmt, target)` inside `try/except (OSError, ValueError)` -> sets `self._exported_any = True` and sanitized confirmation on success (returns `True`), or sanitized error status on failure (returns `False`).
 - `A2LStandaloneApp(App[None])`:
-  - `__init__(self, path: Path, pal: Mapping[str, str] | None = None, *, max_bytes: int = DEFAULT_MAX_A2L_BYTES, report: A2LReport | None = None) -> None`
-  - Pushes `A2LInspectorScreen` on mount and calls `self.exit()` when the modal dismisses.
+  - `__init__(self, path: object, pal: Mapping[str, str] | None = None, *, max_bytes: int = DEFAULT_MAX_A2L_BYTES, report: A2LReport | None = None) -> None`
+  - Pushes `A2LInspectorScreen` on mount and calls `self.exit()` when dismissed.
 
 ## Standalone CLI (`src/folio_a2l/cli.py`)
+- `MAX_CLI_BYTES: int = 1 << 30` (1 GiB safe cap preventing `OverflowError` on `fh.read(max_bytes + 1)`).
 - `BUILTIN_THEMES: MappingProxyType[str, MappingProxyType[str, str]]` — exact 12-token `corgi`, `darkside`, and `ledger` palettes.
-- `theme_palette_for_name(name: str) -> dict[str, str]` — returns a fresh resolved copy for `"corgi"`, `"darkside"`, or `"ledger"` (case-insensitive; raises `ValueError` on unknown theme name).
-- `default_export_path(input_path: Path, fmt: str) -> Path` — derives `<dir>/<stem>_report.html`, `<dir>/<stem>_report.md`, `<dir>/<stem>_symbols.csv`, or `<dir>/<stem>_report.json` (validating `fmt` against `EXPORT_FORMATS`).
-- `format_cli_summary(report: A2LReport) -> str` — builds concise multi-line sanitized UTF-8 summary text (filename, ASAP2 version, project/module, segments, symbols, groups/functions, COMPU/RL, audit counts, XCP summary).
-- `build_json_summary(report: A2LReport) -> dict[str, Any]` — returns strict RFC 8259 JSON-safe summary dict with keys `filename`, `asap2_version`, `project_name`, `module_name`, `size_bytes`, `line_count`, `segment_count`, `symbol_count`, `group_count`, `function_count`, `compu_method_count`, `record_layout_count`, `finding_count`, `severity_counts`, `code_counts`, `kind_counts`, `has_xcp`.
+- `theme_palette_for_name(name: str) -> dict[str, str]` — returns a fresh resolved copy for `"corgi"`, `"darkside"`, or `"ledger"` (case-insensitive; raises `ValueError` on unknown/non-str theme name).
+- `default_export_path(input_path: Path, fmt: str) -> Path`:
+  - Normalizes format (`"markdown"` -> `"md"`); validates against `SUPPORTED_EXPORT_FORMATS` (`"html"`, `"md"`, `"csv"`, `"json"`), raising `ValueError` otherwise.
+  - Rejects non-`Path`, empty, `.`, `..`, NUL/control/bidi chars, and trailing separators with `ValueError`.
+  - Clamps stem UTF-8 byte length to `<= 180` bytes (fallback `"a2l"` if empty) to prevent `ENAMETOOLONG`.
+  - Returns `<parent>/<stem>_report.html`, `<parent>/<stem>_report.md`, `<parent>/<stem>_symbols.csv`, or `<parent>/<stem>_report.json`.
+- `format_cli_summary(report: A2LReport) -> str` — concise multi-line sanitized UTF-8 summary text.
+- `build_json_summary(report: A2LReport) -> dict[str, Any]` — strict RFC 8259 JSON-safe summary dict with exact keys: `filename`, `asap2_version`, `project_name`, `module_name`, `size_bytes`, `line_count`, `segment_count`, `symbol_count`, `group_count`, `function_count`, `compu_method_count`, `record_layout_count`, `finding_count`, `severity_counts` (always including `{"ERROR": int, "WARNING": int, "INFO": int}`), `code_counts`, `kind_counts`, `has_xcp` (`bool(p.xcp_can or p.protocol_layer or p.daq_summary or p.events or p.if_data_count > 0)`), with all strings/keys sanitized and non-finite numbers coerced.
 - `main(argv: Sequence[str] | None = None) -> int`:
-  - CLI options: `file` (positional path), `--format {html,md,csv,json}`, `--out PATH`, `--json-summary`, `--tui`, `--theme {corgi,darkside,ledger}` (default `corgi`), `--max-bytes INT` (default `DEFAULT_MAX_A2L_BYTES`).
-  - Reconfigures `stdout`/`stderr` UTF-8 safely if available.
-  - Validates `--max-bytes` (> 0 int) cleanly; rejects incompatible combinations (e.g., `--tui` with `--json-summary`) via argparse error (exit 2).
-  - Never imports `textual` or `.screen` unless `--tui` is passed!
-  - Catches `(OSError, ValueError)` from `analyze_a2l` / `export_report`, prints `sanitize_text(...)` diagnostic to stderr, and returns `1`.
+  - Custom `ArgumentParser` that overrides `error()` to print sanitized single-line diagnostics to stderr and raise `SystemExit(2)`; `main()` catches `SystemExit` so it ALWAYS returns `int` (`0`, `1`, or `2`)!
+  - Option conflict matrix (all return `2`):
+    - `--out` without `--format` -> error exit `2`.
+    - `--tui` combined with any of `--format`, `--out`, or `--json-summary` -> error exit `2`.
+    - `--format` combined with `--json-summary` -> error exit `2`.
+    - `--max-bytes` not an integer in `[1, MAX_CLI_BYTES]` -> error exit `2`.
+  - `--tui` validates `validate_input_path(file, max_bytes=max_bytes)` and `theme_palette_for_name(theme)` BEFORE lazily importing `A2LStandaloneApp` from `.screen`; catches `(OSError, ValueError, ModuleNotFoundError)` -> prints sanitized error to stderr and returns `1`.
+  - Headless paths (`summary`, `--format`, `--json-summary`) NEVER import `textual` or `.screen`; catch `(OSError, ValueError)` -> print sanitized error to stderr and return `1`.
 
 ## File Ownership Groups (for E4)
 - Group A (`ui-tui`): `src/folio_a2l/widgets.py`, `src/folio_a2l/screen.py`
