@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 import heapq
 import math
 import os
+import stat
 import time
 from typing import Any
 
@@ -323,7 +324,34 @@ def audit_a2l_data(
         seg_bases[i] < seg_ends[i] <= seg_bases[i + 1] for i in range(seg_count - 1)
     ) and (seg_count == 0 or seg_bases[-1] < seg_ends[-1])
 
-    def _find_segment(addr: int) -> int | None:
+    # Pre-assign enclosing lowest-base segment in O((S + N) log S) when segments overlap.
+    preassigned_seg: list[int | None] | None = None
+    if seg_count > 0 and not segs_disjoint:
+        preassigned_seg = [None] * len(raw_symbols)
+        addr_order: list[tuple[int, int]] = []
+        for s_idx, sym in enumerate(raw_symbols):
+            a_val = sym.get("address")
+            if a_val is not None:
+                addr_order.append((int(a_val), s_idx))
+        addr_order.sort()
+        active_by_end: list[tuple[int, int]] = []
+        active_by_idx: list[int] = []
+        expired_seg: set[int] = set()
+        seg_ptr = 0
+        for addr_int, s_idx in addr_order:
+            while seg_ptr < seg_count and seg_bases[seg_ptr] <= addr_int:
+                heapq.heappush(active_by_end, (seg_ends[seg_ptr], seg_ptr))
+                heapq.heappush(active_by_idx, seg_ptr)
+                seg_ptr += 1
+            while active_by_end and active_by_end[0][0] <= addr_int:
+                _, exp_i = heapq.heappop(active_by_end)
+                expired_seg.add(exp_i)
+            while active_by_idx and active_by_idx[0] in expired_seg:
+                heapq.heappop(active_by_idx)
+            if active_by_idx:
+                preassigned_seg[s_idx] = active_by_idx[0]
+
+    def _find_segment(addr: int, sym_idx: int) -> int | None:
         if seg_count == 0:
             return None
         if segs_disjoint:
@@ -331,12 +359,8 @@ def audit_a2l_data(
             if idx >= 0 and addr < seg_ends[idx]:
                 return idx
             return None
-        for idx in range(seg_count):
-            if seg_bases[idx] > addr:
-                break
-            if seg_bases[idx] <= addr < seg_ends[idx]:
-                return idx
-        return None
+        assert preassigned_seg is not None
+        return preassigned_seg[sym_idx]
 
     # Per-segment accumulators.
     seg_tag_counts: list[int] = [0] * seg_count
@@ -388,7 +412,7 @@ def audit_a2l_data(
             )
         else:
             addr_int = int(addr)
-            matched_idx = _find_segment(addr_int)
+            matched_idx = _find_segment(addr_int, idx)
             if matched_idx is not None:
                 sym_seg_idx[idx] = matched_idx
                 sym_seg_name[idx] = seg_names[matched_idx]
@@ -582,9 +606,13 @@ def audit_a2l_data(
                     message=sanitize_text(err_msg),
                 )
             )
-    elif len(parse_errors) == MAX_PARSE_ERRORS + 1 and any(
-        marker in str(parse_errors[-1][1]).lower()
-        for marker in _PARSE_TRUNCATION_MARKERS
+    elif (
+        len(parse_errors) == MAX_PARSE_ERRORS + 1
+        and parse_errors[-1][0] is None
+        and any(
+            marker in str(parse_errors[-1][1]).lower()
+            for marker in _PARSE_TRUNCATION_MARKERS
+        )
     ):
         for err_line, err_msg in parse_errors:
             findings.append(
@@ -803,6 +831,11 @@ def analyze_a2l(
     resolved_path, _stat_size = validate_input_path(path, max_bytes=max_bytes)
 
     with resolved_path.open("rb") as fh:
+        fd_st = os.fstat(fh.fileno())
+        if not stat.S_ISREG(fd_st.st_mode):
+            raise ValueError(
+                f"A2L path is not a regular file: {sanitize_text(str(resolved_path))}"
+            )
         raw_bytes = fh.read(max_bytes + 1)
     if len(raw_bytes) > max_bytes:
         raise ValueError(f"A2L file exceeds size limit of {max_bytes} bytes")
@@ -811,7 +844,7 @@ def analyze_a2l(
     raw_text = raw_bytes.decode("utf-8", errors="replace")
     if raw_text.startswith("\ufeff"):
         raw_text = raw_text[1:]
-    raw_text = raw_text.replace("\r\n", "\n")
+    raw_text = raw_text.replace("\r\n", "\n").replace("\r", "\n")
 
     if not raw_text:
         file_lines: list[str] = []

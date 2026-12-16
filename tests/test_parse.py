@@ -1832,7 +1832,7 @@ def test_size_guard_bounded_read_over_cap_rejected(
     with pytest.raises(ValueError) as exc_info:
         analyze_a2l(growing, max_bytes=limit)
     assert str(exc_info.value) == f"A2L file exceeds size limit of {limit} bytes"
-    assert bytes_read_total <= limit + 1
+    assert 0 < bytes_read_total <= limit + 1
 
 
 def test_size_guard_exact_cap_accepted(tmp_path: Path) -> None:
@@ -2245,3 +2245,130 @@ def test_sanitize_unicode_bidi_overrides(tmp_path: Path) -> None:
         _assert_clean_controls(key)
     for finding in report.findings:
         _assert_clean_controls(finding.message)
+
+
+# ── E5 security & correctness regression tests (F-9..F-14) ────────────────────
+
+
+def test_e5_f9_hostile_bignum_hex_and_matrix_dim_no_crash_and_strict_json(tmp_path: Path) -> None:
+    """Verify R-A2L-001 and R-A2L-015 reject/bound huge hex integers and MATRIX_DIM products without crashing."""
+    from folio_a2l.audit import analyze_a2l
+
+    huge_hex = "0x" + ("F" * 4500)
+    huge_dims = " ".join(["1000000000"] * 600)
+    a2l = (
+        "ASAP2_VERSION 1 71\n"
+        '/begin PROJECT BigNum ""\n'
+        '  /begin MODULE M ""\n'
+        '    /begin MOD_PAR ""\n'
+        f'      /begin MEMORY_SEGMENT S1 "" DATA FLASH INTERN 0x1000 0x100 {huge_hex} -1 -1 -1 -1\n'
+        "      /end MEMORY_SEGMENT\n"
+        "    /end MOD_PAR\n"
+        '    /begin IF_DATA XCP\n'
+        f"      /begin XCP_ON_CAN 0x100 BAUDRATE {huge_hex} /end XCP_ON_CAN\n"
+        "    /end IF_DATA\n"
+        f'    /begin CHARACTERISTIC C_Huge "" VAL_BLK {huge_hex} UBYTE 0 NO_COMPU_METHOD 0 255\n'
+        f"      NUMBER {huge_hex}\n"
+        f"      MATRIX_DIM {huge_dims}\n"
+        "    /end CHARACTERISTIC\n"
+        f'    /begin MEASUREMENT M_Huge "" UBYTE NO_COMPU_METHOD 0 0 0 255\n'
+        f"      ECU_ADDRESS {huge_hex}\n"
+        f"      MATRIX_DIM {huge_dims}\n"
+        "    /end MEASUREMENT\n"
+        f'    /begin AXIS_PTS AX_Huge "" 0x1000 NO_INPUT_QUANTITY RL_X 0 NO_COMPU_METHOD {huge_hex} 0 100\n'
+        "    /end AXIS_PTS\n"
+        "  /end MODULE\n"
+        "/end PROJECT\n"
+    )
+    p = _write_a2l(tmp_path, "bignum.a2l", a2l)
+    report = analyze_a2l(p)
+    dumped = json.dumps(report.to_dict(), allow_nan=False)
+    assert '"BigNum"' in dumped
+    assert len(report.symbols) == 3
+
+
+def test_e5_f10_skipped_stack_linear_time_under_deep_mismatched_ends() -> None:
+    """Verify R-A2L-015 handles thousands of mismatched /end markers past max depth in linear time."""
+    import time
+    from folio_a2l.parser import build_section_tree
+
+    n = 4000
+    lines = [f"/begin L{i}" for i in range(40)] + [f"/begin X{i}" for i in range(n)] + ["/end NOPE"] * n
+    src = "\n".join(lines)
+    t0 = time.perf_counter()
+    _roots, errs, _counts = build_section_tree(src)
+    elapsed = time.perf_counter() - t0
+    assert elapsed < 0.15, f"Quadratic regression in skipped_stack: {elapsed:.3f}s"
+    assert len(errs) == 201
+
+
+def test_e5_f11_bare_cr_line_endings_and_embedded_cr_keep_exact_snippets(tmp_path: Path) -> None:
+    """Verify R-A2L-016 and R-A2L-004 normalize bare CR consistently so snippets and line numbers align."""
+    from folio_a2l.audit import analyze_a2l
+
+    # Pure CR-only file
+    cr_body = (
+        "ASAP2_VERSION 1 71\r"
+        '/begin PROJECT CRProj ""\r'
+        '  /begin MODULE M ""\r'
+        "    // comment line\r"
+        '    /begin CHARACTERISTIC K_CR "CR scalar"\r'
+        "      VALUE 0x1000 UBYTE 0 NO_COMPU_METHOD 0 255\r"
+        "    /end CHARACTERISTIC\r"
+        "  /end MODULE\r"
+        "/end PROJECT\r"
+    )
+    p1 = tmp_path / "cr_only.a2l"
+    p1.write_bytes(cr_body.encode("utf-8"))
+    r1 = analyze_a2l(p1)
+    assert r1.line_count == 9
+    assert len(r1.symbols) == 1
+    assert "/begin CHARACTERISTIC K_CR" in r1.symbols[0].raw_snippet
+
+    # Embedded bare CR inside normal LF file
+    emb_body = (
+        "ASAP2_VERSION 1 71\n"
+        '/begin PROJECT EmbCR ""\n'
+        '  /begin MODULE M ""\n'
+        '    /begin CHARACTERISTIC K_First "a\rb"\n'
+        "      VALUE 0x1000 UBYTE 0 NO_COMPU_METHOD 0 255\n"
+        "    /end CHARACTERISTIC\n"
+        '    /begin CHARACTERISTIC K_Second "second"\n'
+        "      VALUE 0x1010 UBYTE 0 NO_COMPU_METHOD 0 255\n"
+        "    /end CHARACTERISTIC\n"
+        "  /end MODULE\n"
+        "/end PROJECT\n"
+    )
+    p2 = tmp_path / "emb_cr.a2l"
+    p2.write_bytes(emb_body.encode("utf-8"))
+    r2 = analyze_a2l(p2)
+    sym2 = {s.name: s for s in r2.symbols}["K_Second"]
+    assert "/begin CHARACTERISTIC K_Second" in sym2.raw_snippet
+    assert "/end MODULE" not in sym2.raw_snippet
+
+
+def test_e5_f13_axis_descr_zero_points_preserves_later_std_axis_alignment(tmp_path: Path) -> None:
+    """Verify R-A2L-004 keeps AXIS_DESCR attributes aligned with axis points when an earlier axis has 0 points."""
+    from folio_a2l.audit import analyze_a2l
+
+    a2l = (
+        "ASAP2_VERSION 1 71\n"
+        '/begin PROJECT AxAlign ""\n'
+        '  /begin MODULE M ""\n'
+        "    /begin RECORD_LAYOUT RL_MAP\n"
+        "      FNC_VALUES 1 UWORD ROW_DIR DIRECT\n"
+        "      NO_AXIS_PTS_Y 2 UBYTE\n"
+        "      AXIS_PTS_Y 3 UWORD INDEX_INCR DIRECT\n"
+        "    /end RECORD_LAYOUT\n"
+        '    /begin CHARACTERISTIC M_Test ""\n'
+        "      MAP 0x1000 RL_MAP 0 NO_COMPU_METHOD 0 100\n"
+        "      /begin AXIS_DESCR FIX_AXIS X_In NO_COMPU_METHOD 0 0 10 /end AXIS_DESCR\n"
+        "      /begin AXIS_DESCR STD_AXIS Y_In NO_COMPU_METHOD 4 0 100 /end AXIS_DESCR\n"
+        "    /end CHARACTERISTIC\n"
+        "  /end MODULE\n"
+        "/end PROJECT\n"
+    )
+    r = analyze_a2l(_write_a2l(tmp_path, "ax_align.a2l", a2l))
+    sym = r.symbols[0]
+    # 4 UWORD FNC values (8 B) + 1 UBYTE NO_AXIS_PTS_Y (1 B) + 4 UWORD AXIS_PTS_Y (8 B) = 17 B
+    assert sym.length == 17

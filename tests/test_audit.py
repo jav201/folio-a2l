@@ -1276,8 +1276,14 @@ ASAP2_VERSION 1 71 // inline comment
 
     # R-A2L-007: Conversions, tables, layouts, and ref_counts (including AXIS_DESCR)
     compu_by_name = {c.name: c for c in report.compu_methods}
+    assert compu_by_name["CM_IDENT"].conversion_type == "IDENTICAL"
+    assert compu_by_name["CM_IDENT"].formula_summary
     assert compu_by_name["CM_LIN"].conversion_type == "LINEAR"
     assert "2.5" in compu_by_name["CM_LIN"].formula_summary
+    assert compu_by_name["CM_RAT"].conversion_type == "RAT_FUNC"
+    assert compu_by_name["CM_RAT"].formula_summary
+    assert compu_by_name["CM_FORM"].conversion_type == "FORM"
+    assert compu_by_name["CM_FORM"].formula_summary
     assert compu_by_name["CM_MODE"].conversion_type == "TAB_VERB"
     assert len(compu_by_name["CM_MODE"].tab_entries) >= 2
     assert compu_by_name["CM_RPM"].ref_count >= 1
@@ -1542,3 +1548,109 @@ def test_at_analyze_a2l_hostile_encoding_and_sanitization(tmp_path: Path) -> Non
     for text in all_strings:
         for ch in forbidden:
             assert ch not in text, f"Forbidden char {ch!r} leaked into {text!r}"
+
+
+# ── E5 security & scalability regression tests (F-12, F-14, F-15) ─────────────
+
+
+def test_e5_f12_overlapping_memory_segments_sweep_line_performance() -> None:
+    """Verify R-A2L-003 assigns enclosing lowest-base overlapping segments in O((S+N) log S) time."""
+    import time
+    from folio_a2l.audit import audit_a2l_data
+
+    n = 4000
+    seg_defs = [
+        {
+            "name": f"SEG_{i}",
+            "usage": "DATA",
+            "kind": "FLASH",
+            "base": 0x1000 + i * 4,
+            "size": 8,
+            "end": 0x1000 + i * 4 + 8,
+            "offset": None,
+            "line_start": i + 1,
+            "line_end": i + 1,
+        }
+        for i in range(n)
+    ]
+    raw_syms = [
+        {
+            "name": f"SYM_{i}",
+            "section": "CHARACTERISTIC",
+            "kind": "VALUE",
+            "address": 0x1000 + i * 4 + 5,
+            "length": 1,
+            "datatype": "UBYTE",
+            "unit": "",
+            "lower_limit": "0",
+            "upper_limit": "255",
+            "compu_method": "NO_COMPU_METHOD",
+            "record_layout": "",
+            "endian": "",
+            "access": "",
+            "virtual": False,
+            "symbol_link": "",
+            "display_identifier": "",
+            "description": "",
+            "axes": (),
+            "axis_compu_refs": (),
+            "line_start": i + 1,
+            "line_end": i + 1,
+            "raw_snippet": "",
+        }
+        for i in range(n)
+    ]
+    t0 = time.perf_counter()
+    segs, _unm, syms, _cms, _rls, _findings = audit_a2l_data(
+        raw_syms, seg_defs, [], [], {}, {}, {}, {}, []
+    )
+    elapsed = time.perf_counter() - t0
+    assert elapsed < 0.20, f"Quadratic O(S*N) segment lookup regression: {elapsed:.3f}s"
+    assert syms[0].segment_name == "SEG_0"
+    assert syms[-1].segment_name == f"SEG_{n - 1}"
+    assert segs[-1].tag_count == 1
+
+
+def test_e5_f14_post_open_fstat_non_regular_rejected_and_truncation_requires_none_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify R-A2L-013 post-open fstat rejects swapped non-regular descriptors and R-A2L-015 truncation check."""
+    import stat as stat_mod
+    from folio_a2l.audit import analyze_a2l, audit_a2l_data
+    from folio_a2l.model import MAX_PARSE_ERRORS
+
+    p = tmp_path / "swap.a2l"
+    p.write_text('ASAP2_VERSION 1 71\n/begin PROJECT P "" /end PROJECT\n', encoding="utf-8")
+    real_fstat = os.fstat
+
+    def _fake_fstat(fd: int) -> os.stat_result:
+        st = real_fstat(fd)
+        return os.stat_result(
+            (
+                stat_mod.S_IFIFO | 0o644,
+                st.st_ino,
+                st.st_dev,
+                st.st_nlink,
+                st.st_uid,
+                st.st_gid,
+                0,
+                st.st_atime,
+                st.st_mtime,
+                st.st_ctime,
+            )
+        )
+
+    monkeypatch.setattr(os, "fstat", _fake_fstat)
+    with pytest.raises(ValueError):
+        analyze_a2l(p)
+
+    # A 201st real line-numbered parse error mentioning "truncated" must still be capped with a None-line notice
+    errs = [(i + 1, f"Syntax error {i}") for i in range(MAX_PARSE_ERRORS)] + [
+        (201, "Field truncated unexpectedly")
+    ]
+    _segs, _unm, _syms, _cms, _rls, findings = audit_a2l_data(
+        [], [], [], [], {}, {}, {}, {}, errs
+    )
+    pe = [f for f in findings if f.code == "PARSE_ERROR"]
+    assert len(pe) == MAX_PARSE_ERRORS + 1
+    assert any(f.line is None for f in pe)

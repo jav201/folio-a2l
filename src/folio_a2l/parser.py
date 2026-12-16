@@ -160,17 +160,49 @@ _XCP_CAN_KEYS: frozenset[str] = frozenset(
 _AXIS_SUFFIXES: tuple[str, ...] = ("X", "Y", "Z", "4", "5")
 
 
+_MAX_PARSED_INT_DIGITS: int = 32
+_MIN_PARSED_INT: int = -(1 << 63)
+_MAX_PARSED_INT: int = (1 << 64) - 1
+
+
 def _parse_int(token: str) -> int | None:
-    """Parse decimal or 0x-prefixed hexadecimal integer without octal ambiguity."""
+    """Parse bounded 64-bit decimal or 0x-prefixed hex integer without bignum DoS."""
     s = token.strip()
-    if not s:
+    if not s or len(s) > _MAX_PARSED_INT_DIGITS + 3:
         return None
     try:
         if s.startswith(("0x", "0X", "-0x", "-0X", "+0x", "+0X")):
-            return int(s, 16)
-        return int(s, 10)
+            val = int(s, 16)
+        else:
+            val = int(s, 10)
     except ValueError:
         return None
+    if val < _MIN_PARSED_INT or val > _MAX_PARSED_INT:
+        return None
+    return val
+
+
+def _bounded_prod(values: list[int], cap: int = MAX_ADDRESS_SPACE) -> int | None:
+    """Multiply positive integers safely, returning None if product exceeds cap."""
+    acc = 1
+    for v in values:
+        if v <= 0:
+            return None
+        if v > cap or acc > cap // v:
+            return None
+        acc *= v
+    return acc
+
+
+def _bounded_mul(a: int, b: int, cap: int = MAX_ADDRESS_SPACE) -> int | None:
+    """Multiply two non-negative integers safely, returning None if product exceeds cap."""
+    if a < 0 or b < 0:
+        return None
+    if a == 0 or b == 0:
+        return 0
+    if a > cap // b:
+        return None
+    return a * b
 
 
 def _parse_float(token: str) -> float | None:
@@ -292,6 +324,7 @@ def strip_a2l_comments(text: str) -> tuple[str, list[tuple[int | None, str]]]:
     comments with their 1-based opening line number.
     """
     out: list[str] = []
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     errors: list[tuple[int | None, str]] = []
     pos = 0
     line = 1
@@ -431,6 +464,7 @@ def build_section_tree(
     roots: list[dict[str, Any]] = []
     stack: list[dict[str, Any]] = []
     skipped_stack: list[tuple[str, int]] = []
+    skipped_counts: dict[str, int] = {}
     errors: list[tuple[int | None, str]] = []
     section_counts: dict[str, int] = {}
     error_overflow = 0
@@ -445,16 +479,28 @@ def build_section_tree(
     def handle_end(end_name: str, line_no: int) -> None:
         if skipped_stack:
             if skipped_stack[-1][0] == end_name:
-                skipped_stack.pop()
+                popped_name, _ = skipped_stack.pop()
+                rem = skipped_counts.get(popped_name, 0) - 1
+                if rem > 0:
+                    skipped_counts[popped_name] = rem
+                else:
+                    skipped_counts.pop(popped_name, None)
                 return
-            for idx in range(len(skipped_stack) - 1, -1, -1):
-                if skipped_stack[idx][0] == end_name:
-                    del skipped_stack[idx:]
-                    return
-            # Check whether this /end closes an open ancestor on the real stack
+            if skipped_counts.get(end_name, 0) > 0:
+                while skipped_stack:
+                    popped_name, _ = skipped_stack.pop()
+                    rem = skipped_counts.get(popped_name, 0) - 1
+                    if rem > 0:
+                        skipped_counts[popped_name] = rem
+                    else:
+                        skipped_counts.pop(popped_name, None)
+                    if popped_name == end_name:
+                        return
+            # Check whether this /end closes an open ancestor on the real stack (depth <= max_depth)
             for idx in range(len(stack) - 1, -1, -1):
                 if stack[idx]["name"] == end_name:
                     skipped_stack.clear()
+                    skipped_counts.clear()
                     break
             else:
                 add_error(line_no, f"Stray /end {end_name} without matching /begin")
@@ -528,6 +574,7 @@ def build_section_tree(
                         f"exceeded at /begin {sec_name}",
                     )
                     skipped_stack.append((sec_name, line_no))
+                    skipped_counts[sec_name] = skipped_counts.get(sec_name, 0) + 1
                     continue
                 node: dict[str, Any] = {
                     "name": sec_name,
@@ -1191,8 +1238,7 @@ def extract_symbols(
 
             axes_summaries: list[str] = []
             axis_compu_refs: list[str] = []
-            axis_points: list[int] = []
-            axis_attrs: list[str] = []
+            axis_entries: list[tuple[str, int | None]] = []
 
             for child in sec.get("children", []):
                 cname = child.get("name", "")
@@ -1231,9 +1277,10 @@ def extract_symbols(
 
                     if ax_compu and ax_compu != "NO_COMPU_METHOD":
                         axis_compu_refs.append(ax_compu)
-                    if max_pts is not None and max_pts > 0:
-                        axis_points.append(max_pts)
-                    axis_attrs.append(attr)
+                    valid_pts = max_pts if (max_pts is not None and max_pts > 0) else None
+                    axis_entries.append((attr, valid_pts))
+
+            axis_points = [pts for _, pts in axis_entries if pts is not None]
 
             layout_info = record_layouts_raw.get(record_layout)
             fnc_dt = _layout_field_datatype(layout_info, "FNC_VALUES")
@@ -1253,37 +1300,37 @@ def extract_symbols(
 
             length: int | None = None
             if kind == "ASCII":
-                if number_val is not None and number_val > 0:
+                if number_val is not None and 0 < number_val <= MAX_ADDRESS_SPACE:
                     length = number_val
                 elif matrix_dims:
-                    length = math.prod(matrix_dims)
+                    length = _bounded_prod(matrix_dims)
             elif elem_size is not None:
                 if kind == "VALUE":
                     length = elem_size
                 elif kind == "VAL_BLK":
-                    count = (
-                        math.prod(matrix_dims)
+                    count: int | None = (
+                        _bounded_prod(matrix_dims)
                         if matrix_dims
                         else (number_val if (number_val is not None and number_val > 0) else 1)
                     )
-                    length = elem_size * count
+                    length = _bounded_mul(elem_size, count) if count is not None else None
                 else:
                     # CURVE, MAP, CUBOID, CUBE_4, CUBE_5, or other structured kind
                     if matrix_dims:
-                        val_count = math.prod(matrix_dims)
+                        val_count: int | None = _bounded_prod(matrix_dims)
                     elif axis_points:
-                        val_count = math.prod(axis_points)
+                        val_count = _bounded_prod(axis_points)
                     elif number_val is not None and number_val > 0:
                         val_count = number_val
                     else:
                         val_count = 1
-                    total_bytes = elem_size * val_count
-                    # Add inline STD_AXIS storage declared inside the record layout
-                    if layout_info and axis_points:
-                        for ax_i, ax_pts in enumerate(axis_points):
+                    total_bytes = _bounded_mul(elem_size, val_count) if val_count is not None else None
+                    # Add inline STD_AXIS storage declared inside the record layout (preserving positional index)
+                    if total_bytes is not None and layout_info and axis_entries:
+                        for ax_i, (ax_attr, ax_pts) in enumerate(axis_entries):
                             if ax_i >= len(_AXIS_SUFFIXES):
                                 break
-                            if ax_i < len(axis_attrs) and axis_attrs[ax_i] != "STD_AXIS":
+                            if ax_attr != "STD_AXIS" or ax_pts is None:
                                 continue
                             suffix = _AXIS_SUFFIXES[ax_i]
                             no_dt = _layout_field_datatype(layout_info, f"NO_AXIS_PTS_{suffix}")
@@ -1291,7 +1338,11 @@ def extract_symbols(
                                 total_bytes += _DATATYPE_BYTES[no_dt]
                             ax_dt = _layout_field_datatype(layout_info, f"AXIS_PTS_{suffix}")
                             if ax_dt in _DATATYPE_BYTES:
-                                total_bytes += _DATATYPE_BYTES[ax_dt] * ax_pts
+                                extra = _bounded_mul(_DATATYPE_BYTES[ax_dt], ax_pts)
+                                if extra is None or total_bytes + extra > MAX_ADDRESS_SPACE:
+                                    total_bytes = None
+                                    break
+                                total_bytes += extra
                     length = total_bytes
 
             unit = phys_unit or sanitize_text(
@@ -1393,12 +1444,12 @@ def extract_symbols(
             elem_size = _DATATYPE_BYTES.get(datatype)
             if elem_size is not None:
                 if matrix_dims:
-                    count = math.prod(matrix_dims)
+                    m_count: int | None = _bounded_prod(matrix_dims)
                 elif array_size is not None and array_size > 0:
-                    count = array_size
+                    m_count = array_size
                 else:
-                    count = 1
-                length = elem_size * count
+                    m_count = 1
+                length = _bounded_mul(elem_size, m_count) if m_count is not None else None
             else:
                 length = None
 
@@ -1500,10 +1551,12 @@ def extract_symbols(
             length = None
             if elem_size is not None:
                 pts = max_pts if (max_pts is not None and max_pts > 0) else 1
-                length = elem_size * pts
-                no_dt = _layout_field_datatype(layout_info, "NO_AXIS_PTS_X")
-                if no_dt in _DATATYPE_BYTES:
-                    length += _DATATYPE_BYTES[no_dt]
+                base_len = _bounded_mul(elem_size, pts)
+                if base_len is not None:
+                    length = base_len
+                    no_dt = _layout_field_datatype(layout_info, "NO_AXIS_PTS_X")
+                    if no_dt in _DATATYPE_BYTES and length + _DATATYPE_BYTES[no_dt] <= MAX_ADDRESS_SPACE:
+                        length += _DATATYPE_BYTES[no_dt]
 
             unit = phys_unit or sanitize_text(
                 compu_methods_raw.get(compu_method, {}).get("unit", "")
