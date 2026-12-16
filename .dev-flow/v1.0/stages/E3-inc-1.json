@@ -1,0 +1,28 @@
+{
+ "form": 2,
+ "skill": "dev-flow",
+ "stage": "E3",
+ "unit": "inc-1",
+ "title": "Design review",
+ "result": "PASS",
+ "summary": "dev-flow E3 inc-1 Design review \u00b7 checks 1 ran \u00b7 1 pass \u00b7 0 fail \u00b7 findings 8 \u00b7 major 7 \u00b7 ruled 8 \u00b7 after E2 \u00b7 PASS",
+ "time": "2026-12-16T18:37:20Z",
+ "checks_sha256": "1493e0ea52e273b86aad291516e5bcfb6dedf395f48f0b01915ed951d7f844c4",
+ "inputs_sha256": "084d2725e353eff7f01cc89cbf43450196ee671796623b9e0b91d63e4d7094be",
+ "requires": [
+  "E2"
+ ],
+ "results": [
+  {
+   "id": "E3-rulings",
+   "exit": 0,
+   "passed": true,
+   "counts": {
+    "findings": 8,
+    "major": 7,
+    "ruled": 8
+   }
+  }
+ ],
+ "seal": "3f686a2a93dfacdab26b70943d25dc21a4ab14da927fd0b7a29a111cb84dbb09"
+}
