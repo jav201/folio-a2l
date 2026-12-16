@@ -29,3 +29,33 @@ R-EXP-009: KILLED
 R-EXP-010: KILLED
     1 failed, 47 passed in 0.45s
 
+R-EXP-001: KILLED
+    1 failed, 47 passed in 0.46s
+
+R-EXP-002: KILLED
+    3 failed, 45 passed in 0.47s
+
+R-EXP-003: KILLED
+    5 failed, 43 passed in 0.44s
+
+R-EXP-004: KILLED
+    3 failed, 45 passed in 0.47s
+
+R-EXP-005: KILLED
+    1 failed, 47 passed in 0.45s
+
+R-EXP-006: KILLED
+    3 failed, 45 passed in 0.47s
+
+R-EXP-007: KILLED
+    3 failed, 45 passed in 0.47s
+
+R-EXP-008: KILLED
+    2 failed, 46 passed in 0.45s
+
+R-EXP-009: KILLED
+    2 failed, 46 passed in 0.46s
+
+R-EXP-010: KILLED
+    1 failed, 47 passed in 0.46s
+

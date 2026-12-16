@@ -20,4 +20,4 @@
 | R-EXP-004/1 | Rich report verifying all embedded JSON payload sections and metadata | `tests/test_export_html.py::test_payload_contains_all_required_report_keys` | full |
 | R-EXP-004/2 | Inline executable `<script>` syntax validated via `node --check` on rich and hostile reports | `tests/test_export_html.py::test_inline_js_passes_node_syntax_check` | full |
 | R-EXP-004/3 | Report with symbol axes, raw snippets, and conversion method lookup `tab_entries` | `tests/test_export_html.py::test_payload_preserves_symbol_axes_snippets_and_tab_entries` | full |
-| R-EXP-004/4 | Inline client-side CSV and JSON slice export formula neutralization and CRLF formatting | `tests/test_export_html.py::test_inline_js_includes_csv_formula_neutralization_and_exports` | full |
+| R-EXP-004/4 | Inline client-side CSV and JSON slice export formula neutralization and CRLF formatting | `tests/test_export_html.py::test_inline_js_includes_csv_formula_neutralization_and_exports` | partial |

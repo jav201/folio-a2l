@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections import Counter
 import html
 import json
@@ -130,6 +131,11 @@ def build_memory_svg(report: A2LReport) -> str:
     paragraph when both ``segments`` and ``unmapped_ranges`` are empty.
     """
     zones: list[dict[str, Any]] = []
+    ovl_sym_addrs = sorted(
+        sym.address
+        for sym in report.symbols
+        if sym.address is not None and sym.overlap_count > 0
+    )
 
     for ur in report.unmapped_ranges:
         if not isinstance(ur, dict):
@@ -140,13 +146,7 @@ def build_memory_svg(report: A2LReport) -> str:
             end = start
         effective_end = max(end, start + 1)
         count = max(0, int(ur.get("count", 0) or 0))
-        ovl = sum(
-            1
-            for sym in report.symbols
-            if sym.address is not None
-            and start <= sym.address < effective_end
-            and sym.overlap_count > 0
-        )
+        ovl = bisect_left(ovl_sym_addrs, effective_end) - bisect_left(ovl_sym_addrs, start)
         zones.append(
             {
                 "name": f"UNMAPPED 0x{start:X}",

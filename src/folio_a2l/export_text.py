@@ -61,7 +61,7 @@ CSV_HEADERS: tuple[str, ...] = (
 FORMULA_TRIGGER_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@", "\t", "\r", "\n")
 
 _FORMULA_AFTER_WS_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@")
-_NUMERIC_LIMIT_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+_NUMERIC_LIMIT_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", re.ASCII)
 _CTRL_PATH_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _PATH_SPLIT_RE = re.compile(r"[\\/]")
 _MAX_TEMP_PREFIX_BYTES: int = 180

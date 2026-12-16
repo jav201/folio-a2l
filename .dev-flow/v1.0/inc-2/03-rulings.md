@@ -15,3 +15,6 @@ All 9 design-gap findings from the independent E3 Design & Security Review were 
 | F-7 | E3 | MAJOR | fixed | `01-requirements.md` R-EXP-007, `interfaces.md`, `graph.md` (disambiguated finite coercion via `to_dict()` + `allow_nan=False`) |
 | F-8 | E3 | MINOR | fixed | `01-requirements.md` R-EXP-008, `interfaces.md`, `graph.md` (close-before-unlink Windows safety, 64-char temp prefix, pre-temp encode) |
 | F-9 | E3 | MINOR | fixed | `01-requirements.md` R-EXP-005/009, `interfaces.md`, `graph.md` (`isinstance(fmt, str)` check, read-only `report`, backslash escape in Markdown cells) |
+| F-10 | E5 | MINOR | fixed | `src/folio_a2l/export_text.py` `_NUMERIC_LIMIT_RE` (`re.ASCII` flag for JS parity) |
+| F-11 | E5 | MINOR | fixed | `src/folio_a2l/export_html.py` `build_memory_svg` (`bisect_left` O(S + U log S) unmapped overlap counts) |
+| F-12 | E5 | MINOR | fixed | `.dev-flow/v1.0/inc-2/02-test-cases-html.md` (`R-EXP-004/4` accurately marked `partial`) |
