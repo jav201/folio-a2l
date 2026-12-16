@@ -29,6 +29,8 @@ NON_UI_FILENAMES = (
     "export_html.py",
     "render.py",
     "dossier.py",
+    "widgets.py",
+    "cli.py",
 )
 
 
@@ -229,6 +231,8 @@ def test_law_guard_runtime_lazy_imports_subprocess() -> None:
         "import folio_a2l.export_html\n"
         "import folio_a2l.render\n"
         "import folio_a2l.dossier\n"
+        "import folio_a2l.widgets\n"
+        "import folio_a2l.cli\n"
         "leaked = [m for m in ('textual', 'folio', 's19_app') if m in sys.modules]\n"
         "assert not leaked, f'Forbidden modules loaded: {leaked}'\n"
     )

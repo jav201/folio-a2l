@@ -1,0 +1,37 @@
+mutant-run: 12 mutant(s)
+R-UI-001: KILLED
+    [M1 src/folio_a2l/widgets.py] 1 failed in 0.21s
+
+R-UI-002: KILLED
+    [M2 src/folio_a2l/widgets.py] 1 failed, 5 passed in 0.21s
+
+R-UI-003: KILLED
+    [M3 src/folio_a2l/widgets.py] 1 failed, 11 passed in 12.18s
+
+R-UI-004: KILLED
+    [M4 src/folio_a2l/widgets.py] 1 failed, 15 passed in 12.81s
+
+R-UI-005: KILLED
+    [M5 src/folio_a2l/screen.py] 1 failed, 20 passed in 13.64s
+
+R-UI-006: KILLED
+    [M6 src/folio_a2l/screen.py] 1 failed, 24 passed in 15.45s
+
+R-UI-007: KILLED
+    [M7 src/folio_a2l/screen.py] 1 failed, 26 passed in 17.06s
+
+R-UI-008: KILLED
+    [M8 src/folio_a2l/screen.py] 1 failed, 36 passed in 21.56s
+
+R-CLI-001: KILLED
+    [M9 src/folio_a2l/cli.py] 1 failed, 3 passed in 0.24s
+
+R-CLI-002: KILLED
+    [M10 src/folio_a2l/cli.py] 1 failed, 9 passed in 0.20s
+
+R-CLI-003: KILLED
+    [M11 src/folio_a2l/cli.py] 1 failed, 10 passed in 0.21s
+
+R-CLI-004: KILLED
+    [M12 src/folio_a2l/cli.py] 1 failed, 17 passed in 0.36s
+

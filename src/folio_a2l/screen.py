@@ -1,0 +1,1109 @@
+"""Host-themed Textual ModalScreen and standalone App for the ASAP2 (.a2l) analyzer.
+
+Implements the B+C Remix interactive analyzer: modal header, 2-row executive
+KPI strip, collapsible ASAP2 structural tree, filterable center views with
+Braille dot-matrix gauges and expanded parameter records, responsive right
+Cross-Refs dock folding below 132 columns, live search bar, and non-blocking
+slide-down export bar.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+import os
+from pathlib import Path
+import re
+
+from rich.text import Text
+from textual import events
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.color import Color
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Input, Static
+
+from .audit import analyze_a2l
+from .export_text import SUPPORTED_EXPORT_FORMATS, export_report
+from .model import (
+    A2LReport,
+    DEFAULT_MAX_A2L_BYTES,
+    SymbolReport,
+    sanitize_text,
+)
+from .render import format_bytes, panel_rule, resolve_palette
+from .widgets import (
+    RIGHT_DOCK_MIN_WIDTH,
+    SECTION_IDS,
+    SYMBOL_FILTERS,
+    TreeEntry,
+    build_kpi_strip,
+    build_tree_entries,
+    filter_symbols,
+    render_asap2_tree,
+    render_center_view,
+    render_export_bar,
+    render_modal_header,
+    render_right_crossrefs,
+    render_status_footer,
+)
+
+__all__ = [
+    "A2LInspectorScreen",
+    "A2LStandaloneApp",
+]
+
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_MAX_STEM_BYTES = 180
+_EXPORT_SUFFIXES: dict[str, str] = {
+    "html": "_report.html",
+    "md": "_report.md",
+    "csv": "_symbols.csv",
+    "json": "_report.json",
+}
+_INPUT_BLOCKED_ACTIONS = frozenset(
+    {
+        "dismiss_screen",
+        "cursor_down",
+        "cursor_up",
+        "activate_item",
+        "cycle_filter",
+        "toggle_search",
+        "toggle_export",
+        "jump_section",
+        "export_select_fmt",
+        "focus_export_path",
+        "trigger_export_write",
+    }
+)
+_EXPORT_ONLY_ACTIONS = frozenset(
+    {
+        "export_select_fmt",
+        "focus_export_path",
+        "trigger_export_write",
+    }
+)
+
+
+def _join_lines(lines: list[Text]) -> Text:
+    """Join single-line Rich Text renderables without wrapping."""
+    return Text("\n", no_wrap=True, overflow="crop").join(lines)
+
+
+def _safe_display_filename(raw_path: object, report: object) -> str:
+    """Derive a sanitized display filename without ever raising on hostile inputs."""
+    if isinstance(report, A2LReport) and report.filename:
+        cleaned = sanitize_text(report.filename, max_len=256).strip()
+        if cleaned:
+            return cleaned
+    try:
+        if isinstance(raw_path, os.PathLike):
+            fsp = os.fspath(raw_path)
+            if isinstance(fsp, str):
+                name = Path(fsp).name or fsp
+                return sanitize_text(name, max_len=256).strip() or "(unnamed)"
+            return sanitize_text(fsp, max_len=128).strip() or "(unnamed)"
+        if isinstance(raw_path, str):
+            name = Path(raw_path).name or raw_path
+            return sanitize_text(name, max_len=256).strip() or "(unnamed)"
+    except Exception:
+        pass
+    return "(unnamed)"
+
+
+def _bounded_stem(raw_stem: str) -> str:
+    """Sanitize and UTF-8-byte-cap a filename stem for safe default export paths."""
+    cleaned = sanitize_text(raw_stem).replace("/", "_").replace("\\", "_").strip(" .")
+    if not cleaned or cleaned in (".", ".."):
+        return "a2l"
+    out = cleaned
+    while out and len(out.encode("utf-8")) > _MAX_STEM_BYTES:
+        out = out[:-1]
+    return out.strip(" .") or "a2l"
+
+
+def _default_export_path_for(raw_path: object, report: A2LReport | None, fmt: str) -> Path:
+    """Build a safe default sibling export path without depending on the CLI module."""
+    norm_fmt = fmt.strip().lower() if isinstance(fmt, str) else "html"
+    if norm_fmt == "markdown":
+        norm_fmt = "md"
+    if norm_fmt not in _EXPORT_SUFFIXES:
+        norm_fmt = "html"
+
+    candidate_str = ""
+    try:
+        if isinstance(raw_path, os.PathLike):
+            fsp = os.fspath(raw_path)
+            if isinstance(fsp, str) and fsp and not _CTRL_RE.search(fsp):
+                candidate_str = fsp
+        elif isinstance(raw_path, str) and raw_path and not _CTRL_RE.search(raw_path):
+            candidate_str = raw_path
+    except Exception:
+        candidate_str = ""
+
+    if not candidate_str and report is not None and report.path and not _CTRL_RE.search(report.path):
+        candidate_str = report.path
+
+    parent = Path.cwd()
+    raw_stem = "a2l"
+    if candidate_str:
+        try:
+            src = Path(candidate_str)
+            if src.name and src.name not in (".", ".."):
+                raw_stem = src.stem
+            if src.parent and src.parent.exists() and src.parent.is_dir():
+                parent = src.parent
+        except Exception:
+            pass
+    elif report is not None and report.filename:
+        raw_stem = Path(sanitize_text(report.filename)).stem or "a2l"
+
+    stem = _bounded_stem(raw_stem)
+    return parent / f"{stem}{_EXPORT_SUFFIXES[norm_fmt]}"
+
+
+class _ThemedInput(Input):
+    """Single-row borderless Input themed strictly from the resolved host palette."""
+
+    def __init__(
+        self,
+        *,
+        placeholder: str = "",
+        id: str | None = None,
+        pal: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(placeholder=placeholder, id=id)
+        self._input_pal: dict[str, str] = resolve_palette(pal)
+
+    def _sync_component_styles(self) -> None:
+        p = self._input_pal
+        comp = getattr(self, "_component_styles", None)
+        if not isinstance(comp, dict):
+            return
+        mapping = {
+            "input--placeholder": (p["dim"], p["elevated"]),
+            "input--cursor": (p["ground"], p["accent"]),
+            "input--selection": (p["ink"], p["selected"]),
+            "input--suggestion": (p["dim"], p["elevated"]),
+        }
+        for cls_name, (fg, bg) in mapping.items():
+            if cls_name in comp:
+                st = comp[cls_name]
+                st.color = fg
+                st.background = bg
+                st.auto_color = False
+                st.text_opacity = 1.0
+
+    def apply_host_palette(self, pal: Mapping[str, str]) -> None:
+        self._input_pal = resolve_palette(pal)
+        self.styles.background = self._input_pal["elevated"]
+        self.styles.color = self._input_pal["ink"]
+        self.styles.background_tint = Color.parse(self._input_pal["elevated"]).with_alpha(0.0)
+        self._sync_component_styles()
+        cache = getattr(self, "_rich_style_cache", None)
+        if isinstance(cache, dict):
+            cache.clear()
+        self.refresh()
+
+    def get_component_styles(self, *names: str):  # type: ignore[override]
+        self._sync_component_styles()
+        return super().get_component_styles(*names)
+
+
+class _FocusablePane(Static):
+    """Focusable pane widget that notifies its parent inspector screen on focus change."""
+
+    can_focus = True
+
+    def on_focus(self) -> None:
+        scr = self.screen
+        if isinstance(scr, A2LInspectorScreen):
+            scr._handle_pane_focus(self.id or "")
+
+    def on_blur(self) -> None:
+        scr = self.screen
+        if isinstance(scr, A2LInspectorScreen):
+            scr._handle_pane_blur(self.id or "")
+
+
+class A2LInspectorScreen(ModalScreen[bool]):
+    """Interactive host-themed Textual ModalScreen for ASAP2 (.a2l) inspection."""
+
+    DEFAULT_CSS = """
+    A2LInspectorScreen {
+        layout: vertical;
+        overflow-x: hidden;
+        overflow-y: hidden;
+    }
+
+    #a2l-modal {
+        width: 100%;
+        height: 100%;
+        layout: vertical;
+        overflow-x: hidden;
+        overflow-y: hidden;
+    }
+
+    #a2l-header {
+        width: 100%;
+        height: 1;
+    }
+
+    #a2l-kpi {
+        width: 100%;
+        height: 2;
+    }
+
+    #a2l-export-bar {
+        width: 100%;
+        height: 3;
+        display: none;
+        layout: vertical;
+    }
+
+    #a2l-export-chrome {
+        width: 100%;
+        height: 2;
+    }
+
+    #a2l-export-path {
+        width: 100%;
+        height: 1;
+        border: none;
+        padding: 0 1;
+    }
+
+    #a2l-export-path:focus {
+        border: none;
+    }
+
+    #a2l-search-bar {
+        width: 100%;
+        height: 1;
+        display: none;
+        layout: horizontal;
+    }
+
+    #a2l-search-input {
+        width: 100%;
+        height: 1;
+        border: none;
+        padding: 0 1;
+    }
+
+    #a2l-search-input:focus {
+        border: none;
+    }
+
+    #a2l-error-banner {
+        width: 100%;
+        height: 1fr;
+        display: none;
+        padding: 1 2;
+    }
+
+    #a2l-columns {
+        width: 100%;
+        height: 1fr;
+        layout: horizontal;
+    }
+
+    #a2l-tree {
+        width: 30;
+        height: 100%;
+        padding: 0 1;
+        overflow-x: hidden;
+        overflow-y: hidden;
+    }
+
+    #a2l-center {
+        width: 1fr;
+        height: 100%;
+        padding: 0 1;
+        overflow-x: hidden;
+        overflow-y: hidden;
+    }
+
+    #a2l-right {
+        width: 34;
+        height: 100%;
+        padding: 0 1;
+        overflow-x: hidden;
+        overflow-y: hidden;
+    }
+
+    #a2l-footer {
+        width: 100%;
+        height: 1;
+        dock: bottom;
+    }
+    """
+
+    BINDINGS = [
+        Binding("escape", "handle_escape", "Close", show=True, priority=True),
+        Binding("q", "dismiss_screen", "Quit", show=True),
+        Binding("tab", "switch_pane", "Pane", show=True, priority=True),
+        Binding("j", "cursor_down", "Down", show=True),
+        Binding("down", "cursor_down", "Down", show=False),
+        Binding("k", "cursor_up", "Up", show=True),
+        Binding("up", "cursor_up", "Up", show=False),
+        Binding("enter", "activate_item", "Select", show=False),
+        Binding("space", "activate_item", "Toggle", show=False),
+        Binding("f", "cycle_filter", "Filter", show=True),
+        Binding("/", "toggle_search", "Search", show=True),
+        Binding("e", "toggle_export", "Export", show=True),
+        Binding("1", "jump_section('overview')", "Overview", show=False),
+        Binding("2", "jump_section('symbols')", "Symbols", show=False),
+        Binding("3", "jump_section('compu')", "Compu", show=False),
+        Binding("4", "jump_section('layouts')", "Layouts", show=False),
+        Binding("5", "jump_section('protocol')", "Protocol", show=False),
+        Binding("6", "jump_section('audit')", "Audit", show=False),
+        Binding("h", "export_select_fmt('html')", "HTML", show=False),
+        Binding("m", "export_select_fmt('md')", "Markdown", show=False),
+        Binding("c", "export_select_fmt('csv')", "CSV", show=False),
+        Binding("x", "export_select_fmt('json')", "JSON", show=False),
+        Binding("p", "focus_export_path", "Path", show=False),
+        Binding("w", "trigger_export_write", "Write", show=False),
+    ]
+
+    def __init__(
+        self,
+        path: object,
+        pal: Mapping[str, str] | None = None,
+        *,
+        max_bytes: int = DEFAULT_MAX_A2L_BYTES,
+        report: A2LReport | None = None,
+    ) -> None:
+        super().__init__()
+        self._raw_path: object = path
+        self._pal: dict[str, str] = resolve_palette(pal)
+        self._max_bytes: object = max_bytes
+        self._preloaded_report: object = report
+        self._report: A2LReport | None = None
+        self._load_error: str = ""
+        self._exported_any: bool = False
+        self._filename: str = _safe_display_filename(path, report)
+
+        self._expanded_branches: set[str] = set()
+        self._tree_entries: list[TreeEntry] = []
+        self._tree_idx: int = 0
+        self._active_section: str = "overview"
+        self._scope_kind: str = ""
+        self._scope_name: str = ""
+        self._sym_filter_idx: int = 0
+        self._search_text: str = ""
+        self._section_cursors: dict[str, int] = {sec: 0 for sec in SECTION_IDS}
+        self._section_counts: dict[str, int] = {sec: 0 for sec in SECTION_IDS}
+        self._active_sym: SymbolReport | None = None
+
+        self._active_pane: str = "tree"
+        self._last_nav_pane: str = "tree"
+        self._export_open: bool = False
+        self._search_open: bool = False
+        self._export_fmt: str = "html"
+        self._export_status_msg: str = ""
+        self._export_status_kind: str = "idle"
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="a2l-modal"):
+            yield Static(id="a2l-header")
+            yield Static(id="a2l-kpi")
+            with Vertical(id="a2l-export-bar"):
+                yield Static(id="a2l-export-chrome")
+                exp_inp = _ThemedInput(
+                    placeholder="Output file path (Enter to write, Esc to close)",
+                    id="a2l-export-path",
+                    pal=self._pal,
+                )
+                exp_inp.can_focus = False
+                yield exp_inp
+            with Horizontal(id="a2l-search-bar"):
+                srch_inp = _ThemedInput(
+                    placeholder="Filter symbols by name, description, unit, or 0x address...",
+                    id="a2l-search-input",
+                    pal=self._pal,
+                )
+                srch_inp.can_focus = False
+                yield srch_inp
+            yield _FocusablePane(id="a2l-error-banner")
+            with Horizontal(id="a2l-columns"):
+                yield _FocusablePane(id="a2l-tree")
+                yield _FocusablePane(id="a2l-center")
+                yield Static(id="a2l-right")
+            yield Static(id="a2l-footer")
+
+    def on_mount(self) -> None:
+        self._apply_palette_styles()
+        self._load_report_safely()
+
+        export_inp = self.query_one("#a2l-export-path", Input)
+        export_inp.value = str(_default_export_path_for(self._raw_path, self._report, self._export_fmt))
+
+        err_widget = self.query_one("#a2l-error-banner", Static)
+        cols_widget = self.query_one("#a2l-columns", Horizontal)
+
+        if self._report is not None:
+            err_widget.display = False
+            cols_widget.display = True
+            self._tree_entries = build_tree_entries(self._report, self._expanded_branches)
+            self._active_sym = self._report.symbols[0] if self._report.symbols else None
+            self.query_one("#a2l-tree", _FocusablePane).focus()
+        else:
+            cols_widget.display = False
+            err_widget.display = True
+            self.query_one("#a2l-right", Static).display = False
+            err_widget.focus()
+
+        self._refresh_all()
+        self.call_after_refresh(self._refresh_all)
+
+    def on_resize(self, _event: events.Resize) -> None:
+        self._refresh_all()
+        self.call_after_refresh(self._refresh_all)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if isinstance(self.focused, Input) and action in _INPUT_BLOCKED_ACTIONS:
+            return False
+        if action in _EXPORT_ONLY_ACTIONS and not self._export_open:
+            return False
+        return True
+
+    def _load_report_safely(self) -> None:
+        if self._preloaded_report is not None:
+            if isinstance(self._preloaded_report, A2LReport):
+                self._report = self._preloaded_report
+                self._filename = _safe_display_filename(self._raw_path, self._report)
+                return
+            self._load_error = (
+                "Invalid preloaded A2L report object: "
+                f"{sanitize_text(type(self._preloaded_report).__name__, max_len=64)}"
+            )
+            return
+
+        try:
+            self._report = analyze_a2l(self._raw_path, max_bytes=self._max_bytes)  # type: ignore[arg-type]
+            self._filename = _safe_display_filename(self._raw_path, self._report)
+        except (OSError, ValueError, TypeError) as exc:
+            self._report = None
+            self._load_error = sanitize_text(str(exc) or type(exc).__name__, max_len=300)
+
+    def _apply_palette_styles(self) -> None:
+        p = self._pal
+        self.styles.background = p["ground"]
+        self.styles.color = p["ink"]
+
+        modal = self.query_one("#a2l-modal", Vertical)
+        modal.styles.background = p["ground"]
+        modal.styles.color = p["ink"]
+
+        header = self.query_one("#a2l-header", Static)
+        header.styles.background = p["elevated"]
+        header.styles.color = p["ink"]
+
+        kpi = self.query_one("#a2l-kpi", Static)
+        kpi.styles.background = p["panel"]
+        kpi.styles.color = p["ink"]
+
+        exp_bar = self.query_one("#a2l-export-bar", Vertical)
+        exp_bar.styles.background = p["elevated"]
+        exp_bar.styles.color = p["ink"]
+
+        exp_chrome = self.query_one("#a2l-export-chrome", Static)
+        exp_chrome.styles.background = p["elevated"]
+        exp_chrome.styles.color = p["ink"]
+
+        search_bar = self.query_one("#a2l-search-bar", Horizontal)
+        search_bar.styles.background = p["elevated"]
+        search_bar.styles.color = p["ink"]
+
+        err_banner = self.query_one("#a2l-error-banner", Static)
+        err_banner.styles.background = p["panel"]
+        err_banner.styles.color = p["alert"]
+
+        cols = self.query_one("#a2l-columns", Horizontal)
+        cols.styles.background = p["ground"]
+
+        right_dock = self.query_one("#a2l-right", Static)
+        right_dock.styles.background = p["panel"]
+        right_dock.styles.color = p["ink"]
+        right_dock.styles.border_left = ("solid", p["track"])
+
+        footer = self.query_one("#a2l-footer", Static)
+        footer.styles.background = p["elevated"]
+        footer.styles.color = p["ink"]
+
+        self.query_one("#a2l-export-path", _ThemedInput).apply_host_palette(p)
+        self.query_one("#a2l-search-input", _ThemedInput).apply_host_palette(p)
+        self._paint_pane_focus_styles()
+
+    def _paint_pane_focus_styles(self) -> None:
+        if not self.is_mounted:
+            return
+        p = self._pal
+        tree_pane = self.query_one("#a2l-tree", _FocusablePane)
+        center_pane = self.query_one("#a2l-center", _FocusablePane)
+
+        tree_focused = self.focused is tree_pane
+        center_focused = self.focused is center_pane
+
+        tree_pane.styles.background = p["elevated"] if tree_focused else p["panel"]
+        tree_pane.styles.color = p["ink"]
+        tree_pane.styles.border_left = ("thick", p["accent"]) if tree_focused else ("solid", p["track"])
+
+        center_pane.styles.background = p["elevated"] if center_focused else p["panel"]
+        center_pane.styles.color = p["ink"]
+        center_pane.styles.border_left = ("thick", p["accent"]) if center_focused else ("solid", p["track"])
+
+    def _handle_pane_focus(self, widget_id: str) -> None:
+        if widget_id == "a2l-tree":
+            self._active_pane = "tree"
+            self._last_nav_pane = "tree"
+        elif widget_id == "a2l-center":
+            self._active_pane = "center"
+            self._last_nav_pane = "center"
+        self._paint_pane_focus_styles()
+        self._refresh_all()
+
+    def _handle_pane_blur(self, _widget_id: str) -> None:
+        self._paint_pane_focus_styles()
+        self._refresh_footer()
+
+    def _screen_dimensions(self) -> tuple[int, int]:
+        w = self.size.width
+        h = self.size.height
+        if w <= 0 and self.app is not None:
+            w = self.app.size.width
+        if h <= 0 and self.app is not None:
+            h = self.app.size.height
+        return (w if w > 0 else 120, h if h > 0 else 34)
+
+    def _current_sym_filter(self) -> str:
+        return SYMBOL_FILTERS[self._sym_filter_idx % len(SYMBOL_FILTERS)]
+
+    def _focused_pane_label(self) -> str:
+        foc = self.focused
+        if foc is not None:
+            fid = foc.id or ""
+            if fid == "a2l-export-path":
+                return "export"
+            if fid == "a2l-search-input":
+                return "search"
+            if fid == "a2l-tree":
+                return "tree"
+            if fid == "a2l-center":
+                return "center"
+        return self._active_pane
+
+    def _sync_active_symbol(self) -> None:
+        if self._report is None:
+            self._active_sym = None
+            return
+        if self._active_section == "symbols":
+            matched = filter_symbols(
+                self._report,
+                category=self._current_sym_filter(),
+                query=self._search_text,
+                scope_kind=self._scope_kind,
+                scope_name=self._scope_name,
+            )
+            if matched:
+                idx = max(0, min(len(matched) - 1, self._section_cursors["symbols"]))
+                self._section_cursors["symbols"] = idx
+                self._active_sym = matched[idx]
+            else:
+                self._active_sym = None
+            return
+        if self._active_section == "audit" and self._report.findings:
+            idx = max(0, min(len(self._report.findings) - 1, self._section_cursors["audit"]))
+            self._section_cursors["audit"] = idx
+            sym_name = self._report.findings[idx].symbol
+            if sym_name:
+                found = next((s for s in self._report.symbols if s.name == sym_name), None)
+                if found is not None:
+                    self._active_sym = found
+                    return
+        if self._active_sym is None and self._report.symbols:
+            self._active_sym = self._report.symbols[0]
+
+    def _apply_tree_selection(self) -> None:
+        if not self._tree_entries:
+            return
+        self._tree_idx = max(0, min(len(self._tree_entries) - 1, self._tree_idx))
+        entry = self._tree_entries[self._tree_idx]
+        changed_scope = (entry.scope_kind != self._scope_kind) or (entry.scope_name != self._scope_name)
+        self._active_section = entry.section
+        self._scope_kind = entry.scope_kind
+        self._scope_name = entry.scope_name
+        if entry.section == "symbols" and changed_scope:
+            self._section_cursors["symbols"] = 0
+        self._sync_active_symbol()
+
+    def _refresh_export_chrome(self) -> None:
+        if not self.is_mounted:
+            return
+        w, _ = self._screen_dimensions()
+        exp_inp = self.query_one("#a2l-export-path", Input)
+        target_str = exp_inp.value or str(_default_export_path_for(self._raw_path, self._report, self._export_fmt))
+        chrome_lines = render_export_bar(
+            self._export_fmt,
+            target_str,
+            self._export_status_msg,
+            self._export_status_kind,
+            w,
+            self._pal,
+        )
+        self.query_one("#a2l-export-chrome", Static).update(_join_lines(chrome_lines))
+
+    def _refresh_footer(self) -> None:
+        if not self.is_mounted:
+            return
+        w, _ = self._screen_dimensions()
+        footer = render_status_footer(
+            self._active_section,
+            self._focused_pane_label(),
+            self._current_sym_filter(),
+            self._search_text,
+            self._export_open,
+            w,
+            self._pal,
+        )
+        self.query_one("#a2l-footer", Static).update(footer)
+
+    def _refresh_all(self) -> None:
+        if not self.is_mounted:
+            return
+        w, h = self._screen_dimensions()
+        p = self._pal
+
+        # Header
+        header_text = render_modal_header(
+            self._report,
+            self._filename,
+            w,
+            p,
+            export_open=self._export_open,
+        )
+        self.query_one("#a2l-header", Static).update(header_text)
+
+        # Export bar chrome
+        self._refresh_export_chrome()
+
+        if self._report is None:
+            kpi_err1 = Text(
+                f" LOAD FAILED · {sanitize_text(self._filename, max_len=64)}",
+                style=f"bold {p['alert']} on {p['panel']}",
+                no_wrap=True,
+                overflow="crop",
+            )
+            kpi_err2 = Text(
+                " Press [Esc] or [q] to close analyzer.",
+                style=f"{p['dim']} on {p['panel']}",
+                no_wrap=True,
+                overflow="crop",
+            )
+            self.query_one("#a2l-kpi", Static).update(_join_lines([kpi_err1, kpi_err2]))
+
+            err_lines = [
+                panel_rule("A2L LOAD ERROR", max(20, w - 4), p, right="FAULT ISOLATED"),
+                Text("", style=p["ink"], no_wrap=True, overflow="crop"),
+                Text(
+                    f"  File: {sanitize_text(self._filename, max_len=200)}",
+                    style=f"bold {p['ink']}",
+                    no_wrap=True,
+                    overflow="crop",
+                ),
+                Text(
+                    f"  Error: {sanitize_text(self._load_error or 'Unable to analyze A2L file.', max_len=240)}",
+                    style=f"bold {p['alert']}",
+                    no_wrap=True,
+                    overflow="crop",
+                ),
+                Text("", style=p["ink"], no_wrap=True, overflow="crop"),
+                Text(
+                    "  Press [Esc] or [q] to dismiss safely.",
+                    style=p["dim"],
+                    no_wrap=True,
+                    overflow="crop",
+                ),
+            ]
+            self.query_one("#a2l-error-banner", Static).update(_join_lines(err_lines))
+            self.query_one("#a2l-right", Static).display = False
+            self._refresh_footer()
+            return
+
+        # 2-row KPI strip
+        kpi_rows = build_kpi_strip(self._report, w, p)
+        self.query_one("#a2l-kpi", Static).update(_join_lines(kpi_rows))
+
+        # Responsive right cross-reference dock (< 132 cols hides dock cleanly)
+        right_dock = self.query_one("#a2l-right", Static)
+        show_right = w >= RIGHT_DOCK_MIN_WIDTH
+        right_dock.display = show_right
+
+        # Measure live pane geometry (with safe first-frame fallback)
+        chrome_rows = 4 + (3 if self._export_open else 0) + (1 if self._search_open else 0)
+        fallback_h = max(8, h - chrome_rows)
+
+        tree_pane = self.query_one("#a2l-tree", _FocusablePane)
+        center_pane = self.query_one("#a2l-center", _FocusablePane)
+
+        tree_w = tree_pane.content_size.width if tree_pane.content_size.width >= 20 else 27
+        tree_h = tree_pane.content_size.height if tree_pane.content_size.height >= 1 else fallback_h
+
+        right_outer = 34 if show_right else 0
+        fallback_center_w = max(20, w - 30 - right_outer - 3)
+        center_w = center_pane.content_size.width if center_pane.content_size.width >= 20 else fallback_center_w
+        center_h = center_pane.content_size.height if center_pane.content_size.height >= 1 else fallback_h
+
+        right_w = right_dock.content_size.width if right_dock.content_size.width >= 20 else 31
+
+        # Paint focus delta + content
+        self._paint_pane_focus_styles()
+        self._sync_active_symbol()
+
+        tree_focused = self.focused is tree_pane
+        center_focused = self.focused is center_pane
+
+        tree_lines = render_asap2_tree(
+            self._tree_entries,
+            self._tree_idx,
+            tree_w,
+            tree_h,
+            p,
+            focused=tree_focused,
+        )
+        tree_pane.update(_join_lines(tree_lines))
+
+        cur_idx = self._section_cursors.get(self._active_section, 0)
+        center_lines, item_count = render_center_view(
+            self._report,
+            self._active_section,
+            center_w,
+            center_h,
+            p,
+            sym_filter=self._current_sym_filter(),
+            search_query=self._search_text,
+            scope_kind=self._scope_kind,
+            scope_name=self._scope_name,
+            cursor_idx=cur_idx,
+            active_sym=self._active_sym if self._active_section != "symbols" else None,
+            focused=center_focused,
+        )
+        self._section_counts[self._active_section] = item_count
+        if item_count > 0:
+            self._section_cursors[self._active_section] = max(0, min(item_count - 1, cur_idx))
+        else:
+            self._section_cursors[self._active_section] = 0
+        center_pane.update(_join_lines(center_lines))
+
+        if show_right:
+            right_lines = render_right_crossrefs(self._report, self._active_sym, right_w, p)
+            right_dock.update(_join_lines(right_lines))
+
+        self._refresh_footer()
+
+    def _restore_nav_focus(self) -> None:
+        if not self.is_mounted:
+            return
+        if self._report is None:
+            self.query_one("#a2l-error-banner", _FocusablePane).focus()
+            return
+        target_id = "#a2l-center" if self._last_nav_pane == "center" else "#a2l-tree"
+        self.query_one(target_id, _FocusablePane).focus()
+
+    def action_handle_escape(self) -> None:
+        if self._search_open:
+            self._search_open = False
+            self.query_one("#a2l-search-input", Input).can_focus = False
+            self.query_one("#a2l-search-bar", Horizontal).display = False
+            if self._report is not None:
+                self.query_one("#a2l-center", _FocusablePane).focus()
+            else:
+                self.query_one("#a2l-error-banner", _FocusablePane).focus()
+            self._refresh_all()
+            self.call_after_refresh(self._refresh_all)
+            return
+        if self._export_open:
+            self._export_open = False
+            self.query_one("#a2l-export-path", Input).can_focus = False
+            self.query_one("#a2l-export-bar", Vertical).display = False
+            self._restore_nav_focus()
+            self._refresh_all()
+            self.call_after_refresh(self._refresh_all)
+            return
+        self.dismiss(self._exported_any)
+
+    def action_dismiss_screen(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        self.dismiss(self._exported_any)
+
+    def action_switch_pane(self) -> None:
+        if self._report is None:
+            return
+        tree_pane = self.query_one("#a2l-tree", _FocusablePane)
+        center_pane = self.query_one("#a2l-center", _FocusablePane)
+        if isinstance(self.focused, Input):
+            center_pane.focus()
+            return
+        if self.focused is tree_pane:
+            center_pane.focus()
+        else:
+            tree_pane.focus()
+
+    def action_cursor_down(self) -> None:
+        if isinstance(self.focused, Input) or self._report is None:
+            return
+        if self.focused is self.query_one("#a2l-tree", _FocusablePane) or self._active_pane == "tree":
+            if self._tree_entries:
+                self._tree_idx = min(len(self._tree_entries) - 1, self._tree_idx + 1)
+                self._apply_tree_selection()
+        else:
+            cnt = self._section_counts.get(self._active_section, 0)
+            if cnt > 0:
+                cur = self._section_cursors.get(self._active_section, 0)
+                self._section_cursors[self._active_section] = min(cnt - 1, cur + 1)
+                self._sync_active_symbol()
+        self._refresh_all()
+
+    def action_cursor_up(self) -> None:
+        if isinstance(self.focused, Input) or self._report is None:
+            return
+        if self.focused is self.query_one("#a2l-tree", _FocusablePane) or self._active_pane == "tree":
+            if self._tree_entries:
+                self._tree_idx = max(0, self._tree_idx - 1)
+                self._apply_tree_selection()
+        else:
+            cur = self._section_cursors.get(self._active_section, 0)
+            self._section_cursors[self._active_section] = max(0, cur - 1)
+            self._sync_active_symbol()
+        self._refresh_all()
+
+    def action_activate_item(self) -> None:
+        if isinstance(self.focused, Input) or self._report is None:
+            return
+        tree_pane = self.query_one("#a2l-tree", _FocusablePane)
+        center_pane = self.query_one("#a2l-center", _FocusablePane)
+        if self.focused is tree_pane or self._active_pane == "tree":
+            if not self._tree_entries:
+                return
+            entry = self._tree_entries[max(0, min(len(self._tree_entries) - 1, self._tree_idx))]
+            if entry.expandable:
+                if entry.key in self._expanded_branches:
+                    self._expanded_branches.remove(entry.key)
+                else:
+                    self._expanded_branches.add(entry.key)
+                self._tree_entries = build_tree_entries(self._report, self._expanded_branches)
+                for idx, item in enumerate(self._tree_entries):
+                    if item.key == entry.key:
+                        self._tree_idx = idx
+                        break
+                self._refresh_all()
+            else:
+                self._apply_tree_selection()
+                center_pane.focus()
+                self._refresh_all()
+            return
+
+        # Center pane activation: drill down from overview segment to scoped symbols
+        if self._active_section == "overview" and self._report.segments:
+            seg_idx = max(0, min(len(self._report.segments) - 1, self._section_cursors["overview"]))
+            seg = self._report.segments[seg_idx]
+            self._active_section = "symbols"
+            self._scope_kind = "segment"
+            self._scope_name = seg.name
+            self._section_cursors["symbols"] = 0
+            self._sync_active_symbol()
+            self._refresh_all()
+
+    def action_cycle_filter(self) -> None:
+        if isinstance(self.focused, Input) or self._report is None:
+            return
+        self._sym_filter_idx = (self._sym_filter_idx + 1) % len(SYMBOL_FILTERS)
+        self._active_section = "symbols"
+        self._section_cursors["symbols"] = 0
+        self._sync_active_symbol()
+        self._refresh_all()
+
+    def action_toggle_search(self) -> None:
+        if isinstance(self.focused, Input) or self._report is None:
+            return
+        self._search_open = not self._search_open
+        search_bar = self.query_one("#a2l-search-bar", Horizontal)
+        search_inp = self.query_one("#a2l-search-input", Input)
+        search_bar.display = self._search_open
+        search_inp.can_focus = self._search_open
+        if self._search_open:
+            self._active_section = "symbols"
+            search_inp.focus()
+        else:
+            self._restore_nav_focus()
+        self._refresh_all()
+        self.call_after_refresh(self._refresh_all)
+
+    def action_toggle_export(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        self._export_open = not self._export_open
+        exp_bar = self.query_one("#a2l-export-bar", Vertical)
+        exp_inp = self.query_one("#a2l-export-path", Input)
+        exp_bar.display = self._export_open
+        exp_inp.can_focus = self._export_open
+        if not self._export_open and isinstance(self.focused, Input):
+            self._restore_nav_focus()
+        self._refresh_all()
+        self.call_after_refresh(self._refresh_all)
+
+    def action_jump_section(self, section: str) -> None:
+        if isinstance(self.focused, Input) or self._report is None:
+            return
+        if section not in SECTION_IDS:
+            return
+        self._active_section = section
+        self._scope_kind = ""
+        self._scope_name = ""
+        target_key = f"sec:{section}"
+        for idx, entry in enumerate(self._tree_entries):
+            if entry.key == target_key:
+                self._tree_idx = idx
+                break
+        self._sync_active_symbol()
+        self._refresh_all()
+
+    def action_export_select_fmt(self, fmt: str) -> None:
+        if isinstance(self.focused, Input) or not self._export_open:
+            return
+        norm = fmt.strip().lower()
+        if norm not in SUPPORTED_EXPORT_FORMATS:
+            return
+        self._export_fmt = norm
+        self._export_status_kind = "idle"
+        self._export_status_msg = ""
+        exp_inp = self.query_one("#a2l-export-path", Input)
+        exp_inp.value = str(_default_export_path_for(self._raw_path, self._report, norm))
+        self._refresh_export_chrome()
+
+    def action_focus_export_path(self) -> None:
+        if isinstance(self.focused, Input) or not self._export_open:
+            return
+        self.query_one("#a2l-export-path", Input).focus()
+        self._refresh_footer()
+
+    def action_trigger_export_write(self) -> None:
+        if isinstance(self.focused, Input) or not self._export_open:
+            return
+        self.action_run_export()
+
+    def action_run_export(
+        self,
+        fmt: str | None = None,
+        out_path: Path | None = None,
+    ) -> bool:
+        """Atomically export the loaded report and update sanitized inline status."""
+        if self._report is None:
+            self._export_status_kind = "error"
+            self._export_status_msg = "Cannot export: no A2L report loaded"
+            self._refresh_export_chrome()
+            return False
+
+        raw_fmt = self._export_fmt if fmt is None else fmt
+        if not isinstance(raw_fmt, str):
+            self._export_status_kind = "error"
+            self._export_status_msg = "Unsupported export format"
+            self._refresh_export_chrome()
+            return False
+
+        chosen_fmt = raw_fmt.strip().lower()
+        if chosen_fmt == "markdown":
+            chosen_fmt = "md"
+        if chosen_fmt not in SUPPORTED_EXPORT_FORMATS:
+            self._export_status_kind = "error"
+            self._export_status_msg = f"Unsupported format: {sanitize_text(raw_fmt, max_len=32)}"
+            self._refresh_export_chrome()
+            return False
+
+        target: object
+        if out_path is not None:
+            target = out_path
+        elif self.is_mounted:
+            inp_val = self.query_one("#a2l-export-path", Input).value.strip()
+            target = inp_val if inp_val else _default_export_path_for(self._raw_path, self._report, chosen_fmt)
+        else:
+            target = _default_export_path_for(self._raw_path, self._report, chosen_fmt)
+
+        try:
+            written_path, byte_count = export_report(self._report, chosen_fmt, target)
+        except (OSError, ValueError) as exc:
+            self._export_status_kind = "error"
+            self._export_status_msg = sanitize_text(str(exc) or type(exc).__name__, max_len=160)
+            self._refresh_export_chrome()
+            return False
+
+        self._exported_any = True
+        self._export_fmt = chosen_fmt
+        self._export_status_kind = "ok"
+        self._export_status_msg = (
+            f"Exported {chosen_fmt.upper()} ({format_bytes(byte_count)}) -> "
+            f"{sanitize_text(written_path.name, max_len=64)}"
+        )
+        self._refresh_export_chrome()
+        return True
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "a2l-search-input":
+            self._search_text = event.value
+            self._section_cursors["symbols"] = 0
+            self._sync_active_symbol()
+            self._refresh_all()
+        elif event.input.id == "a2l-export-path":
+            self._refresh_export_chrome()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "a2l-export-path":
+            self.action_run_export()
+        elif event.input.id == "a2l-search-input":
+            if self._report is not None:
+                self.query_one("#a2l-center", _FocusablePane).focus()
+            self._refresh_all()
+
+
+class A2LStandaloneApp(App[None]):
+    """Lightweight standalone Textual host for launching ``A2LInspectorScreen``."""
+
+    DEFAULT_CSS = """
+    Screen {
+        layout: vertical;
+        overflow-x: hidden;
+        overflow-y: hidden;
+    }
+    """
+
+    def __init__(
+        self,
+        path: object,
+        pal: Mapping[str, str] | None = None,
+        *,
+        max_bytes: int = DEFAULT_MAX_A2L_BYTES,
+        report: A2LReport | None = None,
+    ) -> None:
+        super().__init__()
+        self._raw_path: object = path
+        self._pal: dict[str, str] = resolve_palette(pal)
+        self._max_bytes: int = max_bytes
+        self._preloaded_report: A2LReport | None = report
+        self.last_dismiss_result: bool | None = None
+
+    def on_mount(self) -> None:
+        self.screen.styles.background = self._pal["ground"]
+        self.screen.styles.color = self._pal["ink"]
+        inspector = A2LInspectorScreen(
+            path=self._raw_path,
+            pal=self._pal,
+            max_bytes=self._max_bytes,
+            report=self._preloaded_report,
+        )
+        self.push_screen(inspector, callback=self._on_inspector_dismissed)
+
+    def _on_inspector_dismissed(self, result: bool | None) -> None:
+        self.last_dismiss_result = bool(result)
+        self.exit()
