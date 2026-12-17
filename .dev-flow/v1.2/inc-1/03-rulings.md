@@ -2,7 +2,7 @@
 
 Existing requirement `R-A2L-003` in `REQUIREMENTS.md` capped segment end addresses at 4 GiB (4294967296), rejecting valid 64-bit SoC and ADAS ECU memory segments. It is revised in `inc-1` to support 64-bit end addresses up to 2^64 (18446744073709551616) per the approved Validation Policy Constitution (`A2L-ADR-05`). `REQUIREMENTS.md` will receive the folded canonical update at Batch END.
 
-All 11 E3 Design & Security Review findings (`F-1` through `F-11`) were ruled `fixed` and applied across `01-requirements.md`, `interfaces.md`, and `graph.md` prior to E4 implementation. For `F-10`, existing v1.0 4 GiB boundary tests in `tests/test_audit.py` and the 0-point `FIX_AXIS` fixture in `tests/test_parse.py` will be updated in E4 to match the revised `R-A2L-003` and `R-VAL-009` specifications.
+All 11 E3 Design & Security Review findings (`F-1` through `F-11`) were ruled `fixed` and applied across `01-requirements.md`, `interfaces.md`, and `graph.md` prior to E4 implementation. All 8 E5 Code & Security Review findings (`F-12` through `F-19`, including 3 MAJOR and 5 MINOR `impl` findings) were ruled `fixed`, verified test-first (7 new RED-to-GREEN regression tests plus 6 tightened full-coverage assertions), and re-verified against the 11-mutant battery.
 
 | Id | Stage | Severity | Ruling | Where |
 |---|---|---|---|---|
@@ -18,3 +18,11 @@ All 11 E3 Design & Security Review findings (`F-1` through `F-11`) were ruled `f
 | F-9 | E3 | MAJOR | fixed | `interfaces.md` §7, §10; `graph.md` extract_memory_segments, extract_symbols; `01-requirements.md` R-VAL-005, R-VAL-006 |
 | F-10 | E3 | MAJOR | fixed | `03-rulings.md`; `01-requirements.md` R-A2L-003, R-VAL-009 |
 | F-11 | E3 | MINOR | fixed | `interfaces.md` Dataclass Extensions, §3, §6; `graph.md` extract_metadata |
+| F-12 | E5 | MAJOR | fixed | `src/folio_a2l/parser.py` compute_symbol_byte_length |
+| F-13 | E5 | MAJOR | fixed | `src/folio_a2l/parser.py` _extract_matrix_dims, extract_symbols |
+| F-14 | E5 | MAJOR | fixed | `src/folio_a2l/parser.py` extract_compu_and_layouts |
+| F-15 | E5 | MINOR | fixed | `src/folio_a2l/parser.py` detect_binary_or_utf16 |
+| F-16 | E5 | MINOR | fixed | `src/folio_a2l/parser.py` extract_symbols |
+| F-17 | E5 | MINOR | fixed | `src/folio_a2l/parser.py` extract_symbols |
+| F-18 | E5 | MINOR | fixed | `src/folio_a2l/parser.py` extract_protocol |
+| F-19 | E5 | MINOR | fixed | `tests/test_v12_inc1_parser.py` |

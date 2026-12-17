@@ -215,47 +215,45 @@ def _make_raw_sym_for_audit(
 # ---------------------------------------------------------------------------
 
 
-def test_seg_single_64bit_occupancy_and_region() -> None:
+def test_seg_single_64bit_occupancy_and_region(tmp_path: Path) -> None:
     """Verify R-A2L-003 (R-A2L-003/1): single valid 64-bit segment computes occupancy and lowercase region."""
-    from folio_a2l.audit import audit_a2l_data
-    from folio_a2l.parser import extract_memory_segments
+    from folio_a2l.audit import analyze_a2l
 
     base = 0x0000_0001_0000_0000
     size = 256
     a2l = _wrap_single_module(
-        "",
+        f"""
+    /begin RECORD_LAYOUT RL_U8
+      FNC_VALUES 1 UBYTE ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+    /begin CHARACTERISTIC SymA "A" VAL_BLK {hex(base)} RL_U8 0 NO_COMPU_METHOD 0 255 NUMBER 32 /end CHARACTERISTIC
+    /begin CHARACTERISTIC SymB "B" VAL_BLK {hex(base + 64)} RL_U8 0 NO_COMPU_METHOD 0 255 NUMBER 32 /end CHARACTERISTIC
+        """,
         mod_par_body=(
             f'      /begin MEMORY_SEGMENT CalFlash64 "64-bit flash" '
             f"DATA FLASH INTERN {hex(base)} {hex(size)} -1 -1 -1 -1 -1 /end MEMORY_SEGMENT"
         ),
     )
-    flat, _, _ = _parse_pipeline(a2l)
-    seg_defs = extract_memory_segments(flat)
-    assert len(seg_defs) == 1
+    p = tmp_path / "single_64bit.a2l"
+    p.write_text(a2l, encoding="utf-8")
+    report = analyze_a2l(p)
 
-    raw_syms = [
-        _make_raw_sym_for_audit("SymA", address=base, length=32, line_start=10),
-        _make_raw_sym_for_audit("SymB", address=base + 64, length=32, line_start=20),
-    ]
-    segments, unmapped, symbols, _, _, findings = audit_a2l_data(
-        raw_syms, seg_defs, [], [], {}, {}, {}, {}, []
-    )
-
-    assert len(segments) == 1
-    seg = segments[0]
+    assert len(report.segments) == 1
+    seg = report.segments[0]
     expected_bytes = 32 + 32
     expected_pct = (expected_bytes / size) * 100.0
     assert seg.name == "CalFlash64"
     assert seg.base == base
     assert seg.size == size
     assert seg.end == base + size
-    assert seg.tag_count == len(raw_syms)
+    assert seg.tag_count == 2
     assert seg.occupied_bytes == expected_bytes
     assert seg.occupancy_pct == pytest.approx(expected_pct, abs=0.05)
     assert 0.0 <= seg.occupancy_pct <= 100.0
-    assert unmapped == []
-    assert [f for f in findings if f.code in {"UNMAPPED_ADDR", "ADDR_OVERLAP"}] == []
-    for sym in symbols:
+    assert report.unmapped_ranges == []
+    assert report.region_counts == {"flash": 2}
+    assert [f for f in report.findings if f.code in {"UNMAPPED_ADDR", "ADDR_OVERLAP"}] == []
+    for sym in report.symbols:
         assert sym.segment_name == "CalFlash64"
         assert sym.memory_region == "flash"
 
@@ -345,13 +343,22 @@ def test_seg_straddling_clamped_100pct() -> None:
     assert 0.0 <= full.occupancy_pct <= 100.0
 
 
-def test_seg_multi_sorted_and_region_counts() -> None:
+def test_seg_multi_sorted_and_region_counts(tmp_path: Path) -> None:
     """Verify R-A2L-003 (R-A2L-003/4): unsorted 32/64-bit segments sort by base and tally lowercase regions."""
-    from folio_a2l.audit import audit_a2l_data
-    from folio_a2l.parser import extract_memory_segments
+    from folio_a2l.audit import analyze_a2l
 
     a2l = _wrap_single_module(
-        "",
+        """
+    /begin RECORD_LAYOUT RL_U32
+      FNC_VALUES 1 ULONG ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+    /begin CHARACTERISTIC C_Flash "" VALUE 0x0000000180000000 RL_U32 0 NO_COMPU_METHOD 0 10 /end CHARACTERISTIC
+    /begin CHARACTERISTIC C_Ram "" VALUE 0x00016000 RL_U32 0 NO_COMPU_METHOD 0 10 /end CHARACTERISTIC
+    /begin CHARACTERISTIC C_Eeprom "" VALUE 0x00200000 RL_U32 0 NO_COMPU_METHOD 0 10 /end CHARACTERISTIC
+    /begin CHARACTERISTIC C_Rom "" VALUE 0x00004000 RL_U32 0 NO_COMPU_METHOD 0 10 /end CHARACTERISTIC
+    /begin CHARACTERISTIC C_Off "" VALUE 0x0000000200000000 RL_U32 0 NO_COMPU_METHOD 0 10 /end CHARACTERISTIC
+    /begin CHARACTERISTIC C_Unk "" VALUE 0x0000000900000000 RL_U32 0 NO_COMPU_METHOD 0 10 /end CHARACTERISTIC
+        """,
         mod_par_body="\n".join(
             [
                 '      /begin MEMORY_SEGMENT SegFlash64 "Flash" DATA FLASH INTERN 0x0000000180000000 0x10000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT',
@@ -362,32 +369,19 @@ def test_seg_multi_sorted_and_region_counts() -> None:
             ]
         ),
     )
-    flat, _, _ = _parse_pipeline(a2l)
-    seg_defs = extract_memory_segments(flat)
+    p = tmp_path / "multi_sorted.a2l"
+    p.write_text(a2l, encoding="utf-8")
+    report = analyze_a2l(p)
 
-    assert [s["base"] for s in seg_defs] == sorted(s["base"] for s in seg_defs)
-    assert [s["name"] for s in seg_defs] == [
+    assert [s.base for s in report.segments] == sorted(s.base for s in report.segments)
+    assert [s.name for s in report.segments] == [
         "SegRom",
         "SegRam",
         "SegEeprom",
         "SegFlash64",
         "SegOff64",
     ]
-
-    raw_syms = [
-        _make_raw_sym_for_audit("C_Flash", address=0x0000000180000000, length=4, line_start=10),
-        _make_raw_sym_for_audit("C_Ram", address=0x00016000, length=4, line_start=15),
-        _make_raw_sym_for_audit("C_Eeprom", address=0x00200000, length=4, line_start=20),
-        _make_raw_sym_for_audit("C_Rom", address=0x00004000, length=4, line_start=25),
-        _make_raw_sym_for_audit("C_Off", address=0x0000000200000000, length=4, line_start=30),
-        _make_raw_sym_for_audit("C_Unk", address=0x0000000900000000, length=4, line_start=35),
-    ]
-    segments, _, symbols, _, _, _ = audit_a2l_data(
-        raw_syms, seg_defs, [], [], {}, {}, {}, {}, []
-    )
-    assert [s.name for s in segments] == ["SegRom", "SegRam", "SegEeprom", "SegFlash64", "SegOff64"]
-
-    sym_by_name = {s.name: s for s in symbols}
+    sym_by_name = {s.name: s for s in report.symbols}
     expected = {
         "C_Flash": ("SegFlash64", "flash"),
         "C_Ram": ("SegRam", "ram"),
@@ -396,12 +390,10 @@ def test_seg_multi_sorted_and_region_counts() -> None:
         "C_Off": ("SegOff64", "not_in_ecu"),
         "C_Unk": ("(unmapped)", "unknown"),
     }
-    region_counts: dict[str, int] = {}
     for name, (seg_name, region) in expected.items():
         assert sym_by_name[name].segment_name == seg_name
         assert sym_by_name[name].memory_region == region
-        region_counts[region] = region_counts.get(region, 0) + 1
-    assert region_counts == {
+    assert report.region_counts == {
         "flash": 1,
         "ram": 1,
         "eeprom": 1,
@@ -663,12 +655,14 @@ def test_tree_multiline_begin_and_end() -> None:
 
     # Refusing quoted string or another directive as pending block name
     bad_quoted = '/begin\n"NOT_A_NAME"\n/end PROJECT\n'
-    _, bad_q_errs, _ = build_section_tree(bad_quoted)
-    assert len(bad_q_errs) >= 1
+    _, bad_q_errs, bad_q_counts = build_section_tree(bad_quoted)
+    assert bad_q_counts == {}
+    assert any("Malformed /begin" in msg for _, msg in bad_q_errs)
 
     bad_directive = "/begin\n/end MODULE\n"
-    _, bad_d_errs, _ = build_section_tree(bad_directive)
-    assert len(bad_d_errs) >= 1
+    _, bad_d_errs, bad_d_counts = build_section_tree(bad_directive)
+    assert bad_d_counts == {}
+    assert any("Malformed /begin" in msg for _, msg in bad_d_errs)
 
 
 def test_tree_multiline_module_name_on_next_line() -> None:
@@ -1226,6 +1220,7 @@ def test_memseg_malformed_diagnostic() -> None:
                 '      /begin MEMORY_SEGMENT Good64 "Valid" DATA FLASH INTERN 0x100000000 0x1000 -1 -1 ECU_ADDRESS_EXTENSION 3 /end MEMORY_SEGMENT',
                 "      /begin MEMORY_LAYOUT PRG_DATA 0x8000 0x400 /end MEMORY_LAYOUT",
                 '      /begin MEMORY_SEGMENT BadZero "Zero" DATA FLASH INTERN 0x20000 0x0 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT',
+                '      /begin MEMORY_SEGMENT BadNegBase "Neg" DATA FLASH INTERN -16 0x100 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT',
                 '      /begin MEMORY_SEGMENT TruncSeg "Short" DATA /end MEMORY_SEGMENT',
                 "      /begin MEMORY_LAYOUT PRG_CODE 0x1000 /end MEMORY_LAYOUT",
             ]
@@ -1236,11 +1231,12 @@ def test_memseg_malformed_diagnostic() -> None:
     segs = extract_memory_segments(flat, diagnostics=diags)
 
     assert [s["name"] for s in segs] == ["PRG_DATA_0x8000", "Good64"]
-    assert len(diags) == 3
+    assert len(diags) == 4
     assert all(isinstance(d, ParserDiagnostic) and d.code == "MALFORMED_BLOCK" for d in diags)
     diag_lines = {d.line for d in diags}
     assert diag_lines == {
         _line_of(a2l, "MEMORY_SEGMENT BadZero"),
+        _line_of(a2l, "MEMORY_SEGMENT BadNegBase"),
         _line_of(a2l, "MEMORY_SEGMENT TruncSeg"),
         _line_of(a2l, "MEMORY_LAYOUT PRG_CODE 0x1000"),
     }
@@ -2450,6 +2446,7 @@ def test_scoped_duplicate_compu_and_layout_diagnostic() -> None:
     extract_compu_and_layouts(flat, file_lines, diagnostics=diags, scoped_out=scoped)
 
     # First-seen wins within the same module
+    assert scoped["compu_tabs"][(0, "VT_DUP")]["entries"] == ("0 = FIRST",)
     assert scoped["compu_methods"][(0, "CM_DUP")]["unit"] == "Nm"
     assert scoped["record_layouts"][(0, "RL_DUP")]["elem_size"] == 2
 
@@ -2586,6 +2583,18 @@ def test_protocol_instance_and_blob_metadata() -> None:
       0x810F80
       -8
     /end BLOB
+    /begin BLOB Blob_OverSize "Overflow size"
+      0x810F90
+      {hex(overflow_64 + 1)}
+    /end BLOB
+    /begin BLOB Blob_NegAddr "Neg addr"
+      -4
+      16
+    /end BLOB
+    /begin BLOB Blob_OverAddr "Over addr"
+      {hex(overflow_64)}
+      16
+    /end BLOB
     """
     a2l = _wrap_single_module(body, module_name="ModBlob")
     flat, _, counts = _parse_pipeline(a2l)
@@ -2611,6 +2620,9 @@ def test_protocol_instance_and_blob_metadata() -> None:
     assert blob["size"] == 64
 
     assert by_name["Blob_BadSize"]["size"] is None
+    assert by_name["Blob_OverSize"]["size"] is None
+    assert by_name["Blob_NegAddr"]["address"] is None
+    assert by_name["Blob_OverAddr"]["address"] is None
 
 
 def test_report_extended_to_dict_strict_json_roundtrip() -> None:
@@ -2830,3 +2842,183 @@ def test_report_extended_to_dict_strict_json_roundtrip() -> None:
     assert decoded["total_parse_errors"] == 250
     assert decoded["actionable_overlap_symbols"] == 3
     assert decoded["alias_overlap_symbols"] == 1
+
+
+# ---------------------------------------------------------------------------
+# E5 Review Regression Tests (F-12 through F-18)
+# ---------------------------------------------------------------------------
+
+
+def test_e5_f12_axis_rescale_missing_axis_not_sized() -> None:
+    """Verify R-VAL-007 (F-12): shared 2D AXIS_RESCALE layout does not add nonexistent Y axis bytes to VALUE or 1D CURVE."""
+    from folio_a2l.parser import extract_compu_and_layouts, extract_symbols
+
+    body = """
+    /begin RECORD_LAYOUT RL_Res2D
+      AXIS_RESCALE_X 1 UWORD 4 INDEX_INCR DIRECT
+      AXIS_RESCALE_Y 2 UWORD 4 INDEX_INCR DIRECT
+      FNC_VALUES 3 UWORD ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+    /begin RECORD_LAYOUT RL_Res2D_ZeroY
+      AXIS_RESCALE_X 1 UWORD 4 INDEX_INCR DIRECT
+      AXIS_RESCALE_Y 2 UWORD 0 INDEX_INCR DIRECT
+      FNC_VALUES 3 UWORD ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+    /begin CHARACTERISTIC K_Val "Scalar"
+      VALUE 0x1000 RL_Res2D 0 NO_COMPU_METHOD 0 100
+    /end CHARACTERISTIC
+    /begin CHARACTERISTIC C_1D "1D curve"
+      CURVE 0x1100 RL_Res2D 0 NO_COMPU_METHOD 0 100
+      /begin AXIS_DESCR RES_AXIS InX NO_COMPU_METHOD 4 0 100 /end AXIS_DESCR
+    /end CHARACTERISTIC
+    /begin CHARACTERISTIC C_1D_ZeroY "1D curve zero Y"
+      CURVE 0x1200 RL_Res2D_ZeroY 0 NO_COMPU_METHOD 0 100
+      /begin AXIS_DESCR RES_AXIS InX NO_COMPU_METHOD 4 0 100 /end AXIS_DESCR
+    /end CHARACTERISTIC
+    """
+    a2l = _wrap_single_module(body)
+    flat, file_lines, _ = _parse_pipeline(a2l)
+    scoped: dict[str, dict[tuple[int, str], dict[str, Any]]] = {}
+    cm, _, rl = extract_compu_and_layouts(flat, file_lines, scoped_out=scoped)
+    syms = extract_symbols(
+        flat, file_lines, {}, cm, rl,
+        scoped_compu=scoped["compu_methods"], scoped_layouts=scoped["record_layouts"],
+    )
+    by_name = {s["name"]: s for s in syms}
+    assert by_name["K_Val"]["length"] == 2 and by_name["K_Val"]["size_unknown"] is False
+    # 4 rescale pairs * 2 * 2B = 16B + 4 FNC * 2B = 8B -> 24B
+    assert by_name["C_1D"]["length"] == 24 and by_name["C_1D"]["size_unknown"] is False
+    assert by_name["C_1D_ZeroY"]["length"] == 24 and by_name["C_1D_ZeroY"]["size_unknown"] is False
+
+
+def test_e5_f13_invalid_matrix_dim_and_array_size_mark_size_unknown() -> None:
+    """Verify R-VAL-009 (F-13): explicit zero/negative/non-int/overflow MATRIX_DIM or ARRAY_SIZE marks size_unknown=True."""
+    from folio_a2l.parser import extract_compu_and_layouts, extract_symbols
+
+    body = """
+    /begin RECORD_LAYOUT RL_U16
+      FNC_VALUES 1 UWORD ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+    /begin MEASUREMENT M_MatZero "" UWORD NO_COMPU_METHOD 1 0 0 100 ECU_ADDRESS 0x1000 MATRIX_DIM 0 /end MEASUREMENT
+    /begin MEASUREMENT M_MatNeg "" UWORD NO_COMPU_METHOD 1 0 0 100 ECU_ADDRESS 0x1010 MATRIX_DIM -5 /end MEASUREMENT
+    /begin MEASUREMENT M_MatBad "" UWORD NO_COMPU_METHOD 1 0 0 100 ECU_ADDRESS 0x1020 MATRIX_DIM BOGUS /end MEASUREMENT
+    /begin MEASUREMENT M_MatOver "" UWORD NO_COMPU_METHOD 1 0 0 100 ECU_ADDRESS 0x1030 MATRIX_DIM 99999999999999999999999999999999999 /end MEASUREMENT
+    /begin MEASUREMENT M_ArrBad "" UWORD NO_COMPU_METHOD 1 0 0 100 ECU_ADDRESS 0x1040 ARRAY_SIZE BOGUS /end MEASUREMENT
+    /begin MEASUREMENT M_ArrOver "" UWORD NO_COMPU_METHOD 1 0 0 100 ECU_ADDRESS 0x1050 ARRAY_SIZE 99999999999999999999999999999999999 /end MEASUREMENT
+    /begin MEASUREMENT M_TrailZero "" UWORD NO_COMPU_METHOD 1 0 0 100 ECU_ADDRESS 0x1060 MATRIX_DIM 4 1 0 /end MEASUREMENT
+    /begin CHARACTERISTIC K_ValNeg "" VAL_BLK 0x2000 RL_U16 0 NO_COMPU_METHOD 0 100 MATRIX_DIM 2 -3 /end CHARACTERISTIC
+    """
+    a2l = _wrap_single_module(body)
+    flat, file_lines, _ = _parse_pipeline(a2l)
+    scoped: dict[str, dict[tuple[int, str], dict[str, Any]]] = {}
+    cm, _, rl = extract_compu_and_layouts(flat, file_lines, scoped_out=scoped)
+    syms = extract_symbols(
+        flat, file_lines, {}, cm, rl,
+        scoped_compu=scoped["compu_methods"], scoped_layouts=scoped["record_layouts"],
+    )
+    by_name = {s["name"]: s for s in syms}
+    for bad_name in ("M_MatZero", "M_MatNeg", "M_MatBad", "M_MatOver", "M_ArrBad", "M_ArrOver", "K_ValNeg"):
+        assert by_name[bad_name]["length"] is None, f"{bad_name} should have length=None"
+        assert by_name[bad_name]["size_unknown"] is True, f"{bad_name} should have size_unknown=True"
+    # Trailing-zero ASAP2 1.6 MATRIX_DIM 4 1 0 remains valid -> 4 * 1 * 2 = 8 bytes
+    assert by_name["M_TrailZero"]["length"] == 8 and by_name["M_TrailZero"]["size_unknown"] is False
+
+
+def test_e5_f14_record_layout_diagnostics_bound_token_length() -> None:
+    """Verify R-VAL-007 (F-14): oversized ALIGNMENT_* and FIX_NO_AXIS_PTS_* tokens are bounded in diagnostics."""
+    from folio_a2l.model import ParserDiagnostic
+    from folio_a2l.parser import extract_compu_and_layouts
+
+    huge_tok = "9" * 5000
+    body = f"""
+    /begin RECORD_LAYOUT RL_Huge
+      ALIGNMENT_LONG {huge_tok}
+      FIX_NO_AXIS_PTS_X {huge_tok}
+      FNC_VALUES 1 ULONG ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+    """
+    a2l = _wrap_single_module(body)
+    flat, file_lines, _ = _parse_pipeline(a2l)
+    diags: list[ParserDiagnostic] = []
+    extract_compu_and_layouts(flat, file_lines, diagnostics=diags)
+    assert len(diags) == 2
+    assert all(len(d.message) <= 256 for d in diags)
+
+
+def test_e5_f15_detect_binary_rejects_int_input() -> None:
+    """Verify R-VAL-001 (F-15): detect_binary_or_utf16 rejects non-bytes-like int inputs with TypeError."""
+    from folio_a2l.parser import detect_binary_or_utf16
+
+    with pytest.raises(TypeError):
+        detect_binary_or_utf16(1024)  # type: ignore[arg-type]
+
+
+def test_e5_f16_bit_mask_rejects_65bit_value() -> None:
+    """Verify R-VAL-006 (F-16): BIT_MASK == 2**64 is rejected with INVALID_BIT_MASK."""
+    from folio_a2l.model import ParserDiagnostic
+    from folio_a2l.parser import extract_compu_and_layouts, extract_symbols
+
+    body = f"""
+    /begin RECORD_LAYOUT RL_U64
+      FNC_VALUES 1 A_UINT64 ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+    /begin CHARACTERISTIC K_Over64 "" VALUE 0x1000 RL_U64 0 NO_COMPU_METHOD 0 10 BIT_MASK {hex(1 << 64)} /end CHARACTERISTIC
+    /begin MEASUREMENT M_Over64 "" A_UINT64 NO_COMPU_METHOD 1 0 0 10 ECU_ADDRESS 0x1010 BIT_MASK {hex(1 << 64)} /end MEASUREMENT
+    """
+    a2l = _wrap_single_module(body)
+    flat, file_lines, _ = _parse_pipeline(a2l)
+    diags: list[ParserDiagnostic] = []
+    cm, _, rl = extract_compu_and_layouts(flat, file_lines, diagnostics=diags)
+    syms = extract_symbols(flat, file_lines, {}, cm, rl, diagnostics=diags)
+    assert all(s["bit_mask"] is None for s in syms)
+    bm_diags = [d for d in diags if d.code == "INVALID_BIT_MASK"]
+    assert {d.symbol for d in bm_diags} == {"K_Over64", "M_Over64"}
+
+
+def test_e5_f17_multi_module_byte_order_does_not_leak() -> None:
+    """Verify R-VAL-004 (F-17): Module 1 MOD_COMMON BYTE_ORDER does not leak into Module 0 lacking MOD_COMMON."""
+    from folio_a2l.parser import extract_compu_and_layouts, extract_metadata, extract_symbols
+
+    a2l = """\
+ASAP2_VERSION 1 71
+/begin PROJECT P ""
+  /begin MODULE M0 ""
+    /begin RECORD_LAYOUT RL_U16 FNC_VALUES 1 UWORD ROW_DIR DIRECT /end RECORD_LAYOUT
+    /begin CHARACTERISTIC K0 "" VALUE 0x1000 RL_U16 0 NO_COMPU_METHOD 0 10 /end CHARACTERISTIC
+  /end MODULE
+  /begin MODULE M1 ""
+    /begin MOD_COMMON "" BYTE_ORDER MSB_FIRST /end MOD_COMMON
+    /begin RECORD_LAYOUT RL_U16 FNC_VALUES 1 UWORD ROW_DIR DIRECT /end RECORD_LAYOUT
+    /begin CHARACTERISTIC K1 "" VALUE 0x2000 RL_U16 0 NO_COMPU_METHOD 0 10 /end CHARACTERISTIC
+  /end MODULE
+/end PROJECT
+"""
+    flat, file_lines, _ = _parse_pipeline(a2l)
+    meta = extract_metadata(a2l, flat)
+    scoped: dict[str, dict[tuple[int, str], dict[str, Any]]] = {}
+    cm, _, rl = extract_compu_and_layouts(flat, file_lines, scoped_out=scoped)
+    syms = extract_symbols(
+        flat, file_lines, meta["mod_common"], cm, rl,
+        modules_meta=meta["modules"],
+        scoped_compu=scoped["compu_methods"], scoped_layouts=scoped["record_layouts"],
+    )
+    by_name = {s["name"]: s for s in syms}
+    assert by_name["K0"]["endian"] == ""
+    assert by_name["K1"]["endian"] == "MSB_FIRST"
+
+
+def test_e5_f18_instance_keyword_ecu_address_parsed() -> None:
+    """Verify R-VAL-010 (F-18): INSTANCE using keyword ECU_ADDRESS at token index 3 parses address."""
+    from folio_a2l.parser import extract_protocol
+
+    body = """
+    /begin INSTANCE I_KwAddr "Instance with keyword addr"
+      TD_Struct
+      ECU_ADDRESS 0x5000
+    /end INSTANCE
+    """
+    a2l = _wrap_single_module(body, module_name="ModInst")
+    flat, _, counts = _parse_pipeline(a2l)
+    proto = extract_protocol(flat, counts)
+    inst = next(item for item in proto.advanced_items if item["name"] == "I_KwAddr")
+    assert inst["address"] == 0x5000

@@ -442,6 +442,10 @@ def detect_binary_or_utf16(
     raw_bytes: bytes,
 ) -> tuple[str, list[tuple[int | None, str]]]:
     """Detect UTF-16 BOM or embedded NUL bytes and decode raw bytes safely without NULs."""
+    if not isinstance(raw_bytes, (bytes, bytearray, memoryview)):
+        raise TypeError(
+            f"raw_bytes must be bytes, bytearray, or memoryview, got {type(raw_bytes).__name__}"
+        )
     data = raw_bytes if isinstance(raw_bytes, bytes) else bytes(raw_bytes)
     has_utf16_bom = data.startswith((b"\xff\xfe", b"\xfe\xff"))
     has_nul = b"\x00" in data
@@ -1901,7 +1905,9 @@ def extract_compu_and_layouts(
                                     module_name=mod_name,
                                     message=sanitize_text(
                                         f"RECORD_LAYOUT '{name}' at line {line_start} defines "
-                                        f"invalid {kw} '{raw_align}'; require power of two from 1 to {MAX_ALIGNMENT_BYTES}."
+                                        f"invalid {kw} '{sanitize_text(raw_align, max_len=64)}'; "
+                                        f"require power of two from 1 to {MAX_ALIGNMENT_BYTES}.",
+                                        max_len=256,
                                     ),
                                 )
                             )
@@ -1920,7 +1926,9 @@ def extract_compu_and_layouts(
                                     module_name=mod_name,
                                     message=sanitize_text(
                                         f"RECORD_LAYOUT '{name}' at line {line_start} defines "
-                                        f"non-positive {kw} '{raw_fix}'; require positive integer."
+                                        f"non-positive {kw} '{sanitize_text(raw_fix, max_len=64)}'; "
+                                        f"require positive integer.",
+                                        max_len=256,
                                     ),
                                 )
                             )
@@ -2071,19 +2079,39 @@ def _layout_field_datatype(layout_info: dict[str, Any] | None, prefix: str) -> s
 
 
 def _extract_matrix_dims(toks: list[tuple[str, bool]], start_idx: int) -> tuple[list[int], int]:
-    """Consume consecutive integer tokens after MATRIX_DIM and return ``(positive_dims, next_idx)``."""
+    """Consume consecutive dimension tokens after MATRIX_DIM and return ``(dims, next_idx)``.
+
+    Preserves trailing-zero ASAP2 1.6 tuples (e.g. ``4 1 0`` -> ``[4, 1]``).
+    Returns ``[0]`` sentinel when an explicit ``MATRIX_DIM`` declares zero positive
+    dimensions, a negative dimension, or an unparseable/overflowing numeric token so
+    sizing reports ``size_unknown=True`` instead of silently falling back to scalar 1.
+    """
     raw_dims: list[int] = []
+    saw_invalid = False
     idx = start_idx
     while idx < len(toks):
         tok, is_q = toks[idx]
         if is_q:
             break
         val = _parse_int(tok)
-        if val is None or val < 0:
+        if val is None:
+            looks_numeric = bool(tok) and (
+                tok[0].isdigit() or tok[0] in ("+", "-")
+            )
+            if looks_numeric:
+                saw_invalid = True
+                idx += 1
+                continue
             break
+        if val < 0:
+            saw_invalid = True
+            idx += 1
+            continue
         raw_dims.append(val)
         idx += 1
     positive_dims = [d for d in raw_dims if d > 0]
+    if saw_invalid or not positive_dims:
+        return ([0], idx)
     return (positive_dims, idx)
 
 
@@ -2491,7 +2519,7 @@ def compute_symbol_byte_length(
                 if (axis_entries and ax_i < len(axis_entries))
                 else None
             )
-            if ax_entry is not None and ax_entry[0] not in ("STD_AXIS", "RES_AXIS"):
+            if ax_entry is None or ax_entry[0] not in ("STD_AXIS", "RES_AXIS"):
                 continue
             if item_addr_type in _PTR_ADDR_TYPE_BYTES:
                 ptr_bytes = _PTR_ADDR_TYPE_BYTES[item_addr_type]
@@ -2900,10 +2928,12 @@ def extract_symbols(
         line_end = int(sec.get("line_end", 0))
         mod_idx = int(sec.get("module_index", -1))
         mod_name = sanitize_text(sec.get("module_name", ""))
-        sym_mod_common = mod_common_by_idx.get(mod_idx, mod_common)
-        sym_default_endian = (
-            sanitize_text(sym_mod_common.get("BYTE_ORDER", "")) or default_endian
-        )
+        if mod_idx in mod_common_by_idx:
+            sym_mod_common = mod_common_by_idx[mod_idx]
+            sym_default_endian = sanitize_text(sym_mod_common.get("BYTE_ORDER", ""))
+        else:
+            sym_mod_common = mod_common
+            sym_default_endian = default_endian
         sym_mod_alignments = mod_alignments_by_idx.get(mod_idx, default_mod_alignments)
         toks = _section_tokens(sec)
 
@@ -3030,7 +3060,7 @@ def extract_symbols(
                 if not is_q and tok == "BIT_MASK" and idx + 1 < len(toks):
                     raw_bm = toks[idx + 1][0]
                     bm_val = _parse_int(raw_bm)
-                    if bm_val is not None and bm_val > 0:
+                    if bm_val is not None and 0 < bm_val < MAX_ADDRESS_SPACE:
                         bit_mask = bm_val
                     else:
                         bit_mask = None
@@ -3270,7 +3300,8 @@ def extract_symbols(
                     idx += 2
                     continue
                 if not is_q and tok == "ARRAY_SIZE" and idx + 1 < len(toks):
-                    array_size = _parse_int(toks[idx + 1][0])
+                    parsed_arr = _parse_int(toks[idx + 1][0])
+                    array_size = parsed_arr if parsed_arr is not None else 0
                     idx += 2
                     continue
                 if not is_q and tok == "MATRIX_DIM":
@@ -3295,7 +3326,7 @@ def extract_symbols(
                 if not is_q and tok == "BIT_MASK" and idx + 1 < len(toks):
                     raw_bm = toks[idx + 1][0]
                     bm_val = _parse_int(raw_bm)
-                    if bm_val is not None and bm_val > 0:
+                    if bm_val is not None and 0 < bm_val < MAX_ADDRESS_SPACE:
                         bit_mask = bm_val
                     else:
                         bit_mask = None
@@ -3910,7 +3941,7 @@ def extract_protocol(
                     a_val = _parse_int(toks[3][0])
                     if a_val is not None and 0 <= a_val < MAX_ADDRESS_SPACE:
                         item_addr = a_val
-                idx_i = 4
+                idx_i = 3 if item_addr is None else 4
                 while idx_i < len(toks):
                     t_v, t_q = toks[idx_i]
                     if not t_q and t_v == "ECU_ADDRESS" and item_addr is None and idx_i + 1 < len(toks):
