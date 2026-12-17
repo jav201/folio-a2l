@@ -1067,6 +1067,7 @@ def _run_inline_js_in_node(html: str, probe_js: str, tmp_path: Path, *, tag: str
         [node_bin, "-e", _NODE_DOM_SHIM_RUNNER, str(code_path), str(meta_path), str(probe_path)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=20,
         check=False,
     )
@@ -1993,6 +1994,7 @@ def test_r_exp_012_node_js_syntax_no_origidx_json_leak_and_19col_csv_slice(tmp_p
             [node_bin, "--check", str(js_file)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=15,
             check=False,
         )
