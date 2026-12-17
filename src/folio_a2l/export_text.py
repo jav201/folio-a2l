@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable, Mapping
 import csv
 import io
 import json
@@ -25,6 +27,8 @@ from .model import (
 )
 
 __all__ = [
+    "ACTIONABLE_OVERLAP_CODES",
+    "ALIAS_OVERLAP_CODES",
     "CSV_HEADERS",
     "FORMULA_TRIGGER_PREFIXES",
     "SUPPORTED_EXPORT_FORMATS",
@@ -36,9 +40,26 @@ __all__ = [
     "render_csv_symbols",
     "render_json_report",
     "render_markdown_report",
+    "summarize_audit_metrics",
     "validate_output_path",
 ]
 
+ACTIONABLE_OVERLAP_CODES: frozenset[str] = frozenset(
+    {
+        "ADDR_OVERLAP_PARTIAL",
+        "ADDR_OVERLAP_BITFIELD_RW",
+        "ADDR_OVERLAP_CAL_EXACT",
+        "ADDR_OVERLAP_PARTIAL_MEAS",
+        "ADDR_OVERLAP",
+    }
+)
+ALIAS_OVERLAP_CODES: frozenset[str] = frozenset(
+    {
+        "ADDR_OVERLAP_ALIAS",
+        "ADDR_BITFIELD_VIEW",
+        "ADDR_SUBVIEW",
+    }
+)
 SUPPORTED_EXPORT_FORMATS: tuple[str, ...] = ("html", "md", "csv", "json")
 CSV_HEADERS: tuple[str, ...] = (
     "name",
@@ -63,6 +84,7 @@ FORMULA_TRIGGER_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@", "\t", "\r", "\n
 _FORMULA_AFTER_WS_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@")
 _NUMERIC_LIMIT_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", re.ASCII)
 _CTRL_PATH_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_LINE_SEP_RE = re.compile(r"[\r\n\u2028\u2029]")
 _PATH_SPLIT_RE = re.compile(r"[\\/]")
 _MAX_TEMP_PREFIX_BYTES: int = 180
 
@@ -229,6 +251,184 @@ def atomic_write_text(out_path: object, content: str) -> tuple[Path, int]:
     return (target, len(data))
 
 
+def _safe_seq(value: object) -> tuple[Any, ...]:
+    """Return a read-only tuple for iterable collections, excluding strings, bytes, and mappings."""
+    if value is None or isinstance(value, (str, bytes, bytearray, memoryview, Mapping)):
+        return ()
+    if isinstance(value, tuple):
+        return value
+    if not isinstance(value, Iterable):
+        return ()
+    try:
+        return tuple(value)
+    except TypeError:
+        return ()
+
+
+def _safe_nonneg_int(value: object) -> int:
+    """Coerce a non-bool finite integer or float to a non-negative ``int``."""
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value if value > 0 else 0
+    if isinstance(value, float):
+        if math.isfinite(value) and value > 0.0:
+            return int(value)
+        return 0
+    return 0
+
+
+def _is_valid_finding(item: object) -> bool:
+    """Return True iff ``item`` is a non-None finding-like object with severity or code."""
+    return item is not None and (hasattr(item, "severity") or hasattr(item, "code"))
+
+
+def _clean_metric_key(raw: object) -> str:
+    """Sanitize a metric key into a single-line token free of control, bidi, and line separators."""
+    return _LINE_SEP_RE.sub("", sanitize_text(raw, multiline=False)).strip()
+
+
+def summarize_audit_metrics(report: A2LReport) -> dict[str, Any]:
+    """Compute classified read-only audit metrics and uncapped totals for ``report``.
+
+    Guards against malformed collections, non-finding items, and boolean or
+    negative attributes; strips ANSI, control, bidi, and Unicode line-separator
+    characters from metric keys; and computes exact uncapped overlap, alias,
+    parse-error, disjoint overlap-symbol, unmapped, orphan, and truncation
+    metrics without mutating ``report`` or importing ``audit`` or ``textual``.
+    """
+    if report is None:
+        raise ValueError("A2L report must not be None")
+
+    findings = _safe_seq(getattr(report, "findings", None))
+    symbols = _safe_seq(getattr(report, "symbols", None))
+    unmapped_ranges = _safe_seq(getattr(report, "unmapped_ranges", None))
+    compu_methods = _safe_seq(getattr(report, "compu_methods", None))
+    record_layouts = _safe_seq(getattr(report, "record_layouts", None))
+
+    severity_counts: dict[str, int] = {"ERROR": 0, "WARNING": 0, "INFO": 0}
+    code_counter: Counter[str] = Counter()
+
+    for item in findings:
+        if not _is_valid_finding(item):
+            continue
+        raw_sev = _clean_metric_key(getattr(item, "severity", ""))
+        upper_sev = raw_sev.upper()
+        if upper_sev in ("ERROR", "WARNING", "INFO"):
+            sev_key = upper_sev
+        elif raw_sev:
+            sev_key = raw_sev
+        else:
+            sev_key = "INFO"
+        severity_counts[sev_key] = severity_counts.get(sev_key, 0) + 1
+
+        code_key = _clean_metric_key(getattr(item, "code", ""))
+        if code_key:
+            code_counter[code_key] += 1
+
+    code_counts = dict(sorted(code_counter.items()))
+    finding_count = sum(severity_counts.values())
+
+    emitted_overlap_findings = sum(
+        code_counts.get(code, 0) for code in ACTIONABLE_OVERLAP_CODES
+    )
+    emitted_alias_findings = sum(
+        code_counts.get(code, 0) for code in ALIAS_OVERLAP_CODES
+    )
+    emitted_parse_errors = code_counts.get("PARSE_ERROR", 0)
+
+    total_overlap_pairs = max(
+        _safe_nonneg_int(getattr(report, "total_overlap_pairs", 0)),
+        emitted_overlap_findings,
+    )
+    total_alias_pairs = max(
+        _safe_nonneg_int(getattr(report, "total_alias_pairs", 0)),
+        emitted_alias_findings,
+    )
+    total_parse_errors = max(
+        _safe_nonneg_int(getattr(report, "total_parse_errors", 0)),
+        emitted_parse_errors,
+    )
+
+    sym_actionable = 0
+    sym_alias = 0
+    for sym in symbols:
+        if sym is None:
+            continue
+        sym_ovl_cnt = _safe_nonneg_int(getattr(sym, "overlap_count", 0))
+        sym_sev = _clean_metric_key(getattr(sym, "overlap_severity", "")).upper()
+        sym_codes = _safe_seq(getattr(sym, "issue_codes", None))
+        has_actionable_code = any(
+            _clean_metric_key(code) in ACTIONABLE_OVERLAP_CODES for code in sym_codes
+        )
+        is_actionable = (
+            sym_ovl_cnt > 0
+            or sym_sev in ("ERROR", "WARNING")
+            or has_actionable_code
+        )
+        if is_actionable:
+            sym_actionable += 1
+        elif sym_sev == "INFO":
+            sym_alias += 1
+
+    actionable_overlap_symbols = max(
+        _safe_nonneg_int(getattr(report, "actionable_overlap_symbols", 0)),
+        sym_actionable,
+    )
+    alias_overlap_symbols = max(
+        _safe_nonneg_int(getattr(report, "alias_overlap_symbols", 0)),
+        sym_alias,
+    )
+
+    unmapped_count = code_counts.get("UNMAPPED_ADDR", 0)
+    if unmapped_count == 0:
+        unmapped_count = sum(
+            _safe_nonneg_int(entry.get("count", 0))
+            for entry in unmapped_ranges
+            if isinstance(entry, Mapping)
+        )
+
+    orphan_count = (
+        code_counts.get("ORPHAN_COMPU", 0)
+        + code_counts.get("ORPHAN_LAYOUT", 0)
+        + code_counts.get("ORPHAN_COMPU_TAB", 0)
+    )
+    if orphan_count == 0:
+        orphan_count = sum(
+            1
+            for cm in compu_methods
+            if cm is not None and bool(getattr(cm, "unused", False))
+        ) + sum(
+            1
+            for rl in record_layouts
+            if rl is not None and bool(getattr(rl, "unused", False))
+        )
+
+    has_truncation = (
+        "FINDINGS_TRUNCATED" in code_counts
+        or total_overlap_pairs > emitted_overlap_findings
+        or total_alias_pairs > emitted_alias_findings
+        or total_parse_errors > emitted_parse_errors
+    )
+
+    return {
+        "severity_counts": severity_counts,
+        "code_counts": code_counts,
+        "finding_count": finding_count,
+        "emitted_overlap_findings": emitted_overlap_findings,
+        "emitted_alias_findings": emitted_alias_findings,
+        "emitted_parse_errors": emitted_parse_errors,
+        "total_overlap_pairs": total_overlap_pairs,
+        "total_alias_pairs": total_alias_pairs,
+        "total_parse_errors": total_parse_errors,
+        "actionable_overlap_symbols": actionable_overlap_symbols,
+        "alias_overlap_symbols": alias_overlap_symbols,
+        "unmapped_count": unmapped_count,
+        "orphan_count": orphan_count,
+        "has_truncation": has_truncation,
+    }
+
+
 def _md_inline(raw: object, *, max_len: int | None = None) -> str:
     """Sanitize arbitrary text into a single line safe for Markdown prose."""
     if raw is None:
@@ -237,7 +437,13 @@ def _md_inline(raw: object, *, max_len: int | None = None) -> str:
         text = raw
     else:
         text = str(raw)
-    text = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    text = (
+        text.replace("\r\n", " ")
+        .replace("\r", " ")
+        .replace("\n", " ")
+        .replace("\u2028", " ")
+        .replace("\u2029", " ")
+    )
     return sanitize_text(text, max_len=max_len, multiline=False)
 
 
@@ -248,13 +454,13 @@ def _md_cell(raw: object, *, max_len: int | None = None) -> str:
 
 
 def _fmt_hex(value: int | None, *, empty: str = "-") -> str:
-    if value is None or isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, int):
         return empty
     return f"0x{value:08X}"
 
 
 def _fmt_int(value: int | None, *, empty: str = "-") -> str:
-    if value is None or isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, int):
         return empty
     return str(value)
 
@@ -311,14 +517,14 @@ def _append_ecu_identity(lines: list[str], report: A2LReport) -> None:
         ("Header Comment", _md_cell(report.header_comment or "-")),
         ("Project No", _md_cell(report.project_no or "-")),
         ("Module Name", _md_cell(report.module_name or "-")),
-        ("Memory Segments", str(len(report.segments))),
-        ("Unmapped Clusters", str(len(report.unmapped_ranges))),
-        ("Symbols", str(len(report.symbols))),
-        ("Groups", str(len(report.groups))),
-        ("Functions", str(len(report.functions))),
-        ("COMPU_METHODs", str(len(report.compu_methods))),
-        ("RECORD_LAYOUTs", str(len(report.record_layouts))),
-        ("Audit Findings", str(len(report.findings))),
+        ("Memory Segments", str(len(_safe_seq(getattr(report, "segments", None))))),
+        ("Unmapped Clusters", str(len(_safe_seq(getattr(report, "unmapped_ranges", None))))),
+        ("Symbols", str(len(_safe_seq(getattr(report, "symbols", None))))),
+        ("Groups", str(len(_safe_seq(getattr(report, "groups", None))))),
+        ("Functions", str(len(_safe_seq(getattr(report, "functions", None))))),
+        ("COMPU_METHODs", str(len(_safe_seq(getattr(report, "compu_methods", None))))),
+        ("RECORD_LAYOUTs", str(len(_safe_seq(getattr(report, "record_layouts", None))))),
+        ("Audit Findings", str(summarize_audit_metrics(report)["finding_count"])),
     ]
     lines.extend(_md_table(("Field", "Value"), identity_rows))
     lines.append("")
@@ -724,28 +930,83 @@ def _append_audit_findings(lines: list[str], report: A2LReport) -> None:
     lines.append("## Integrity Audit Findings")
     lines.append("")
 
-    if not report.findings:
+    metrics = summarize_audit_metrics(report)
+    valid_findings = [
+        f for f in _safe_seq(getattr(report, "findings", None)) if _is_valid_finding(f)
+    ]
+
+    if (
+        not valid_findings
+        and metrics["total_overlap_pairs"] == 0
+        and metrics["total_alias_pairs"] == 0
+        and metrics["total_parse_errors"] == 0
+        and metrics["actionable_overlap_symbols"] == 0
+        and metrics["alias_overlap_symbols"] == 0
+    ):
         lines.append("No integrity audit findings.")
         lines.append("")
         return
 
-    err_count = sum(1 for f in report.findings if f.severity == "ERROR")
-    warn_count = sum(1 for f in report.findings if f.severity == "WARNING")
-    info_count = sum(1 for f in report.findings if f.severity == "INFO")
-    lines.append(f"Summary: {err_count} ERROR, {warn_count} WARNING, {info_count} INFO")
+    sev = metrics["severity_counts"]
+    lines.append(
+        f"Summary: {sev['ERROR']} ERROR, {sev['WARNING']} WARNING, {sev['INFO']} INFO"
+    )
+    lines.append(
+        f"Totals: {metrics['total_overlap_pairs']} actionable overlap pair(s) "
+        f"({metrics['actionable_overlap_symbols']} symbol(s)) | "
+        f"{metrics['total_alias_pairs']} informational alias pair(s) "
+        f"({metrics['alias_overlap_symbols']} symbol(s)) | "
+        f"{metrics['total_parse_errors']} parse error(s)"
+    )
+
+    if metrics["has_truncation"]:
+        cap_details: list[str] = []
+        if metrics["total_overlap_pairs"] > metrics["emitted_overlap_findings"]:
+            cap_details.append(
+                f"overlaps {metrics['emitted_overlap_findings']}/{metrics['total_overlap_pairs']}"
+            )
+        if metrics["total_alias_pairs"] > metrics["emitted_alias_findings"]:
+            cap_details.append(
+                f"aliases {metrics['emitted_alias_findings']}/{metrics['total_alias_pairs']}"
+            )
+        if metrics["total_parse_errors"] > metrics["emitted_parse_errors"]:
+            cap_details.append(
+                f"parse errors {metrics['emitted_parse_errors']}/{metrics['total_parse_errors']}"
+            )
+        if cap_details:
+            detail_str = "; ".join(cap_details)
+            lines.append(
+                f"Note: Finding rows were capped at display limits ({detail_str}). "
+                f"Uncapped totals: {metrics['total_overlap_pairs']} overlap pair(s), "
+                f"{metrics['total_alias_pairs']} alias pair(s), "
+                f"{metrics['total_parse_errors']} parse error(s)."
+            )
+        else:
+            lines.append(
+                "Note: Finding rows were capped at display limits. "
+                f"Uncapped totals: {metrics['total_overlap_pairs']} overlap pair(s), "
+                f"{metrics['total_alias_pairs']} alias pair(s), "
+                f"{metrics['total_parse_errors']} parse error(s)."
+            )
+
     lines.append("")
+
+    if not valid_findings:
+        lines.append("No individual audit finding rows recorded.")
+        lines.append("")
+        return
 
     finding_rows: list[tuple[str, ...]] = []
     finding: AuditFinding
-    for finding in report.findings:
+    for finding in valid_findings:
         finding_rows.append(
             (
-                _md_cell(finding.severity),
-                _md_cell(finding.code),
-                _md_cell(finding.symbol or "-"),
-                _fmt_hex(finding.address),
-                _fmt_int(finding.line),
-                _md_cell(finding.message),
+                _md_cell(getattr(finding, "severity", "")),
+                _md_cell(getattr(finding, "code", "")),
+                _md_cell(getattr(finding, "symbol", "") or "-"),
+                _fmt_hex(getattr(finding, "address", None)),
+                _fmt_int(getattr(finding, "line", None)),
+                _md_cell(getattr(finding, "message", "")),
             )
         )
     lines.extend(_md_table(("Severity", "Code", "Symbol", "Address", "Line", "Message"), finding_rows))
@@ -810,12 +1071,29 @@ def render_csv_symbols(report: A2LReport) -> str:
     writer = csv.writer(buf, dialect="excel", lineterminator="\r\n")
     writer.writerow(CSV_HEADERS)
 
-    for sym in report.symbols:
-        address_str = f"0x{sym.address:08X}" if sym.address is not None else ""
-        length_str = str(sym.length) if sym.length is not None else ""
-        groups_str = ";".join(sym.groups)
-        functions_str = ";".join(sym.functions)
-        issues_str = ";".join(sym.issue_codes)
+    for sym in _safe_seq(getattr(report, "symbols", None)):
+        if sym is None:
+            continue
+        raw_addr = getattr(sym, "address", None)
+        address_str = (
+            f"0x{raw_addr:08X}"
+            if isinstance(raw_addr, int) and not isinstance(raw_addr, bool)
+            else ""
+        )
+        raw_len = getattr(sym, "length", None)
+        length_str = (
+            str(raw_len)
+            if isinstance(raw_len, int) and not isinstance(raw_len, bool)
+            else ""
+        )
+        groups_str = ";".join(str(g) for g in _safe_seq(getattr(sym, "groups", None)))
+        functions_str = ";".join(str(f) for f in _safe_seq(getattr(sym, "functions", None)))
+        actionable_issues = [
+            str(code)
+            for code in _safe_seq(getattr(sym, "issue_codes", None))
+            if _clean_metric_key(code) not in ALIAS_OVERLAP_CODES
+        ]
+        issues_str = ";".join(actionable_issues)
 
         writer.writerow(
             (
