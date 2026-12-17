@@ -885,7 +885,7 @@ def test_r_a2l_010_8_segment_overflow_error(tmp_path: Path) -> None:
 
 def test_r_a2l_010_9_segment_overlap_warning_mirror_and_cap(tmp_path: Path) -> None:
     """R-A2L-010/9: Overlapping segments warn, distinct mirror offsets and other scopes stay clean, and 22 segments cap at 200."""
-    # Part A: mirror offset exemption, cross-extension exemption, same-scope overlap warning
+    # Part A: mirror offset exemption, cross-extension exemption, cross-module exemption, same-scope overlap warning
     seg_block = (
         '    /begin MOD_PAR ""\n'
         '      /begin MEMORY_SEGMENT SEG_A "A" DATA FLASH INTERN 0x80000000 0x1000 -1 -1 -1 -1 -1\n'
@@ -900,13 +900,27 @@ def test_r_a2l_010_9_segment_overlap_warning_mirror_and_cap(tmp_path: Path) -> N
         "      /end MEMORY_SEGMENT\n"
         "    /end MOD_PAR\n"
     )
+    seg_block_m1 = (
+        '    /begin MOD_PAR ""\n'
+        '      /begin MEMORY_SEGMENT M1_SAME_ADDR "Same addr in M1" DATA FLASH INTERN 0x80000000 0x1000 -1 -1 -1 -1 -1\n'
+        "      /end MEMORY_SEGMENT\n"
+        "    /end MOD_PAR\n"
+    )
     rep_a = analyze_a2l(
-        _write_a2l(tmp_path, _wrap_project(_wrap_module("M0", "", layouts=(), seg_block=seg_block)), "seg_mirror.a2l")
+        _write_a2l(
+            tmp_path,
+            _wrap_project(
+                _wrap_module("M0", "", layouts=(), seg_block=seg_block)
+                + _wrap_module("M1", "", layouts=(), seg_block=seg_block_m1)
+            ),
+            "seg_mirror.a2l",
+        )
     )
     seg_ov = [f for f in rep_a.findings if f.code == "SEGMENT_OVERLAP"]
     assert len(seg_ov) == 1
     assert seg_ov[0].severity == "WARNING"
     assert "SEG_A" in seg_ov[0].message or "SEG_B" in seg_ov[0].message
+    assert "M1_SAME_ADDR" not in seg_ov[0].message
 
     # Part B: 22 overlapping segments (231 pairs > 200 cap) -> 200 WARNING SEGMENT_OVERLAP + 1 INFO FINDINGS_TRUNCATED
     seg_defs = [_make_seg(f"OVSEG_{i:02d}", 0x80000000, 0x1000, line_start=5 + i) for i in range(22)]
@@ -1490,6 +1504,7 @@ def test_r_a2l_015_2_unmatched_begin_stray_end_and_malformed_header(tmp_path: Pa
     )
     stray_line = _find_line(text, "/end STRAY_BLOCK")
     trunc_line = _find_line(text, "/begin CHARACTERISTIC TruncatedOnly")
+    unclosed_line = _find_line(text, "/begin MEASUREMENT UnclosedMeas")
     report = analyze_a2l(_write_a2l(tmp_path, text))
 
     errs = [f for f in report.findings if f.code == "PARSE_ERROR"]
@@ -1498,6 +1513,7 @@ def test_r_a2l_015_2_unmatched_begin_stray_end_and_malformed_header(tmp_path: Pa
     err_lines = {f.line for f in errs}
     assert stray_line in err_lines
     assert trunc_line in err_lines
+    assert unclosed_line in err_lines
 
 
 def test_r_a2l_015_3_unterminated_comment_and_string(tmp_path: Path) -> None:
@@ -1736,14 +1752,24 @@ def test_r_val_011_3_oversized_array_and_unknown_size_failsafe(tmp_path: Path) -
     assert len(ov) == 2
     assert all(f.severity == "WARNING" and f.code == "ADDR_OVERLAP_BITFIELD_RW" for f in ov)
 
-    # Unknown-size masked symbol via analyze_a2l emits WARNING UNKNOWN_SIZE without raising
+    # Unknown-size masked symbol via analyze_a2l emits WARNING UNKNOWN_SIZE and fails safe against disjoint BIT_MASK peer
     body = (
         '    /begin CHARACTERISTIC UnkMasked "Missing layout" VALUE 0x80001000 RL_NO_SUCH 0 NO_COMPU_METHOD 0 1\n'
         "      BIT_MASK 0x01\n"
         "    /end CHARACTERISTIC\n"
+        '    /begin CHARACTERISTIC DisjointPeer "Disjoint mask peer" VALUE 0x80001000 RL_UBYTE 0 NO_COMPU_METHOD 0 1\n'
+        "      BIT_MASK 0x02\n"
+        "    /end CHARACTERISTIC\n"
     )
-    report = analyze_a2l(_write_a2l(tmp_path, _wrap_project(_wrap_module("M0", body, layouts=()))))
+    report = analyze_a2l(
+        _write_a2l(tmp_path, _wrap_project(_wrap_module("M0", body, layouts=("RL_UBYTE",))))
+    )
     assert any(f.code == "UNKNOWN_SIZE" and f.severity == "WARNING" for f in report.findings)
+    unk_ov = _overlap_findings(report.findings)
+    assert len(unk_ov) == 1
+    assert unk_ov[0].severity == "WARNING"
+    assert unk_ov[0].code == "ADDR_OVERLAP_BITFIELD_RW"
+    assert report.total_overlap_pairs == 1
 
 
 def test_r_val_011_4_readonly_parent_plus_bitfield_info(tmp_path: Path) -> None:
@@ -2090,8 +2116,12 @@ def test_r_val_012_8_partial_cal_or_rw_meas_error(tmp_path: Path) -> None:
 # ===========================================================================
 
 
-def test_r_val_013_1_unresolved_include_warning(tmp_path: Path) -> None:
-    """R-VAL-013/1: Quoted and unquoted /include directives emit WARNING UNRESOLVED_INCLUDE with exact 1-based lines."""
+def test_r_val_013_1_unresolved_include_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-VAL-013/1: Quoted and unquoted /include directives emit WARNING UNRESOLVED_INCLUDE with exact 1-based lines and zero FS reads on targets."""
+    import builtins
+
     body = (
         '    /include "sub/nonexistent_defs.a2l"\n'
         "    /include bare_missing_cal.a2l\n"
@@ -2099,7 +2129,33 @@ def test_r_val_013_1_unresolved_include_warning(tmp_path: Path) -> None:
     a2l = _wrap_project(_wrap_module("M0", body, layouts=()))
     line_q = _find_line(a2l, "sub/nonexistent_defs.a2l")
     line_u = _find_line(a2l, "bare_missing_cal.a2l")
-    report = analyze_a2l(_write_a2l(tmp_path, a2l))
+    a2l_path = _write_a2l(tmp_path, a2l)
+    # Create matching files on disk too, ensuring zero filesystem opens ever touch them.
+    sub_dir = tmp_path / "sub"
+    sub_dir.mkdir()
+    (sub_dir / "nonexistent_defs.a2l").write_text("/* should never be opened */\n", encoding="utf-8")
+    (tmp_path / "bare_missing_cal.a2l").write_text("/* should never be opened */\n", encoding="utf-8")
+
+    opened_paths: list[str] = []
+    real_path_open = Path.open
+    real_builtin_open = builtins.open
+
+    def _guarded_path_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        opened_paths.append(str(self))
+        return real_path_open(self, *args, **kwargs)
+
+    def _guarded_builtin_open(file: Any, *args: Any, **kwargs: Any) -> Any:
+        opened_paths.append(str(file))
+        return real_builtin_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", _guarded_path_open)
+    monkeypatch.setattr(builtins, "open", _guarded_builtin_open)
+
+    report = analyze_a2l(a2l_path)
+
+    assert len(opened_paths) == 1
+    assert Path(opened_paths[0]).resolve() == a2l_path.resolve()
+    assert not any("nonexistent_defs.a2l" in p or "bare_missing_cal.a2l" in p for p in opened_paths)
 
     inc = [f for f in report.findings if f.code == "UNRESOLVED_INCLUDE"]
     assert len(inc) == 2
@@ -2376,7 +2432,8 @@ def test_r_val_014_2_bitfield_message_cites_hex_masks(tmp_path: Path) -> None:
     report = analyze_a2l(_write_a2l(tmp_path, _wrap_project(_wrap_module("M0", body, layouts=("RL_UBYTE",)))))
 
     f_rw = next(f for f in report.findings if f.code == "ADDR_OVERLAP_BITFIELD_RW")
-    assert re.search(r"0x0*6\b", f_rw.message, re.I), f"Missing hex mask in: {f_rw.message}"
+    assert re.search(r"0x0*6\b", f_rw.message, re.I), f"Missing 0x06 hex mask in: {f_rw.message}"
+    assert re.search(r"0x0*f\b", f_rw.message, re.I), f"Missing 0x0F hex mask in: {f_rw.message}"
     assert re.search(r"0x0*80001000\b", f_rw.message, re.I), f"Missing hex addr in: {f_rw.message}"
 
     f_view = next(f for f in report.findings if f.code == "ADDR_BITFIELD_VIEW")
@@ -2505,7 +2562,7 @@ def test_r_val_015_2_uncapped_overlap_and_alias_pair_totals(tmp_path: Path) -> N
 def test_r_val_015_3_actionable_vs_alias_symbol_totals(tmp_path: Path) -> None:
     """R-VAL-015/3: Report counts actionable_overlap_symbols and alias_overlap_symbols as exact disjoint sets."""
     body = (
-        # Cluster 1 at exact 0x80001000: SymA, SymB, SymC (RW chars -> actionable) + SymD (RO meas -> alias-only)
+        # Cluster 1 at exact 0x80001000: SymA, SymB, SymC (actionable+alias RW chars) + SymD (alias-only RO meas)
         '    /begin CHARACTERISTIC SymA "A" VALUE 0x80001000 RL_ULONG 0 NO_COMPU_METHOD 0 100\n'
         "    /end CHARACTERISTIC\n"
         '    /begin CHARACTERISTIC SymB "B" VALUE 0x80001000 RL_ULONG 0 NO_COMPU_METHOD 0 100\n'
@@ -2515,7 +2572,12 @@ def test_r_val_015_3_actionable_vs_alias_symbol_totals(tmp_path: Path) -> None:
         '    /begin MEASUREMENT SymD "RO mirror" ULONG NO_COMPU_METHOD 1 0 0 100\n'
         "      ECU_ADDRESS 0x80001000\n"
         "    /end MEASUREMENT\n"
-        # Cluster 2 at exact 0x40001000: SymE, SymF (RO meas -> alias-only)
+        # Cluster 2 at exact 0x80003000: ActOnlyA, ActOnlyB (actionable-only RW chars, zero INFO aliases)
+        '    /begin CHARACTERISTIC ActOnlyA "Actionable only A" VALUE 0x80003000 RL_ULONG 0 NO_COMPU_METHOD 0 100\n'
+        "    /end CHARACTERISTIC\n"
+        '    /begin CHARACTERISTIC ActOnlyB "Actionable only B" VALUE 0x80003000 RL_ULONG 0 NO_COMPU_METHOD 0 100\n'
+        "    /end CHARACTERISTIC\n"
+        # Cluster 3 at exact 0x40001000: SymE, SymF (alias-only RO meas)
         '    /begin MEASUREMENT SymE "RO E" ULONG NO_COMPU_METHOD 1 0 0 100\n'
         "      ECU_ADDRESS 0x40001000\n"
         "    /end MEASUREMENT\n"
@@ -2529,9 +2591,19 @@ def test_r_val_015_3_actionable_vs_alias_symbol_totals(tmp_path: Path) -> None:
     )
     report = analyze_a2l(_write_a2l(tmp_path, _wrap_project(_wrap_module("M0", body))))
 
-    assert report.actionable_overlap_symbols == 3  # SymA, SymB, SymC
+    by_name = {s.name: s for s in report.symbols}
+    assert by_name["ActOnlyA"].overlap_severity == "WARNING"
+    assert by_name["ActOnlyA"].overlap_with == ("ActOnlyB",)
+    assert by_name["ActOnlyB"].overlap_severity == "WARNING"
+    assert by_name["ActOnlyB"].overlap_with == ("ActOnlyA",)
+    assert by_name["SymA"].overlap_severity == "WARNING"
+    assert by_name["SymD"].overlap_severity == "INFO"
+    assert by_name["SymE"].overlap_severity == "INFO"
+    assert by_name["SymG"].overlap_severity == ""
+
+    assert report.actionable_overlap_symbols == 5  # SymA, SymB, SymC, ActOnlyA, ActOnlyB
     assert report.alias_overlap_symbols == 3  # SymD, SymE, SymF
-    assert report.total_overlap_pairs == 3
+    assert report.total_overlap_pairs == 4
     assert report.total_alias_pairs == 4
 
 
@@ -2600,3 +2672,539 @@ def test_r_val_015_6_zero_truncation_notice_under_cap(tmp_path: Path) -> None:
     assert report.total_overlap_pairs == 5
     assert report.total_parse_errors == 2
     assert len([f for f in report.findings if f.code == "SEGMENT_OVERLAP"]) == 3
+
+
+# ===========================================================================
+# E5 Remediation Regression Tests (F-9 through F-14)
+# ===========================================================================
+
+
+def test_e5_f9_prefix_link_and_cross_cat_performance() -> None:
+    """E5 F-9: 2k+2k prefix SYMBOL_LINK subviews (<0.25s) and 2.5k+2.5k+1 Case A3 cross-cat (<0.10s)."""
+    seg_defs = [_make_seg("CAL_FLASH", 0x80000000, 0x00100000)]
+
+    # Part A: 2,000 parents (big_struct) + 2,000 children (big_struct.field)
+    prefix_syms: list[dict[str, Any]] = []
+    for i in range(2000):
+        prefix_syms.append(
+            _make_sym(
+                f"Parent_{i:04d}",
+                kind="VAL_BLK",
+                address=0x80001000,
+                length=256,
+                symbol_link="big_struct",
+                symbol_link_offset=0,
+                line_start=10 + i,
+            )
+        )
+    for i in range(2000):
+        prefix_syms.append(
+            _make_sym(
+                f"Child_{i:04d}",
+                kind="VALUE",
+                address=0x80001004,
+                length=4,
+                symbol_link="big_struct.field",
+                symbol_link_offset=0,
+                line_start=3000 + i,
+            )
+        )
+
+    stats_a: dict[str, int] = {}
+    t0 = time.perf_counter()
+    _, _, syms_a, _, _, findings_a = audit_a2l_data(
+        prefix_syms, seg_defs, [], [], {}, {}, {}, {}, [], audit_stats=stats_a
+    )
+    elapsed_a = time.perf_counter() - t0
+
+    assert elapsed_a < 0.25, f"2k+2k prefix SYMBOL_LINK took {elapsed_a:.3f}s (budget < 0.25s)"
+    expected_aliases = (2000 * 1999 // 2) * 2 + (2000 * 2000)
+    assert stats_a["total_overlap_pairs"] == 0
+    assert stats_a["total_alias_pairs"] == expected_aliases
+    assert stats_a["actionable_overlap_symbols"] == 0
+    assert stats_a["alias_overlap_symbols"] == 4000
+    assert len(_overlap_findings(findings_a)) == MAX_OVERLAP_FINDINGS
+    assert all(len(s.overlap_with) == MAX_OVERLAP_PEERS for s in syms_a)
+
+    # Part A2: Adding 1 unlinked Intruder proves O(1) prefix-subview skip in Case B1 step 4
+    prefix_plus_intruder = [
+        *prefix_syms,
+        _make_sym(
+            "Intruder",
+            kind="VAL_BLK",
+            address=0x80001004,
+            length=8,
+            symbol_link="",
+            line_start=9000,
+        ),
+    ]
+    stats_a2: dict[str, int] = {}
+    t1 = time.perf_counter()
+    _, _, syms_a2, _, _, findings_a2 = audit_a2l_data(
+        prefix_plus_intruder, seg_defs, [], [], {}, {}, {}, {}, [], audit_stats=stats_a2
+    )
+    elapsed_a2 = time.perf_counter() - t1
+
+    assert elapsed_a2 < 0.35, f"2k+2k+1 prefix+intruder took {elapsed_a2:.3f}s"
+    assert stats_a2["total_overlap_pairs"] == 4000
+    assert stats_a2["total_alias_pairs"] == expected_aliases
+    assert stats_a2["actionable_overlap_symbols"] == 4001
+    intruder_sym = next(s for s in syms_a2 if s.name == "Intruder")
+    assert intruder_sym.overlap_severity == "ERROR"
+    assert intruder_sym.overlap_count == 4000
+    assert len(intruder_sym.overlap_with) == MAX_OVERLAP_PEERS
+    assert any(f.code == "ADDR_OVERLAP_PARTIAL" and f.severity == "ERROR" for f in findings_a2)
+
+    # Part B: 2,500 CAL_RW (link="S") + 2,500 CAL_RO (link="S") + 1 unlinked MEAS_RW
+    cross_syms: list[dict[str, Any]] = []
+    for i in range(2500):
+        cross_syms.append(
+            _make_sym(
+                f"CalRw_{i:04d}",
+                section="CHARACTERISTIC",
+                access="RW",
+                address=0x80002000,
+                length=4,
+                symbol_link="S",
+                symbol_link_offset=0,
+                line_start=10 + i,
+            )
+        )
+    for i in range(2500):
+        cross_syms.append(
+            _make_sym(
+                f"CalRo_{i:04d}",
+                section="CHARACTERISTIC",
+                access="READ_ONLY",
+                address=0x80002000,
+                length=4,
+                symbol_link="S",
+                symbol_link_offset=0,
+                line_start=3000 + i,
+            )
+        )
+    cross_syms.append(
+        _make_sym(
+            "MeasRwAlone",
+            section="MEASUREMENT",
+            kind="MEASUREMENT",
+            access="READ_WRITE",
+            address=0x80002000,
+            length=4,
+            symbol_link="",
+            line_start=7000,
+        )
+    )
+
+    from folio_a2l.audit import _detect_overlaps
+
+    t2_ov = time.perf_counter()
+    _, _, _, ov_b_direct, ov_stats_b = _detect_overlaps(cross_syms)
+    elapsed_b_ov = time.perf_counter() - t2_ov
+    assert elapsed_b_ov < 0.10, (
+        f"Case A3 cross-cat _detect_overlaps took {elapsed_b_ov:.3f}s (budget < 0.10s)"
+    )
+    assert ov_stats_b["total_overlap_pairs"] == 5000
+    assert ov_stats_b["total_alias_pairs"] == 5000 * 4999 // 2
+    assert len([f for f in ov_b_direct if f.code == "ADDR_OVERLAP_CAL_EXACT"]) == MAX_OVERLAP_FINDINGS
+
+    stats_b: dict[str, int] = {}
+    t2 = time.perf_counter()
+    _, _, syms_b, _, _, findings_b = audit_a2l_data(
+        cross_syms, seg_defs, [], [], {}, {}, {}, {}, [], audit_stats=stats_b
+    )
+    elapsed_b = time.perf_counter() - t2
+
+    assert elapsed_b < 0.35, f"Case A3 cross-cat audit_a2l_data took {elapsed_b:.3f}s (budget < 0.35s)"
+    assert stats_b["total_overlap_pairs"] == 5000
+    assert stats_b["total_alias_pairs"] == 5000 * 4999 // 2
+    assert stats_b["actionable_overlap_symbols"] == 5001
+    assert stats_b["alias_overlap_symbols"] == 0
+    warn_b = [f for f in findings_b if f.code == "ADDR_OVERLAP_CAL_EXACT"]
+    assert len(warn_b) == MAX_OVERLAP_FINDINGS
+    meas_sym = next(s for s in syms_b if s.name == "MeasRwAlone")
+    assert meas_sym.overlap_count == 5000
+    assert len(meas_sym.overlap_with) == MAX_OVERLAP_PEERS
+
+
+def test_e5_f10_bitmask_1500_32bit_exact_no_false_negative() -> None:
+    """E5 F-10: 1,500 distinct >16-bit masks compute exact counts/peers/severity with zero false negatives."""
+    seg_defs = [_make_seg("CAL_FLASH", 0x80000000, 0x00100000)]
+
+    # 1,498 distinct RW masks spanning bits 0..29 (all share bit 0 -> complete 1498-clique),
+    # plus 2 tail RW masks sharing ONLY bit 31 (placed last in sorted canon_mask order).
+    raw_syms: list[dict[str, Any]] = []
+    for i in range(1498):
+        mask = (1 << 0) | ((i + 1) << 1) | (1 << (16 + (i % 14)))
+        raw_syms.append(
+            _make_sym(
+                f"MaskLo_{i:04d}",
+                address=0x80001000,
+                length=4,
+                endian="MSB_LAST",
+                bit_mask=mask,
+                line_start=10 + i,
+            )
+        )
+    # Multi-member RO class on bit 30 (2 RO symbols sharing bit 30 with TailBit31_A)
+    raw_syms.append(
+        _make_sym(
+            "TailBit30_Ro1",
+            section="MEASUREMENT",
+            kind="MEASUREMENT",
+            access="READ_ONLY",
+            address=0x80001000,
+            length=4,
+            endian="MSB_LAST",
+            bit_mask=1 << 30,
+            line_start=2000,
+        )
+    )
+    raw_syms.append(
+        _make_sym(
+            "TailBit30_Ro2",
+            section="MEASUREMENT",
+            kind="MEASUREMENT",
+            access="READ_ONLY",
+            address=0x80001000,
+            length=4,
+            endian="MSB_LAST",
+            bit_mask=1 << 30,
+            line_start=2001,
+        )
+    )
+    raw_syms.append(
+        _make_sym(
+            "TailBit31_A",
+            address=0x80001000,
+            length=4,
+            endian="MSB_LAST",
+            bit_mask=(1 << 31) | (1 << 30),
+            line_start=2002,
+        )
+    )
+    raw_syms.append(
+        _make_sym(
+            "TailBit31_B",
+            address=0x80001000,
+            length=4,
+            endian="MSB_LAST",
+            bit_mask=1 << 31,
+            line_start=2003,
+        )
+    )
+
+    stats: dict[str, int] = {}
+    t0 = time.perf_counter()
+    _, _, symbols, _, _, findings = audit_a2l_data(
+        raw_syms, seg_defs, [], [], {}, {}, {}, {}, [], audit_stats=stats
+    )
+    elapsed = time.perf_counter() - t0
+
+    assert elapsed < 0.25, f"1,500 distinct 32-bit masks took {elapsed:.3f}s (budget < 0.25s)"
+    expected_rw_pairs = (1498 * 1497 // 2) + 1
+    # Alias pairs: (TailBit30_Ro1, TailBit30_Ro2) + (TailBit31_A, TailBit30_Ro1) + (TailBit31_A, TailBit30_Ro2) = 3
+    expected_ro_pairs = 3
+    assert stats["total_overlap_pairs"] == expected_rw_pairs
+    assert stats["total_alias_pairs"] == expected_ro_pairs
+    assert stats["actionable_overlap_symbols"] == 1500
+    assert stats["alias_overlap_symbols"] == 2
+
+    by_name = {s.name: s for s in symbols}
+    assert by_name["TailBit31_A"].overlap_count == 1
+    assert by_name["TailBit31_A"].overlap_severity == "WARNING"
+    assert by_name["TailBit31_A"].issue_codes == ("ADDR_OVERLAP_BITFIELD_RW",)
+    assert by_name["TailBit31_A"].overlap_with[0] == "TailBit31_B"
+
+    assert by_name["TailBit31_B"].overlap_count == 1
+    assert by_name["TailBit31_B"].overlap_severity == "WARNING"
+    assert by_name["TailBit31_B"].issue_codes == ("ADDR_OVERLAP_BITFIELD_RW",)
+    assert by_name["TailBit31_B"].overlap_with == ("TailBit31_A",)
+
+    assert by_name["TailBit30_Ro1"].overlap_count == 0
+    assert by_name["TailBit30_Ro1"].overlap_severity == "INFO"
+    assert set(by_name["TailBit30_Ro1"].overlap_with) == {"TailBit30_Ro2", "TailBit31_A"}
+
+    warn_ov = [f for f in findings if f.code == "ADDR_OVERLAP_BITFIELD_RW"]
+    assert len(warn_ov) == MAX_OVERLAP_FINDINGS
+
+
+def test_e5_f11_actionable_peers_not_dropped_by_info() -> None:
+    """E5 F-11: Actionable overlap peers are never dropped behind INFO subview/axis peers in B4, B1, and A3."""
+    seg_defs = [_make_seg("CAL_FLASH", 0x80000000, 0x00100000)]
+
+    # Part A (Case B4: M encloses U with 20 subview children + 1 real actionable peer)
+    b4_syms: list[dict[str, Any]] = [
+        _make_sym(
+            "ParentM",
+            address=0x80001000,
+            length=4,
+            bit_mask=0xFFFFFFFF,
+            symbol_link="g_b4",
+            line_start=10,
+        )
+    ]
+    for i in range(20):
+        b4_syms.append(
+            _make_sym(
+                f"AAA_SubU_{i:02d}",
+                address=0x80001000,
+                length=2,
+                symbol_link="g_b4.field",
+                line_start=20 + i,
+            )
+        )
+    b4_syms.append(
+        _make_sym(
+            "ZZZ_RealConflictU",
+            address=0x80001000,
+            length=2,
+            symbol_link="",
+            line_start=60,
+        )
+    )
+    _, _, syms_b4, _, _, _ = audit_a2l_data(b4_syms, seg_defs, [], [], {}, {}, {}, {}, [])
+    b4_map = {s.name: s for s in syms_b4}
+    assert b4_map["ParentM"].overlap_severity == "ERROR"
+    assert b4_map["ParentM"].overlap_count == 1
+    assert b4_map["ParentM"].overlap_with[0] == "ZZZ_RealConflictU"
+    assert "ZZZ_RealConflictU" in b4_map["ParentM"].overlap_with
+
+    # Part B (Case B1 step 4: 40 distinct active subview parent buckets before 1 active real conflict)
+    b1_syms: list[dict[str, Any]] = []
+    for i in range(40):
+        b1_syms.append(
+            _make_sym(
+                f"AAA_SubParent_{i:02d}",
+                kind="VAL_BLK",
+                address=0x80002000,
+                length=0x100 + i,
+                symbol_link="g_b1",
+                line_start=10 + i,
+            )
+        )
+    b1_syms.append(
+        _make_sym(
+            "ZZZ_RealConflictB1",
+            kind="VAL_BLK",
+            address=0x80002010,
+            length=0x80,
+            symbol_link="",
+            line_start=100,
+        )
+    )
+    b1_syms.append(
+        _make_sym(
+            "TargetChildB1",
+            kind="VALUE",
+            address=0x80002020,
+            length=4,
+            symbol_link="g_b1.elem",
+            line_start=110,
+        )
+    )
+    _, _, syms_b1, _, _, _ = audit_a2l_data(b1_syms, seg_defs, [], [], {}, {}, {}, {}, [])
+    b1_map = {s.name: s for s in syms_b1}
+    assert b1_map["TargetChildB1"].overlap_severity == "ERROR"
+    assert b1_map["TargetChildB1"].overlap_count == 1
+    assert b1_map["TargetChildB1"].overlap_with[0] == "ZZZ_RealConflictB1"
+
+    # Part C (Case A3 cat_reps exhausted by 40 axis_refs before 1 real actionable peer)
+    a3_syms: list[dict[str, Any]] = []
+    axis_names = tuple(f"AAA_Axis_{i:02d}" for i in range(40))
+    for i, ax_nm in enumerate(axis_names):
+        a3_syms.append(
+            _make_sym(
+                ax_nm,
+                section="AXIS_PTS",
+                kind="AXIS_PTS",
+                address=0x80003000,
+                length=4,
+                line_start=10 + i,
+            )
+        )
+    a3_syms.append(
+        _make_sym(
+            "TargetCurveA3",
+            kind="CURVE",
+            address=0x80003000,
+            length=4,
+            axis_refs=axis_names,
+            line_start=100,
+        )
+    )
+    a3_syms.append(
+        _make_sym(
+            "ZZZ_RealExactPeer",
+            kind="VALUE",
+            address=0x80003000,
+            length=4,
+            line_start=110,
+        )
+    )
+    _, _, syms_a3, _, _, _ = audit_a2l_data(a3_syms, seg_defs, [], [], {}, {}, {}, {}, [])
+    a3_map = {s.name: s for s in syms_a3}
+    assert a3_map["TargetCurveA3"].overlap_severity == "WARNING"
+    assert a3_map["TargetCurveA3"].overlap_count == 1
+    assert a3_map["TargetCurveA3"].overlap_with[0] == "ZZZ_RealExactPeer"
+
+
+def test_e5_f12_sos_dp_no_duplicate_findings() -> None:
+    """E5 F-12: Case A1 SOS DP emits each colliding multi-bit pair at most once (zero duplicate AuditFindings)."""
+    seg_defs = [_make_seg("CAL_FLASH", 0x80000000, 0x00100000)]
+
+    # 518 RO masks in bits 0..9 (<=16 bits) + 2 RW masks sharing bits 0, 1, 2 -> 520 > 512 classes (SOS DP).
+    raw_syms: list[dict[str, Any]] = []
+    for mask in range(1, 519):
+        raw_syms.append(
+            _make_sym(
+                f"RoMask_{mask:03d}",
+                section="MEASUREMENT",
+                kind="MEASUREMENT",
+                access="READ_ONLY",
+                address=0x80001000,
+                length=2,
+                endian="MSB_LAST",
+                bit_mask=mask,
+                line_start=10 + mask,
+            )
+        )
+    raw_syms.append(
+        _make_sym(
+            "RwMultiBitA",
+            address=0x80001000,
+            length=2,
+            endian="MSB_LAST",
+            bit_mask=0x0007,
+            line_start=1000,
+        )
+    )
+    raw_syms.append(
+        _make_sym(
+            "RwMultiBitB",
+            address=0x80001000,
+            length=2,
+            endian="MSB_LAST",
+            bit_mask=0x000F,
+            line_start=1001,
+        )
+    )
+
+    stats: dict[str, int] = {}
+    _, _, _, _, _, findings = audit_a2l_data(
+        raw_syms, seg_defs, [], [], {}, {}, {}, {}, [], audit_stats=stats
+    )
+
+    assert stats["total_overlap_pairs"] == 1
+    warn_ov = [f for f in findings if f.code == "ADDR_OVERLAP_BITFIELD_RW"]
+    assert len(warn_ov) == 1, f"Expected 1 deduplicated finding, got {len(warn_ov)}: {warn_ov}"
+
+    # Verify zero duplicate findings across ALL emitted severities/codes
+    finding_keys = [(f.severity, f.code, f.symbol, f.address, f.line, f.message) for f in findings]
+    assert len(finding_keys) == len(set(finding_keys)), "Duplicate AuditFindings emitted by SOS DP"
+
+
+def test_e5_f13_direct_caller_symbol_sanitized() -> None:
+    """E5 F-13: Direct callers of _detect_overlaps and audit_a2l_data never leak ANSI/bidi/C0 in symbol or overlap_with."""
+    from folio_a2l.audit import _detect_overlaps
+
+    bad_a = "\x1b[31mEvil\u202eSymA\x07\x1b[0m"
+    bad_b = "\x1b[32mEvil\u202eSymB\x00\x1b[0m"
+    spans = [
+        {
+            "start": 0x80001000,
+            "end": 0x80001004,
+            "length": 4,
+            "name": bad_a,
+            "section": "CHARACTERISTIC",
+            "access": "RW",
+            "module_index": 0,
+            "address_extension": 0,
+            "sym_idx": 0,
+            "seg_name": "CAL_FLASH",
+            "line_start": 10,
+        },
+        {
+            "start": 0x80001000,
+            "end": 0x80001004,
+            "length": 4,
+            "name": bad_b,
+            "section": "CHARACTERISTIC",
+            "access": "RW",
+            "module_index": 0,
+            "address_extension": 0,
+            "sym_idx": 1,
+            "seg_name": "CAL_FLASH",
+            "line_start": 20,
+        },
+    ]
+    _, _, peers, ov_findings, _ = _detect_overlaps(spans)
+    assert len(ov_findings) == 1
+    assert ov_findings[0].symbol == "EvilSymA"
+    assert peers[0] == ("EvilSymB",)
+    assert peers[1] == ("EvilSymA",)
+    for text_val in (ov_findings[0].symbol, ov_findings[0].message, *peers[0], *peers[1]):
+        assert "\x1b" not in text_val
+        assert "\u202e" not in text_val
+        assert "\x07" not in text_val
+        assert "\x00" not in text_val
+
+    # Direct audit_a2l_data with unsanitized HierarchyNode member & child names
+    bad_member = "\x1b[31mBad\u202eMember\x07\x1b[0m"
+    bad_child = "\x1b[31mBad\u202eChild\x07\x1b[0m"
+    grp = HierarchyNode(
+        kind="GROUP",
+        name="GrpEvil",
+        description="",
+        is_root=False,
+        children=(bad_child,),
+        def_chars=(),
+        ref_chars=(bad_member,),
+        in_meas=(),
+        out_meas=(),
+        ref_meas=(),
+        line_start=5,
+        line_end=10,
+        module_index=0,
+    )
+    _, _, _, _, _, findings = audit_a2l_data([], [], [grp], [], {}, {}, {}, {}, [])
+    broken = [f for f in findings if f.code == "BROKEN_REF"]
+    assert len(broken) == 2
+    assert {f.symbol for f in broken} == {"BadMember", "BadChild"}
+    for f in broken:
+        for text_val in (f.symbol, f.message):
+            assert "\x1b" not in text_val
+            assert "\u202e" not in text_val
+            assert "\x07" not in text_val
+            assert "\x00" not in text_val
+
+
+def test_e5_f14_segment_overlap_zero_len_and_mirror_perf() -> None:
+    """E5 F-14: Zero-length segments never emit SEGMENT_OVERLAP, and 4k distinct mirrors + 1 real overlap finishes < 0.05s."""
+    # Part A: Zero-length segments inside a valid segment emit zero SEGMENT_OVERLAP
+    zero_segs = [
+        _make_seg("SEG_MAIN", 0x80000000, 0x10000, line_start=1),
+        _make_seg("SEG_ZERO_A", 0x80001000, 0, line_start=2),
+        _make_seg("SEG_ZERO_B", 0x80001000, 0, line_start=3),
+    ]
+    _, _, _, _, _, findings_z = audit_a2l_data([], zero_segs, [], [], {}, {}, {}, {}, [])
+    assert [f for f in findings_z if f.code == "SEGMENT_OVERLAP"] == []
+
+    # Part B: 4,000 distinct non-None mirror offsets + 1 real overlap (offset=0)
+    mirror_segs = [
+        _make_seg(f"MIR_{i:04d}", 0x80000000, 0x10000, offset=i, line_start=10 + i)
+        for i in range(4000)
+    ]
+    mirror_segs.append(
+        _make_seg("MIR_COLLIDE_0", 0x80000000, 0x10000, offset=0, line_start=5000)
+    )
+
+    t0 = time.perf_counter()
+    _, _, _, _, _, findings_m = audit_a2l_data([], mirror_segs, [], [], {}, {}, {}, {}, [])
+    elapsed = time.perf_counter() - t0
+
+    assert elapsed < 0.05, f"4k distinct mirrors + 1 real overlap took {elapsed:.3f}s (budget < 0.05s)"
+    seg_ov = [f for f in findings_m if f.code == "SEGMENT_OVERLAP"]
+    assert len(seg_ov) == 1
+    assert seg_ov[0].severity == "WARNING"
+    assert "MIR_0000" in seg_ov[0].message or "MIR_COLLIDE_0" in seg_ov[0].message

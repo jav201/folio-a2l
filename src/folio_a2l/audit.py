@@ -298,13 +298,14 @@ class _Fenwick:
 
 def _count_overlapping_pairs(intervals: list[tuple[int, int]]) -> int:
     """Count unordered overlapping half-open interval pairs in O(N log N)."""
-    n = len(intervals)
+    valid = [(s, e) for s, e in intervals if s < e]
+    n = len(valid)
     if n < 2:
         return 0
-    starts = sorted(iv[0] for iv in intervals)
-    ends = sorted(iv[1] for iv in intervals)
+    starts = sorted(iv[0] for iv in valid)
+    ends = sorted(iv[1] for iv in valid)
     total_deg = 0
-    for s, e in intervals:
+    for s, e in valid:
         deg = bisect_left(starts, e) - bisect_right(ends, s) - 1
         if deg > 0:
             total_deg += deg
@@ -389,8 +390,8 @@ def _classify_overlap_pair(
     Returns ``None`` for same-name duplicates or disjoint BIT_MASK footprints,
     otherwise ``(severity, code, ste100_message)``.
     """
-    a_name = str(a.get("name", ""))
-    b_name = str(b.get("name", ""))
+    a_name = sanitize_text(a.get("name", ""))
+    b_name = sanitize_text(b.get("name", ""))
     a_mod = _get_mod_idx(a)
     b_mod = _get_mod_idx(b)
 
@@ -501,8 +502,18 @@ def _classify_overlap_pair(
     b_off_raw = b.get("symbol_link_offset")
     a_off = 0 if a_off_raw is None else int(a_off_raw)
     b_off = 0 if b_off_raw is None else int(b_off_raw)
-    a_axis_refs = a.get("axis_refs") or ()
-    b_axis_refs = b.get("axis_refs") or ()
+    a_axis_refs_raw = a.get("axis_refs") or ()
+    b_axis_refs_raw = b.get("axis_refs") or ()
+    a_axis_refs = (
+        frozenset(sanitize_text(r) for r in a_axis_refs_raw if r)
+        if a_axis_refs_raw
+        else ()
+    )
+    b_axis_refs = (
+        frozenset(sanitize_text(r) for r in b_axis_refs_raw if r)
+        if b_axis_refs_raw
+        else ()
+    )
 
     # 3. Unmasked exact span.
     if a_start == b_start and a_end == b_end:
@@ -665,7 +676,11 @@ class _SpanRec:
         start, end = _span_bounds(raw)
         self.start = start
         self.end = end
-        self.name = str(raw.get("name", ""))
+        raw_name = raw.get("name", "")
+        if isinstance(raw_name, str) and raw_name.isascii() and raw_name.isprintable():
+            self.name = raw_name
+        else:
+            self.name = sanitize_text(raw_name)
         self.section = str(raw.get("section", "")).strip().upper()
         self.seg_name = str(raw.get("seg_name", "(unmapped)"))
         self.line_start = int(raw.get("line_start", 0))
@@ -679,9 +694,15 @@ class _SpanRec:
         self.link = str(raw.get("symbol_link", "")).strip()
         raw_off = raw.get("symbol_link_offset")
         self.link_off = 0 if raw_off is None else int(raw_off)
-        self.axis_refs: frozenset[str] = frozenset(
-            str(r) for r in (raw.get("axis_refs") or ()) if r
-        )
+        raw_axis_refs = raw.get("axis_refs")
+        if raw_axis_refs:
+            self.axis_refs: frozenset[str] = frozenset(
+                r if (isinstance(r, str) and r.isascii() and r.isprintable()) else sanitize_text(r)
+                for r in raw_axis_refs
+                if r
+            )
+        else:
+            self.axis_refs = frozenset()
 
         bm = _positive_bit_mask(raw)
         byte_bits: dict[int, int] | None = None
@@ -929,6 +950,102 @@ def _count_u_encloses_m(
     return u_counts, m_counts
 
 
+def _count_p_encloses_c_mro(
+    p_recs: list[_SpanRec],
+    c_recs: list[_SpanRec],
+) -> tuple[dict[int, tuple[int, int]], dict[int, tuple[int, int]]]:
+    """Count staggered pairs where p in p_recs strictly encloses c in c_recs in O((|P|+|C|) log N).
+
+    Returns ``(p_counts, c_counts)`` mapping ``pos -> (mro_partner_count, other_partner_count)``.
+    """
+    if not p_recs or not c_recs:
+        return {}, {}
+
+    p_buckets: dict[tuple[int, int], list[_SpanRec]] = defaultdict(list)
+    for r in p_recs:
+        if r.start < r.end:
+            p_buckets[(r.start, r.end)].append(r)
+    c_buckets: dict[tuple[int, int], list[_SpanRec]] = defaultdict(list)
+    for r in c_recs:
+        if r.start < r.end:
+            c_buckets[(r.start, r.end)].append(r)
+    if not p_buckets or not c_buckets:
+        return {}, {}
+
+    all_ends = sorted({k[1] for k in p_buckets} | {k[1] for k in c_buckets})
+    end_rank = {e: i + 1 for i, e in enumerate(all_ends)}
+    rank_size = len(all_ends)
+
+    # Events: (start, -end, kind, key) with kind=0 for C and kind=1 for P so exact-span
+    # ties put C before P in forward pass (and P before C in reverse pass), excluding exact spans.
+    events: list[tuple[int, int, int, tuple[int, int]]] = []
+    for k in c_buckets:
+        events.append((k[0], -k[1], 0, k))
+    for k in p_buckets:
+        events.append((k[0], -k[1], 1, k))
+    events.sort()
+
+    c_counts: dict[int, tuple[int, int]] = {}
+    p_counts: dict[int, tuple[int, int]] = {}
+
+    bit_p_mro = _Fenwick(rank_size)
+    bit_p_oth = _Fenwick(rank_size)
+    seen_p_mro = 0
+    seen_p_oth = 0
+    for _s, _ne, kind, key in events:
+        rk = end_rank[key[1]]
+        if kind == 1:
+            b = p_buckets[key]
+            mro_c = sum(1 for r in b if r.is_meas_ro)
+            oth_c = len(b) - mro_c
+            if mro_c:
+                bit_p_mro.add(rk, mro_c)
+                seen_p_mro += mro_c
+            if oth_c:
+                bit_p_oth.add(rk, oth_c)
+                seen_p_oth += oth_c
+        else:
+            cnt_mro = seen_p_mro - bit_p_mro.query(rk - 1)
+            cnt_oth = seen_p_oth - bit_p_oth.query(rk - 1)
+            if cnt_mro or cnt_oth:
+                for r in c_buckets[key]:
+                    c_counts[r.pos] = (cnt_mro, cnt_oth)
+
+    bit_c_mro = _Fenwick(rank_size)
+    bit_c_oth = _Fenwick(rank_size)
+    for _s, _ne, kind, key in reversed(events):
+        rk = end_rank[key[1]]
+        if kind == 0:
+            b = c_buckets[key]
+            mro_c = sum(1 for r in b if r.is_meas_ro)
+            oth_c = len(b) - mro_c
+            if mro_c:
+                bit_c_mro.add(rk, mro_c)
+            if oth_c:
+                bit_c_oth.add(rk, oth_c)
+        else:
+            cnt_mro = bit_c_mro.query(rk)
+            cnt_oth = bit_c_oth.query(rk)
+            if cnt_mro or cnt_oth:
+                for r in p_buckets[key]:
+                    p_counts[r.pos] = (cnt_mro, cnt_oth)
+
+    return p_counts, c_counts
+
+
+def _root_link_base(link: str) -> str:
+    """Return root base identifier before the first '.' or '[' delimiter, or '' if empty."""
+    if not link:
+        return ""
+    dot = link.find(".")
+    brk = link.find("[")
+    if dot == -1:
+        return link if brk == -1 else link[:brk]
+    if brk == -1:
+        return link[:dot]
+    return link[: dot if dot < brk else brk]
+
+
 def _detect_overlaps_impl(
     spans: list[dict[str, Any]],
 ) -> tuple[
@@ -1054,6 +1171,51 @@ def _detect_overlaps_impl(
                 if len(out) >= limit:
                     break
         return out
+
+    def _diverse_link_reps(
+        recs: list[_SpanRec],
+        limit: int = (MAX_OVERLAP_PEERS * 2) + 4,
+    ) -> tuple[list[_SpanRec], bool]:
+        """Collect distinct-name reps preserving unlinked and cross-root-link diversity."""
+        seen: set[str] = set()
+        root_cnt: Counter[str] = Counter()
+        out: list[_SpanRec] = []
+        truncated_links = False
+        unlinked_cap = MAX_OVERLAP_PEERS + 2
+        unlinked_seen = 0
+        for r in recs:
+            if not r.name or r.name in seen:
+                continue
+            if not r.link:
+                if unlinked_seen >= unlinked_cap:
+                    continue
+                if len(out) >= limit:
+                    truncated_links = True
+                    continue
+                seen.add(r.name)
+                out.append(r)
+                unlinked_seen += 1
+            else:
+                root = _root_link_base(r.link)
+                if root_cnt[root] >= 2:
+                    continue
+                if len(out) >= limit:
+                    truncated_links = True
+                    continue
+                seen.add(r.name)
+                out.append(r)
+                root_cnt[root] += 1
+        # Backfill up to MAX_OVERLAP_PEERS + 2 so single-link buckets still provide full peers.
+        min_fill = MAX_OVERLAP_PEERS + 2
+        if len(out) < min_fill:
+            for r in recs:
+                if not r.name or r.name in seen:
+                    continue
+                seen.add(r.name)
+                out.append(r)
+                if len(out) >= min_fill:
+                    break
+        return out, truncated_links
 
     for scope_key in sorted(scoped_raw.keys()):
         raw_items = scoped_raw[scope_key]
@@ -1188,22 +1350,124 @@ def _detect_overlaps_impl(
                                         _emit_finding(r1, r2)
                 else:
                     # Pathological > 512 distinct masks on the same exact span:
-                    # Use SOS DP if active bits <= 16, else bounded pairwise check.
+                    # Exact SOS DP if active bits <= 16, else exact O(64 * C) per-bit bitsets.
                     all_bits_union = 0
                     for cm, _, _ in m_classes:
                         all_bits_union |= cm
                     bit_positions = [
                         b for b in range(64) if (all_bits_union >> b) & 1
                     ]
-                    if len(bit_positions) <= 16:
-                        nb = len(bit_positions)
+                    nb = len(bit_positions)
+                    orig_to_bit = {orig_b: idx_b for idx_b, orig_b in enumerate(bit_positions)}
+
+                    # Same-name adjustment per name across all b_masked.
+                    by_nm_m: dict[str, list[_SpanRec]] = defaultdict(list)
+                    for r in b_masked:
+                        if r.name:
+                            by_nm_m[r.name].append(r)
+                    same_nm_warn: dict[int, int] = defaultdict(int)
+                    same_nm_info: dict[int, int] = defaultdict(int)
+                    for nm_group in by_nm_m.values():
+                        ng_len = len(nm_group)
+                        if ng_len < 2:
+                            continue
+                        if ng_len <= 64:
+                            for a_i in range(ng_len):
+                                ra = nm_group[a_i]
+                                for b_i in range(a_i + 1, ng_len):
+                                    rb = nm_group[b_i]
+                                    if ra.canon_mask & rb.canon_mask:
+                                        if ra.writable and rb.writable:
+                                            same_nm_warn[ra.pos] += 1
+                                            same_nm_warn[rb.pos] += 1
+                                        else:
+                                            same_nm_info[ra.pos] += 1
+                                            same_nm_info[rb.pos] += 1
+                        else:
+                            ng_rw_b = [0] * 64
+                            ng_ro_b = [0] * 64
+                            for idx_n, rn in enumerate(nm_group):
+                                bit_n = 1 << idx_n
+                                target_arr = ng_rw_b if rn.writable else ng_ro_b
+                                rem_n = rn.canon_mask
+                                while rem_n:
+                                    lsb_n = rem_n & -rem_n
+                                    target_arr[lsb_n.bit_length() - 1] |= bit_n
+                                    rem_n ^= lsb_n
+                            for idx_n, rn in enumerate(nm_group):
+                                rw_m = 0
+                                ro_m = 0
+                                rem_n = rn.canon_mask
+                                while rem_n:
+                                    lsb_n = rem_n & -rem_n
+                                    b_n = lsb_n.bit_length() - 1
+                                    rw_m |= ng_rw_b[b_n]
+                                    ro_m |= ng_ro_b[b_n]
+                                    rem_n ^= lsb_n
+                                self_m = ~(1 << idx_n)
+                                rw_c = (rw_m & self_m).bit_count()
+                                ro_c = (ro_m & self_m).bit_count()
+                                if rn.writable:
+                                    if rw_c:
+                                        same_nm_warn[rn.pos] += rw_c
+                                    if ro_c:
+                                        same_nm_info[rn.pos] += ro_c
+                                else:
+                                    tot_c = rw_c + ro_c
+                                    if tot_c:
+                                        same_nm_info[rn.pos] += tot_c
+
+                    # Per-bit class lists and cross-class-diverse representative pools.
+                    bit_rw_cls: list[list[int]] = [[] for _ in range(nb)]
+                    bit_ro_cls: list[list[int]] = [[] for _ in range(nb)]
+                    for idx_c, (cm_raw, c_rw, _recs) in enumerate(m_classes):
+                        target_cls = bit_rw_cls if c_rw else bit_ro_cls
+                        rem_c = cm_raw
+                        while rem_c:
+                            lsb_c = rem_c & -rem_c
+                            target_cls[orig_to_bit[lsb_c.bit_length() - 1]].append(idx_c)
+                            rem_c ^= lsb_c
+
+                    rep_cap = MAX_OVERLAP_PEERS + 2
+                    bit_rw_reps: list[list[_SpanRec]] = [[] for _ in range(nb)]
+                    bit_ro_reps: list[list[_SpanRec]] = [[] for _ in range(nb)]
+                    for bit in range(nb):
+                        for cls_list, rep_out in (
+                            (bit_rw_cls[bit], bit_rw_reps[bit]),
+                            (bit_ro_cls[bit], bit_ro_reps[bit]),
+                        ):
+                            seen_rep_nm: set[str] = set()
+                            # Pass 1: 1 rep per distinct class for cross-class diversity.
+                            for ci in cls_list:
+                                if len(rep_out) >= rep_cap:
+                                    break
+                                for rr in m_reps[ci]:
+                                    if rr.name and rr.name not in seen_rep_nm:
+                                        seen_rep_nm.add(rr.name)
+                                        rep_out.append(rr)
+                                        break
+                            # Pass 2: backfill from remaining reps if under cap.
+                            if len(rep_out) < rep_cap:
+                                for ci in cls_list:
+                                    if len(rep_out) >= rep_cap:
+                                        break
+                                    for rr in m_reps[ci]:
+                                        if len(rep_out) >= rep_cap:
+                                            break
+                                        if rr.name and rr.name not in seen_rep_nm:
+                                            seen_rep_nm.add(rr.name)
+                                            rep_out.append(rr)
+
+                    if nb <= 16:
                         full_m = (1 << nb) - 1
                         comp_masks: list[int] = []
                         for cm, _, _ in m_classes:
                             c_val = 0
-                            for idx_b, orig_b in enumerate(bit_positions):
-                                if (cm >> orig_b) & 1:
-                                    c_val |= 1 << idx_b
+                            rem_m = cm
+                            while rem_m:
+                                lsb_m = rem_m & -rem_m
+                                c_val |= 1 << orig_to_bit[lsb_m.bit_length() - 1]
+                                rem_m ^= lsb_m
                             comp_masks.append(c_val)
 
                         sos_rw = [0] * (1 << nb)
@@ -1225,52 +1489,16 @@ def _detect_overlaps_impl(
                                     sos_rw[mask_v] += sos_rw[mask_v ^ step]
                                     sos_ro[mask_v] += sos_ro[mask_v ^ step]
 
-                        # Same-name adjustment per name across all b_masked
-                        by_nm_m: dict[str, list[_SpanRec]] = defaultdict(list)
-                        for r in b_masked:
-                            if r.name:
-                                by_nm_m[r.name].append(r)
-                        same_nm_warn: dict[int, int] = defaultdict(int)
-                        same_nm_info: dict[int, int] = defaultdict(int)
-                        for nm_group in by_nm_m.values():
-                            if len(nm_group) < 2:
-                                continue
-                            for a_i in range(len(nm_group)):
-                                ra = nm_group[a_i]
-                                for b_i in range(a_i + 1, len(nm_group)):
-                                    rb = nm_group[b_i]
-                                    if ra.canon_mask & rb.canon_mask:
-                                        if ra.writable and rb.writable:
-                                            same_nm_warn[ra.pos] += 1
-                                            same_nm_warn[rb.pos] += 1
-                                        else:
-                                            same_nm_info[ra.pos] += 1
-                                            same_nm_info[rb.pos] += 1
-
-                        # Collect per-bit representative pools for O(1) peer lookup.
-                        bit_rw_reps: list[list[_SpanRec]] = [[] for _ in range(nb)]
-                        bit_ro_reps: list[list[_SpanRec]] = [[] for _ in range(nb)]
-                        for idx_c, (_cm, c_rw, _recs) in enumerate(m_classes):
-                            cm_c = comp_masks[idx_c]
-                            target_reps = bit_rw_reps if c_rw else bit_ro_reps
-                            for bit in range(nb):
-                                if (cm_c & (1 << bit)) and len(target_reps[bit]) < MAX_OVERLAP_PEERS + 2:
-                                    for rr in m_reps[idx_c]:
-                                        if len(target_reps[bit]) >= MAX_OVERLAP_PEERS + 2:
-                                            break
-                                        target_reps[bit].append(rr)
-
                         for idx_c, (_cm, c_rw, c_recs) in enumerate(m_classes):
                             cm_c = comp_masks[idx_c]
                             comp = full_m ^ cm_c
                             hit_rw = tot_rw - sos_rw[comp]
                             hit_ro = tot_ro - sos_ro[comp]
-                            # Subtract intra-class count already counted above!
+                            # Subtract intra-class count already counted above.
                             if c_rw:
                                 hit_rw -= len(c_recs)
                             else:
                                 hit_ro -= len(c_recs)
-                            # Subtract cross-class same-name overlaps (intra-class already subtracted)
                             nc_self = m_name_counts[idx_c]
                             for r in c_recs:
                                 intra_sn = (nc_self.get(r.name, 1) - 1) if r.name else 0
@@ -1288,98 +1516,250 @@ def _detect_overlaps_impl(
                                     sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                                 if deg_i > 0:
                                     sym_info_cnt[r.sym_idx] += deg_i
-                                for bit in range(nb):
-                                    if cm_c & (1 << bit):
-                                        if c_rw and deg_w > 0:
+                                need_act = (
+                                    c_rw
+                                    and deg_w > 0
+                                    and len(act_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS
+                                )
+                                need_inf = (
+                                    deg_i > 0
+                                    and len(info_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS
+                                )
+                                if need_act or need_inf:
+                                    rem_p = cm_c
+                                    while rem_p and (need_act or need_inf):
+                                        lsb_p = rem_p & -rem_p
+                                        bit = lsb_p.bit_length() - 1
+                                        if need_act:
                                             _fill_peers_from_pool(r, bit_rw_reps[bit], True)
-                                        if deg_i > 0:
+                                            need_act = len(act_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS
+                                        if need_inf:
                                             _fill_peers_from_pool(r, bit_ro_reps[bit], False)
                                             if not c_rw:
                                                 _fill_peers_from_pool(r, bit_rw_reps[bit], False)
+                                            need_inf = len(info_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS
+                                        rem_p ^= lsb_p
+                    else:
+                        # Exact O(64 * C) per-bit Python big-int bitset computation (>16 active bits).
+                        rw_cls_bits = [0] * 64
+                        ro_cls_bits = [0] * 64
+                        rw_by_sz: dict[int, int] = defaultdict(int)
+                        ro_by_sz: dict[int, int] = defaultdict(int)
+                        for idx_c, (cm_raw, c_rw, c_recs) in enumerate(m_classes):
+                            bit_c = 1 << idx_c
+                            if c_rw:
+                                rw_by_sz[len(c_recs)] |= bit_c
+                                target_bits = rw_cls_bits
+                            else:
+                                ro_by_sz[len(c_recs)] |= bit_c
+                                target_bits = ro_cls_bits
+                            rem_c = cm_raw
+                            while rem_c:
+                                lsb_c = rem_c & -rem_c
+                                target_bits[lsb_c.bit_length() - 1] |= bit_c
+                                rem_c ^= lsb_c
 
-                        # Emit up to 200 cross-class findings per severity via bit buckets.
-                        for bit in range(nb):
-                            if (
-                                len(warn_findings) >= MAX_OVERLAP_FINDINGS
-                                and len(info_findings) >= MAX_OVERLAP_FINDINGS
-                            ):
-                                break
-                            rw_pool = bit_rw_reps[bit]
-                            ro_pool = bit_ro_reps[bit]
-                            if len(warn_findings) < MAX_OVERLAP_FINDINGS:
-                                for a_i in range(len(rw_pool)):
+                        rw_all_single = len(rw_by_sz) == 1 and 1 in rw_by_sz
+                        ro_all_single = len(ro_by_sz) == 1 and 1 in ro_by_sz
+                        rw_sz_items = tuple(rw_by_sz.items())
+                        ro_sz_items = tuple(ro_by_sz.items())
+
+                        for idx_c, (cm_raw, c_rw, c_recs) in enumerate(m_classes):
+                            rw_nbrs = 0
+                            ro_nbrs = 0
+                            rem_c = cm_raw
+                            while rem_c:
+                                lsb_c = rem_c & -rem_c
+                                orig_b = lsb_c.bit_length() - 1
+                                rw_nbrs |= rw_cls_bits[orig_b]
+                                ro_nbrs |= ro_cls_bits[orig_b]
+                                rem_c ^= lsb_c
+                            # Exclude self class (intra-class already counted above).
+                            self_mask = ~(1 << idx_c)
+                            rw_nbrs &= self_mask
+                            ro_nbrs &= self_mask
+
+                            if rw_nbrs == 0:
+                                hit_rw = 0
+                            elif rw_all_single:
+                                hit_rw = rw_nbrs.bit_count()
+                            else:
+                                hit_rw = sum(
+                                    sz * (rw_nbrs & sm).bit_count() for sz, sm in rw_sz_items
+                                )
+                            if ro_nbrs == 0:
+                                hit_ro = 0
+                            elif ro_all_single:
+                                hit_ro = ro_nbrs.bit_count()
+                            else:
+                                hit_ro = sum(
+                                    sz * (ro_nbrs & sm).bit_count() for sz, sm in ro_sz_items
+                                )
+
+                            nc_self = m_name_counts[idx_c]
+                            for r in c_recs:
+                                intra_sn = (nc_self.get(r.name, 1) - 1) if r.name else 0
+                                if c_rw:
+                                    cross_sn_w = max(0, same_nm_warn.get(r.pos, 0) - intra_sn)
+                                    cross_sn_i = same_nm_info.get(r.pos, 0)
+                                    deg_w = max(0, hit_rw - cross_sn_w)
+                                    deg_i = max(0, hit_ro - cross_sn_i)
+                                else:
+                                    cross_sn_i = max(0, same_nm_info.get(r.pos, 0) - intra_sn)
+                                    deg_w = 0
+                                    deg_i = max(0, hit_rw + hit_ro - cross_sn_i)
+                                if deg_w > 0:
+                                    sym_warn_cnt[r.sym_idx] += deg_w
+                                    sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
+                                if deg_i > 0:
+                                    sym_info_cnt[r.sym_idx] += deg_i
+                                need_act = (
+                                    c_rw
+                                    and deg_w > 0
+                                    and len(act_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS
+                                )
+                                need_inf = (
+                                    deg_i > 0
+                                    and len(info_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS
+                                )
+                                if need_act or need_inf:
+                                    rem_p = cm_raw
+                                    while rem_p and (need_act or need_inf):
+                                        lsb_p = rem_p & -rem_p
+                                        bit = orig_to_bit[lsb_p.bit_length() - 1]
+                                        if need_act:
+                                            _fill_peers_from_pool(r, bit_rw_reps[bit], True)
+                                            need_act = len(act_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS
+                                        if need_inf:
+                                            _fill_peers_from_pool(r, bit_ro_reps[bit], False)
+                                            if not c_rw:
+                                                _fill_peers_from_pool(r, bit_rw_reps[bit], False)
+                                            need_inf = len(info_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS
+                                        rem_p ^= lsb_p
+
+                    # Emit deduplicated cross-class findings up to MAX_OVERLAP_FINDINGS per severity.
+                    seen_bit_pairs: set[tuple[int, int]] = set()
+                    for bit in range(nb):
+                        if (
+                            len(warn_findings) >= MAX_OVERLAP_FINDINGS
+                            and len(info_findings) >= MAX_OVERLAP_FINDINGS
+                        ):
+                            break
+                        rw_cls_list = bit_rw_cls[bit]
+                        ro_cls_list = bit_ro_cls[bit]
+
+                        if len(warn_findings) < MAX_OVERLAP_FINDINGS and len(rw_cls_list) >= 2:
+                            for ai in range(len(rw_cls_list)):
+                                if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
+                                    break
+                                ci = rw_cls_list[ai]
+                                recs_i = m_classes[ci][2]
+                                nc_i = m_name_counts[ci]
+                                for bi in range(ai + 1, len(rw_cls_list)):
                                     if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
                                         break
-                                    for b_i in range(a_i + 1, len(rw_pool)):
+                                    cj = rw_cls_list[bi]
+                                    recs_j = m_classes[cj][2]
+                                    nc_j = m_name_counts[cj]
+                                    if (
+                                        len(nc_i) == 1
+                                        and len(nc_j) == 1
+                                        and len(recs_i) == sum(nc_i.values())
+                                        and len(recs_j) == sum(nc_j.values())
+                                        and next(iter(nc_i)) == next(iter(nc_j))
+                                    ):
+                                        continue
+                                    for r1 in recs_i:
                                         if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
                                             break
-                                        if rw_pool[a_i].canon_mask != rw_pool[b_i].canon_mask:
-                                            _emit_finding(rw_pool[a_i], rw_pool[b_i])
-                            if len(info_findings) < MAX_OVERLAP_FINDINGS:
-                                for ra in rw_pool:
-                                    if len(info_findings) >= MAX_OVERLAP_FINDINGS:
-                                        break
-                                    for rb in ro_pool:
-                                        if len(info_findings) >= MAX_OVERLAP_FINDINGS:
-                                            break
-                                        _emit_finding(ra, rb)
-                                for a_i in range(len(ro_pool)):
-                                    if len(info_findings) >= MAX_OVERLAP_FINDINGS:
-                                        break
-                                    for b_i in range(a_i + 1, len(ro_pool)):
-                                        if len(info_findings) >= MAX_OVERLAP_FINDINGS:
-                                            break
-                                        if ro_pool[a_i].canon_mask != ro_pool[b_i].canon_mask:
-                                            _emit_finding(ro_pool[a_i], ro_pool[b_i])
-                    else:
-                        # Hard backstop for >512 distinct masks spanning >16 distinct bits.
-                        checks = 0
-                        for i in range(c_len):
-                            if checks >= _MAX_PATHOLOGICAL_BITMASK_CHECKS:
-                                break
-                            cm1, rw1, recs1 = m_classes[i]
-                            nc1 = m_name_counts[i]
-                            reps1 = m_reps[i]
-                            k1 = len(recs1)
-                            for j in range(i + 1, c_len):
-                                checks += 1
-                                if checks >= _MAX_PATHOLOGICAL_BITMASK_CHECKS:
-                                    break
-                                cm2, rw2, recs2 = m_classes[j]
-                                if (cm1 & cm2) == 0:
-                                    continue
-                                nc2 = m_name_counts[j]
-                                reps2 = m_reps[j]
-                                k2 = len(recs2)
-                                is_warn = rw1 and rw2
-                                for r in recs1:
-                                    deg = k2 - (nc2.get(r.name, 0) if r.name else 0)
-                                    if deg > 0:
-                                        if is_warn:
-                                            sym_warn_cnt[r.sym_idx] += deg
-                                            sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
-                                        else:
-                                            sym_info_cnt[r.sym_idx] += deg
-                                        _fill_peers_from_pool(r, reps2, is_warn)
-                                for r in recs2:
-                                    deg = k1 - (nc1.get(r.name, 0) if r.name else 0)
-                                    if deg > 0:
-                                        if is_warn:
-                                            sym_warn_cnt[r.sym_idx] += deg
-                                            sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
-                                        else:
-                                            sym_info_cnt[r.sym_idx] += deg
-                                        _fill_peers_from_pool(r, reps1, is_warn)
-                                buf = warn_findings if is_warn else info_findings
-                                if len(buf) < MAX_OVERLAP_FINDINGS:
-                                    for r1 in recs1:
-                                        if len(buf) >= MAX_OVERLAP_FINDINGS:
-                                            break
-                                        for r2 in recs2:
-                                            if len(buf) >= MAX_OVERLAP_FINDINGS:
+                                        for r2 in recs_j:
+                                            if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
                                                 break
                                             if r1.name and r1.name == r2.name:
                                                 continue
+                                            pk = (
+                                                (r1.pos, r2.pos)
+                                                if r1.pos < r2.pos
+                                                else (r2.pos, r1.pos)
+                                            )
+                                            if pk in seen_bit_pairs:
+                                                continue
+                                            seen_bit_pairs.add(pk)
+                                            _emit_finding(r1, r2)
+
+                        if len(info_findings) < MAX_OVERLAP_FINDINGS:
+                            for ci in rw_cls_list:
+                                if len(info_findings) >= MAX_OVERLAP_FINDINGS:
+                                    break
+                                recs_i = m_classes[ci][2]
+                                nc_i = m_name_counts[ci]
+                                for cj in ro_cls_list:
+                                    if len(info_findings) >= MAX_OVERLAP_FINDINGS:
+                                        break
+                                    recs_j = m_classes[cj][2]
+                                    nc_j = m_name_counts[cj]
+                                    if (
+                                        len(nc_i) == 1
+                                        and len(nc_j) == 1
+                                        and len(recs_i) == sum(nc_i.values())
+                                        and len(recs_j) == sum(nc_j.values())
+                                        and next(iter(nc_i)) == next(iter(nc_j))
+                                    ):
+                                        continue
+                                    for r1 in recs_i:
+                                        if len(info_findings) >= MAX_OVERLAP_FINDINGS:
+                                            break
+                                        for r2 in recs_j:
+                                            if len(info_findings) >= MAX_OVERLAP_FINDINGS:
+                                                break
+                                            if r1.name and r1.name == r2.name:
+                                                continue
+                                            pk = (
+                                                (r1.pos, r2.pos)
+                                                if r1.pos < r2.pos
+                                                else (r2.pos, r1.pos)
+                                            )
+                                            if pk in seen_bit_pairs:
+                                                continue
+                                            seen_bit_pairs.add(pk)
+                                            _emit_finding(r1, r2)
+
+                            for ai in range(len(ro_cls_list)):
+                                if len(info_findings) >= MAX_OVERLAP_FINDINGS:
+                                    break
+                                ci = ro_cls_list[ai]
+                                recs_i = m_classes[ci][2]
+                                nc_i = m_name_counts[ci]
+                                for bi in range(ai + 1, len(ro_cls_list)):
+                                    if len(info_findings) >= MAX_OVERLAP_FINDINGS:
+                                        break
+                                    cj = ro_cls_list[bi]
+                                    recs_j = m_classes[cj][2]
+                                    nc_j = m_name_counts[cj]
+                                    if (
+                                        len(nc_i) == 1
+                                        and len(nc_j) == 1
+                                        and len(recs_i) == sum(nc_i.values())
+                                        and len(recs_j) == sum(nc_j.values())
+                                        and next(iter(nc_i)) == next(iter(nc_j))
+                                    ):
+                                        continue
+                                    for r1 in recs_i:
+                                        if len(info_findings) >= MAX_OVERLAP_FINDINGS:
+                                            break
+                                        for r2 in recs_j:
+                                            if len(info_findings) >= MAX_OVERLAP_FINDINGS:
+                                                break
+                                            if r1.name and r1.name == r2.name:
+                                                continue
+                                            pk = (
+                                                (r1.pos, r2.pos)
+                                                if r1.pos < r2.pos
+                                                else (r2.pos, r1.pos)
+                                            )
+                                            if pk in seen_bit_pairs:
+                                                continue
+                                            seen_bit_pairs.add(pk)
                                             _emit_finding(r1, r2)
 
             # --- A2: b_masked x b_unmasked (exact span -> unmasked always encloses masked) ---
@@ -1549,13 +1929,28 @@ def _detect_overlaps_impl(
                     if i_c > 0:
                         sym_info_cnt[r.sym_idx] += i_c
 
-                # Precompute compact representative pools per category (preserving cross-link diversity).
+                # Precompute compact representative pools per category (preserving cross-link diversity)
+                # plus per-category link buckets for O(1) cross-link actionable peer filling.
                 cat_reps: list[list[_SpanRec]] = []
+                cat_unlinked: list[list[_SpanRec]] = [[], [], [], []]
+                cat_unlinked_reps: list[list[_SpanRec]] = [[], [], [], []]
+                cat_linked_buckets: list[list[tuple[tuple[str, int], list[_SpanRec], list[_SpanRec]]]] = [
+                    [],
+                    [],
+                    [],
+                    [],
+                ]
                 for c_idx in range(4):
                     seen_nm: set[str] = set()
                     link_seen_cnt: Counter[tuple[str, int]] = Counter()
                     reps_out: list[_SpanRec] = []
+                    c_unl: list[_SpanRec] = []
+                    c_lnk_map: dict[tuple[str, int], list[_SpanRec]] = defaultdict(list)
                     for r in cats[c_idx]:
+                        if r.link:
+                            c_lnk_map[(r.link, r.link_off)].append(r)
+                        else:
+                            c_unl.append(r)
                         if not r.name or r.name in seen_nm:
                             continue
                         lk_key = (r.link, r.link_off)
@@ -1566,8 +1961,14 @@ def _detect_overlaps_impl(
                             link_seen_cnt[lk_key] += 1
                         reps_out.append(r)
                         if len(reps_out) >= (MAX_OVERLAP_PEERS * 2) + 4:
-                            break
+                            continue
                     cat_reps.append(reps_out)
+                    cat_unlinked[c_idx] = c_unl
+                    cat_unlinked_reps[c_idx] = _distinct_name_reps(c_unl)
+                    cat_linked_buckets[c_idx] = [
+                        (lk_k, c_lnk_map[lk_k], _distinct_name_reps(c_lnk_map[lk_k]))
+                        for lk_k in sorted(c_lnk_map.keys())
+                    ]
 
                 link_reps_map: dict[tuple[str, int], list[_SpanRec]] = {
                     lk: _distinct_name_reps(lg)
@@ -1577,19 +1978,69 @@ def _detect_overlaps_impl(
 
                 # Populate bounded peers for b_unmasked.
                 for r in b_unmasked:
-                    if local_warn[r.pos] > 0 and len(act_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS:
+                    lw_r = local_warn[r.pos]
+                    if lw_r > 0 and len(act_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS:
+                        act_target = act_peers_by_sym[r.sym_idx]
+                        before_act = len(act_target)
+                        r_lk_key = (r.link, r.link_off) if r.link else None
                         for c_other in range(4):
                             if not _exact_unmasked_pair_is_warn(r.exact_cat, c_other):
                                 continue
-                            _fill_peers_from_pool(
-                                r,
-                                cat_reps[c_other],
-                                True,
-                                skip_same_link=True,
-                                skip_axis=True,
-                            )
-                            if len(act_peers_by_sym[r.sym_idx]) >= MAX_OVERLAP_PEERS:
+                            if cat_unlinked_reps[c_other]:
+                                _fill_peers_from_pool(
+                                    r,
+                                    cat_unlinked_reps[c_other],
+                                    True,
+                                    skip_same_link=True,
+                                    skip_axis=True,
+                                )
+                            if len(act_target) < MAX_OVERLAP_PEERS:
+                                for lk_k, _grp, lk_reps in cat_linked_buckets[c_other]:
+                                    if r_lk_key is not None and lk_k == r_lk_key:
+                                        continue
+                                    _fill_peers_from_pool(
+                                        r,
+                                        lk_reps,
+                                        True,
+                                        skip_same_link=True,
+                                        skip_axis=True,
+                                    )
+                                    if len(act_target) >= MAX_OVERLAP_PEERS:
+                                        break
+                            if len(act_target) >= MAX_OVERLAP_PEERS:
                                 break
+                        # Fallback: if axis_refs or same-name duplicates exhausted the rep pools,
+                        # scan full non-same-link category buckets so actionable peers are never dropped.
+                        added_act = len(act_target) - before_act
+                        need_act = min(lw_r, MAX_OVERLAP_PEERS)
+                        if len(act_target) < MAX_OVERLAP_PEERS and added_act < need_act:
+                            for c_other in range(4):
+                                if not _exact_unmasked_pair_is_warn(r.exact_cat, c_other):
+                                    continue
+                                if len(cat_unlinked[c_other]) > len(cat_unlinked_reps[c_other]):
+                                    _fill_peers_from_pool(
+                                        r,
+                                        cat_unlinked[c_other],
+                                        True,
+                                        skip_same_link=True,
+                                        skip_axis=True,
+                                    )
+                                if len(act_target) < MAX_OVERLAP_PEERS:
+                                    for lk_k, grp, lk_reps in cat_linked_buckets[c_other]:
+                                        if r_lk_key is not None and lk_k == r_lk_key:
+                                            continue
+                                        if len(grp) > len(lk_reps):
+                                            _fill_peers_from_pool(
+                                                r,
+                                                grp,
+                                                True,
+                                                skip_same_link=True,
+                                                skip_axis=True,
+                                            )
+                                            if len(act_target) >= MAX_OVERLAP_PEERS:
+                                                break
+                                if len(act_target) >= MAX_OVERLAP_PEERS:
+                                    break
                     if local_info[r.pos] > 0 and len(info_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS:
                         if r.link and (r.link, r.link_off) in link_reps_map:
                             _fill_peers_from_pool(
@@ -1598,12 +2049,13 @@ def _detect_overlaps_impl(
                                 False,
                                 only_same_link=True,
                             )
-                        for c_other in range(4):
-                            if _exact_unmasked_pair_is_warn(r.exact_cat, c_other):
-                                continue
-                            _fill_peers_from_pool(r, cat_reps[c_other], False)
-                            if len(info_peers_by_sym[r.sym_idx]) >= MAX_OVERLAP_PEERS:
-                                break
+                        if len(info_peers_by_sym[r.sym_idx]) < MAX_OVERLAP_PEERS:
+                            for c_other in range(4):
+                                if _exact_unmasked_pair_is_warn(r.exact_cat, c_other):
+                                    continue
+                                _fill_peers_from_pool(r, cat_reps[c_other], False)
+                                if len(info_peers_by_sym[r.sym_idx]) >= MAX_OVERLAP_PEERS:
+                                    break
 
                 for ra, rb in axis_exact_pairs:
                     _record_peer_pair(ra, rb, False)
@@ -1679,19 +2131,60 @@ def _detect_overlaps_impl(
                     ) -> None:
                         if not items_a or not items_b or len(warn_findings) >= MAX_OVERLAP_FINDINGS:
                             return
-                        for ri in items_a:
-                            if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
-                                return
-                            for rj in items_b:
+                        unlinked_a = [x for x in items_a if not x.link]
+                        linked_a: dict[tuple[str, int], list[_SpanRec]] = defaultdict(list)
+                        for x in items_a:
+                            if x.link:
+                                linked_a[(x.link, x.link_off)].append(x)
+
+                        unlinked_b = [x for x in items_b if not x.link]
+                        linked_b: dict[tuple[str, int], list[_SpanRec]] = defaultdict(list)
+                        for x in items_b:
+                            if x.link:
+                                linked_b[(x.link, x.link_off)].append(x)
+
+                        def _emit_pair_lists(
+                            la: list[_SpanRec], lb: list[_SpanRec]
+                        ) -> None:
+                            for ri in la:
                                 if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
                                     return
-                                if ri.name and ri.name == rj.name:
-                                    continue
-                                if ri.link and ri.link == rj.link and ri.link_off == rj.link_off:
-                                    continue
-                                if (ri.pos, rj.pos) in seen_axis_exact or (rj.pos, ri.pos) in seen_axis_exact:
-                                    continue
-                                _emit_finding(ri, rj)
+                                for rj in lb:
+                                    if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
+                                        return
+                                    if ri.name and ri.name == rj.name:
+                                        continue
+                                    if (
+                                        (ri.pos, rj.pos) in seen_axis_exact
+                                        or (rj.pos, ri.pos) in seen_axis_exact
+                                    ):
+                                        continue
+                                    _emit_finding(ri, rj)
+
+                        if unlinked_a and unlinked_b:
+                            _emit_pair_lists(unlinked_a, unlinked_b)
+                        if unlinked_a and linked_b and len(warn_findings) < MAX_OVERLAP_FINDINGS:
+                            for kb in sorted(linked_b.keys()):
+                                if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
+                                    return
+                                _emit_pair_lists(unlinked_a, linked_b[kb])
+                        if linked_a and unlinked_b and len(warn_findings) < MAX_OVERLAP_FINDINGS:
+                            for ka in sorted(linked_a.keys()):
+                                if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
+                                    return
+                                _emit_pair_lists(linked_a[ka], unlinked_b)
+                        if linked_a and linked_b and len(warn_findings) < MAX_OVERLAP_FINDINGS:
+                            keys_b = sorted(linked_b.keys())
+                            for ka in sorted(linked_a.keys()):
+                                if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
+                                    return
+                                ga = linked_a[ka]
+                                for kb in keys_b:
+                                    if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
+                                        return
+                                    if ka == kb:
+                                        continue
+                                    _emit_pair_lists(ga, linked_b[kb])
 
                     _emit_warn_same_cat(w_cats[0])
                     _emit_warn_cross_cat(w_cats[0], w_cats[1])
@@ -1807,6 +2300,7 @@ def _detect_overlaps_impl(
             large_same_links: set[str] = {
                 lk for lk, grp in u_by_link.items() if len(grp) > 256
             }
+            large_prefix_link_pairs: set[tuple[str, str]] = set()
             seen_u_subviews: set[tuple[int, int]] = set()
             u_subview_pairs: list[tuple[_SpanRec, _SpanRec]] = []
 
@@ -1892,15 +2386,179 @@ def _detect_overlaps_impl(
                             _apply_u_subview_pair(p_rec, c_rec)
 
             # 2b) Prefix symbol_link strict enclosures (c.link starts with p.link + '.' or '[').
-            for c_rec in u_recs:
-                if not c_rec.link:
-                    continue
-                for p_lk in _parent_link_prefixes(c_rec.link):
-                    parents = u_by_link.get(p_lk)
-                    if not parents:
+            for c_lk, c_list in u_by_link.items():
+                for p_lk in _parent_link_prefixes(c_lk):
+                    p_list = u_by_link.get(p_lk)
+                    if not p_list:
                         continue
-                    for p_rec in parents:
-                        _apply_u_subview_pair(p_rec, c_rec)
+                    if len(p_list) * len(c_list) <= 256:
+                        for p_rec in p_list:
+                            for c_rec in c_list:
+                                _apply_u_subview_pair(p_rec, c_rec)
+                    else:
+                        large_prefix_link_pairs.add((p_lk, c_lk))
+                        p_enc, c_enc = _count_p_encloses_c_mro(p_list, c_list)
+
+                        # Subtract same-name strict enclosures between p_list and c_list.
+                        p_nm_map: dict[str, list[_SpanRec]] = defaultdict(list)
+                        for r in p_list:
+                            if r.name:
+                                p_nm_map[r.name].append(r)
+                        c_nm_map: dict[str, list[_SpanRec]] = defaultdict(list)
+                        for r in c_list:
+                            if r.name:
+                                c_nm_map[r.name].append(r)
+                        for nm, c_ng in c_nm_map.items():
+                            p_ng = p_nm_map.get(nm)
+                            if not p_ng:
+                                continue
+                            sn_p, sn_c = _count_p_encloses_c_mro(p_ng, c_ng)
+                            for pos_k, (cm_s, co_s) in sn_p.items():
+                                cur_m, cur_o = p_enc.get(pos_k, (0, 0))
+                                p_enc[pos_k] = (max(0, cur_m - cm_s), max(0, cur_o - co_s))
+                            for pos_k, (pm_s, po_s) in sn_c.items():
+                                cur_m, cur_o = c_enc.get(pos_k, (0, 0))
+                                c_enc[pos_k] = (max(0, cur_m - pm_s), max(0, cur_o - po_s))
+
+                        has_prefix_enc = False
+                        for p_rec in p_list:
+                            cm, co = p_enc.get(p_rec.pos, (0, 0))
+                            if cm == 0 and co == 0:
+                                continue
+                            has_prefix_enc = True
+                            if p_rec.is_meas_ro:
+                                stag_warn[p_rec.pos] -= cm
+                                stag_err[p_rec.pos] -= co
+                            else:
+                                stag_err[p_rec.pos] -= cm + co
+                            stag_info[p_rec.pos] += cm + co
+                        for c_rec in c_list:
+                            pm, po = c_enc.get(c_rec.pos, (0, 0))
+                            if pm == 0 and po == 0:
+                                continue
+                            has_prefix_enc = True
+                            if c_rec.is_meas_ro:
+                                stag_warn[c_rec.pos] -= pm
+                                stag_err[c_rec.pos] -= po
+                            else:
+                                stag_err[c_rec.pos] -= pm + po
+                            stag_info[c_rec.pos] += pm + po
+
+                        # Bounded O((|P|+|C|) log N) bucketed sweep-line for INFO witnesses & peers.
+                        if has_prefix_enc:
+                            p_bmap: dict[tuple[int, int], list[_SpanRec]] = defaultdict(list)
+                            for r in p_list:
+                                if p_enc.get(r.pos, (0, 0)) != (0, 0):
+                                    p_bmap[(r.start, r.end)].append(r)
+                            c_bmap: dict[tuple[int, int], list[_SpanRec]] = defaultdict(list)
+                            for r in c_list:
+                                if c_enc.get(r.pos, (0, 0)) != (0, 0):
+                                    c_bmap[(r.start, r.end)].append(r)
+
+                            ev_pc: list[tuple[int, int, int, tuple[int, int]]] = []
+                            for k in c_bmap:
+                                ev_pc.append((k[0], -k[1], 0, k))
+                            for k in p_bmap:
+                                ev_pc.append((k[0], -k[1], 1, k))
+                            ev_pc.sort()
+
+                            act_p_exp: list[tuple[int, int]] = []
+                            act_p_max_end: list[tuple[int, int]] = []
+                            act_p_live: dict[int, tuple[list[_SpanRec], list[_SpanRec]]] = {}
+                            p_need_heap: list[tuple[int, int, _SpanRec]] = []
+                            p_need_live: set[int] = set()
+                            p_need_stalls: dict[int, int] = defaultdict(int)
+                            p_bid = 0
+
+                            for s_val, _neg_e, kind, key in ev_pc:
+                                while act_p_exp and act_p_exp[0][0] <= s_val:
+                                    _, exp_id = heapq.heappop(act_p_exp)
+                                    old_p = act_p_live.pop(exp_id, None)
+                                    if old_p is not None:
+                                        for rr in old_p[0]:
+                                            p_need_live.discard(rr.pos)
+
+                                if kind == 1:
+                                    _pb_s, pb_e = key
+                                    pb_recs = p_bmap[key]
+                                    pb_reps = _distinct_name_reps(pb_recs)
+                                    p_bid += 1
+                                    act_p_live[p_bid] = (pb_recs, pb_reps)
+                                    heapq.heappush(act_p_exp, (pb_e, p_bid))
+                                    heapq.heappush(act_p_max_end, (-pb_e, p_bid))
+                                    for rr in pb_recs:
+                                        if len(info_peers_by_sym[rr.sym_idx]) < MAX_OVERLAP_PEERS:
+                                            p_need_live.add(rr.pos)
+                                            heapq.heappush(p_need_heap, (-pb_e, rr.pos, rr))
+                                else:
+                                    _cb_s, cb_e = key
+                                    cb_recs = c_bmap[key]
+                                    cb_reps = _distinct_name_reps(cb_recs)
+
+                                    # Pop enclosing active P buckets (highest end first) until findings & reps satisfied.
+                                    popped_p: list[tuple[int, int]] = []
+                                    enc_p_reps: list[_SpanRec] = []
+                                    enc_p_names: set[str] = set()
+                                    rep_limit = MAX_OVERLAP_PEERS + 2
+                                    while act_p_max_end and -act_p_max_end[0][0] >= cb_e:
+                                        neg_pe, bid = heapq.heappop(act_p_max_end)
+                                        p_entry = act_p_live.get(bid)
+                                        if p_entry is None:
+                                            continue
+                                        popped_p.append((neg_pe, bid))
+                                        pb_recs_live, pb_reps_live = p_entry
+                                        if len(info_findings) < MAX_OVERLAP_FINDINGS:
+                                            for rp in pb_recs_live:
+                                                if len(info_findings) >= MAX_OVERLAP_FINDINGS:
+                                                    break
+                                                for rc in cb_recs:
+                                                    if len(info_findings) >= MAX_OVERLAP_FINDINGS:
+                                                        break
+                                                    if rp.name and rp.name == rc.name:
+                                                        continue
+                                                    _emit_finding(rp, rc)
+                                        if len(enc_p_reps) < rep_limit:
+                                            for rp in pb_reps_live:
+                                                if rp.name and rp.name not in enc_p_names:
+                                                    enc_p_names.add(rp.name)
+                                                    enc_p_reps.append(rp)
+                                                    if len(enc_p_reps) >= rep_limit:
+                                                        break
+                                        if (
+                                            len(info_findings) >= MAX_OVERLAP_FINDINGS
+                                            and len(enc_p_reps) >= rep_limit
+                                        ):
+                                            break
+                                    for item_p in popped_p:
+                                        heapq.heappush(act_p_max_end, item_p)
+
+                                    if enc_p_reps:
+                                        for rc in cb_recs:
+                                            _fill_peers_from_pool(rc, enc_p_reps, False)
+
+                                    if cb_reps:
+                                        repush_need: list[tuple[int, int, _SpanRec]] = []
+                                        while p_need_heap and -p_need_heap[0][0] >= cb_e:
+                                            neg_pe, r_pos, pr = heapq.heappop(p_need_heap)
+                                            if r_pos not in p_need_live:
+                                                continue
+                                            if len(info_peers_by_sym[pr.sym_idx]) >= MAX_OVERLAP_PEERS:
+                                                p_need_live.discard(r_pos)
+                                                continue
+                                            before_i = len(info_peers_by_sym[pr.sym_idx])
+                                            _fill_peers_from_pool(pr, cb_reps, False)
+                                            after_i = len(info_peers_by_sym[pr.sym_idx])
+                                            if after_i >= MAX_OVERLAP_PEERS:
+                                                p_need_live.discard(r_pos)
+                                            else:
+                                                if after_i == before_i:
+                                                    p_need_stalls[r_pos] += 1
+                                                if p_need_stalls[r_pos] < 64:
+                                                    repush_need.append((neg_pe, r_pos, pr))
+                                                else:
+                                                    p_need_live.discard(r_pos)
+                                        for item_n in repush_need:
+                                            heapq.heappush(p_need_heap, item_n)
 
             # 2c) Referenced axis strict enclosures (c.name in p.axis_refs).
             for p_rec in u_recs:
@@ -1911,12 +2569,11 @@ def _detect_overlaps_impl(
                     if not targets:
                         continue
                     for c_rec in targets:
-                        if (
-                            p_rec.link
-                            and p_rec.link == c_rec.link
-                            and p_rec.link in large_same_links
-                        ):
-                            continue  # already counted by Fenwick for large_same_links
+                        if p_rec.link and c_rec.link:
+                            if p_rec.link == c_rec.link and p_rec.link in large_same_links:
+                                continue  # already counted by Fenwick for large_same_links
+                            if (p_rec.link, c_rec.link) in large_prefix_link_pairs:
+                                continue  # already counted by Fenwick for large_prefix_link_pairs
                         _apply_u_subview_pair(p_rec, c_rec)
 
             # Commit exact U x U staggered counts and actionable codes.
@@ -1949,10 +2606,31 @@ def _detect_overlaps_impl(
                     u_bucket_map[(r.start, r.end)].append(r)
                 u_bucket_keys = sorted(u_bucket_map.keys())
 
-                # Per-bucket precomputed slices.
+                # Per-bucket precomputed slices:
+                # (start, end, recs, diverse_reps, by_link, has_axis_or_trunc_links).
                 expire_b: list[tuple[int, int]] = []  # (end, b_idx)
-                active_other_b: dict[int, tuple[list[_SpanRec], list[_SpanRec]]] = {}
-                active_mro_b: dict[int, tuple[list[_SpanRec], list[_SpanRec]]] = {}
+                active_other_b: dict[
+                    int,
+                    tuple[
+                        int,
+                        int,
+                        list[_SpanRec],
+                        list[_SpanRec],
+                        dict[str, list[_SpanRec]],
+                        bool,
+                    ],
+                ] = {}
+                active_mro_b: dict[
+                    int,
+                    tuple[
+                        int,
+                        int,
+                        list[_SpanRec],
+                        list[_SpanRec],
+                        dict[str, list[_SpanRec]],
+                        bool,
+                    ],
+                ] = {}
                 # Active symbols still needing actionable peers (each visited <= 16 times).
                 active_needs_from_any: dict[int, _SpanRec] = {}
                 active_needs_from_other: dict[int, _SpanRec] = {}
@@ -1966,18 +2644,30 @@ def _detect_overlaps_impl(
                         _, exp_bi = heapq.heappop(expire_b)
                         old_other = active_other_b.pop(exp_bi, None)
                         if old_other is not None:
-                            for rr in old_other[0]:
+                            for rr in old_other[2]:
                                 active_needs_from_any.pop(rr.pos, None)
                         old_mro = active_mro_b.pop(exp_bi, None)
                         if old_mro is not None:
-                            for rr in old_mro[0]:
+                            for rr in old_mro[2]:
                                 active_needs_from_other.pop(rr.pos, None)
                                 active_needs_from_mro.pop(rr.pos, None)
 
                     cur_other = [r for r in b_recs if not r.is_meas_ro]
                     cur_mro = [r for r in b_recs if r.is_meas_ro]
-                    cur_other_reps = _distinct_name_reps(cur_other)
-                    cur_mro_reps = _distinct_name_reps(cur_mro)
+                    cur_other_reps, cur_other_trunc = _diverse_link_reps(cur_other)
+                    cur_mro_reps, cur_mro_trunc = _diverse_link_reps(cur_mro)
+                    cur_other_by_link: dict[str, list[_SpanRec]] = defaultdict(list)
+                    for r in cur_other:
+                        cur_other_by_link[r.link].append(r)
+                    cur_mro_by_link: dict[str, list[_SpanRec]] = defaultdict(list)
+                    for r in cur_mro:
+                        cur_mro_by_link[r.link].append(r)
+                    cur_other_full_fallback = cur_other_trunc or any(
+                        r.axis_refs for r in cur_other
+                    )
+                    cur_mro_full_fallback = cur_mro_trunc or any(
+                        r.axis_refs for r in cur_mro
+                    )
 
                     def _is_u_subview_or_dup(ra: _SpanRec, rb: _SpanRec) -> bool:
                         if ra.name and ra.name == rb.name:
@@ -1985,69 +2675,98 @@ def _detect_overlaps_impl(
                         pk = (ra.pos, rb.pos) if ra.pos < rb.pos else (rb.pos, ra.pos)
                         if pk in seen_u_subviews:
                             return True
-                        if ra.link and ra.link == rb.link and ra.link in large_same_links:
-                            if (ra.start <= rb.start and rb.end <= ra.end) or (
-                                rb.start <= ra.start and ra.end <= rb.end
-                            ):
-                                return True
+                        if ra.link and rb.link:
+                            if ra.link == rb.link and ra.link in large_same_links:
+                                if (ra.start <= rb.start and rb.end <= ra.end) or (
+                                    rb.start <= ra.start and ra.end <= rb.end
+                                ):
+                                    return True
+                            elif large_prefix_link_pairs:
+                                if (
+                                    (ra.link, rb.link) in large_prefix_link_pairs
+                                    and ra.start <= rb.start
+                                    and rb.end <= ra.end
+                                ) or (
+                                    (rb.link, ra.link) in large_prefix_link_pairs
+                                    and rb.start <= ra.start
+                                    and ra.end <= rb.end
+                                ):
+                                    return True
                         return False
 
-                    # 1) Emit bounded ERROR findings (other x active_all, mro x active_other).
-                    if len(err_findings) < MAX_OVERLAP_FINDINGS:
-                        if cur_other:
-                            for act_dict in (active_other_b, active_mro_b):
-                                for act_recs, _ in act_dict.values():
-                                    if len(err_findings) >= MAX_OVERLAP_FINDINGS:
-                                        break
-                                    for ra in cur_other:
-                                        if len(err_findings) >= MAX_OVERLAP_FINDINGS:
-                                            break
-                                        if stag_err.get(ra.pos, 0) <= 0:
+                    def _emit_b1_bucket_findings(
+                        cur_link_map: dict[str, list[_SpanRec]],
+                        act_dict: dict[
+                            int,
+                            tuple[
+                                int,
+                                int,
+                                list[_SpanRec],
+                                list[_SpanRec],
+                                dict[str, list[_SpanRec]],
+                                bool,
+                            ],
+                        ],
+                        finding_buf: list[AuditFinding],
+                        eligible_cnt: dict[int, int],
+                    ) -> None:
+                        if not cur_link_map or len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                            return
+                        for act_s, act_e, _ar, _areps, act_link_map, _ in act_dict.values():
+                            if len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                                return
+                            act_enc_cur = act_s <= b_start and b_end <= act_e
+                            cur_enc_act = b_start <= act_s and act_e <= b_end
+                            for c_lk, c_grp in cur_link_map.items():
+                                if len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                                    return
+                                for a_lk, a_grp in act_link_map.items():
+                                    if len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                                        return
+                                    if c_lk and a_lk:
+                                        if act_enc_cur and _is_struct_subview_link(a_lk, c_lk):
                                             continue
-                                        for rb in act_recs:
-                                            if len(err_findings) >= MAX_OVERLAP_FINDINGS:
-                                                break
+                                        if cur_enc_act and _is_struct_subview_link(c_lk, a_lk):
+                                            continue
+                                    for ra in c_grp:
+                                        if len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                                            return
+                                        if eligible_cnt.get(ra.pos, 0) <= 0:
+                                            continue
+                                        for rb in a_grp:
+                                            if len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                                                return
                                             if _is_u_subview_or_dup(ra, rb):
                                                 continue
                                             _emit_finding(ra, rb)
-                        if cur_mro and len(err_findings) < MAX_OVERLAP_FINDINGS:
-                            for act_recs, _ in active_other_b.values():
-                                if len(err_findings) >= MAX_OVERLAP_FINDINGS:
-                                    break
-                                for ra in cur_mro:
-                                    if len(err_findings) >= MAX_OVERLAP_FINDINGS:
-                                        break
-                                    if stag_err.get(ra.pos, 0) <= 0:
-                                        continue
-                                    for rb in act_recs:
-                                        if len(err_findings) >= MAX_OVERLAP_FINDINGS:
-                                            break
-                                        if _is_u_subview_or_dup(ra, rb):
-                                            continue
-                                        _emit_finding(ra, rb)
+
+                    # 1) Emit bounded ERROR findings (other x active_all, mro x active_other).
+                    if len(err_findings) < MAX_OVERLAP_FINDINGS:
+                        if cur_other_by_link:
+                            _emit_b1_bucket_findings(
+                                cur_other_by_link, active_other_b, err_findings, stag_err
+                            )
+                            _emit_b1_bucket_findings(
+                                cur_other_by_link, active_mro_b, err_findings, stag_err
+                            )
+                        if cur_mro_by_link and len(err_findings) < MAX_OVERLAP_FINDINGS:
+                            _emit_b1_bucket_findings(
+                                cur_mro_by_link, active_other_b, err_findings, stag_err
+                            )
 
                     # 2) Emit bounded WARNING findings (mro x active_mro).
-                    if cur_mro and len(warn_findings) < MAX_OVERLAP_FINDINGS:
-                        for act_recs, _ in active_mro_b.values():
-                            if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
-                                break
-                            for ra in cur_mro:
-                                if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
-                                    break
-                                if stag_warn.get(ra.pos, 0) <= 0:
-                                    continue
-                                for rb in act_recs:
-                                    if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
-                                        break
-                                    if _is_u_subview_or_dup(ra, rb):
-                                        continue
-                                    _emit_finding(ra, rb)
+                    if cur_mro_by_link and len(warn_findings) < MAX_OVERLAP_FINDINGS:
+                        _emit_b1_bucket_findings(
+                            cur_mro_by_link, active_mro_b, warn_findings, stag_warn
+                        )
 
                     # 3) Feed current bucket reps to active symbols still needing actionable peers.
                     if cur_other_reps or cur_mro_reps:
                         all_cur_reps = [*cur_other_reps, *cur_mro_reps]
+                        all_cur_fallback = cur_other_full_fallback or cur_mro_full_fallback
                         done_any: list[int] = []
                         for pos_k, act_r in active_needs_from_any.items():
+                            before_a = len(act_peers_by_sym[act_r.sym_idx])
                             for cand in all_cur_reps:
                                 if _is_u_subview_or_dup(act_r, cand):
                                     continue
@@ -2055,12 +2774,26 @@ def _detect_overlaps_impl(
                                 if len(act_peers_by_sym[act_r.sym_idx]) >= MAX_OVERLAP_PEERS:
                                     done_any.append(pos_k)
                                     break
+                            if (
+                                len(act_peers_by_sym[act_r.sym_idx]) < MAX_OVERLAP_PEERS
+                                and len(act_peers_by_sym[act_r.sym_idx]) == before_a
+                                and len(b_recs) > len(all_cur_reps)
+                                and (all_cur_fallback or bool(act_r.axis_refs))
+                            ):
+                                for cand in b_recs:
+                                    if _is_u_subview_or_dup(act_r, cand):
+                                        continue
+                                    _record_peer_pair(act_r, cand, True)
+                                    if len(act_peers_by_sym[act_r.sym_idx]) >= MAX_OVERLAP_PEERS:
+                                        done_any.append(pos_k)
+                                        break
                         for pos_k in done_any:
                             active_needs_from_any.pop(pos_k, None)
 
                     if cur_other_reps:
                         done_mo: list[int] = []
                         for pos_k, act_r in active_needs_from_other.items():
+                            before_o = len(act_peers_by_sym[act_r.sym_idx])
                             for cand in cur_other_reps:
                                 if _is_u_subview_or_dup(act_r, cand):
                                     continue
@@ -2068,6 +2801,19 @@ def _detect_overlaps_impl(
                                 if len(act_peers_by_sym[act_r.sym_idx]) >= MAX_OVERLAP_PEERS:
                                     done_mo.append(pos_k)
                                     break
+                            if (
+                                len(act_peers_by_sym[act_r.sym_idx]) < MAX_OVERLAP_PEERS
+                                and len(act_peers_by_sym[act_r.sym_idx]) == before_o
+                                and len(cur_other) > len(cur_other_reps)
+                                and (cur_other_full_fallback or bool(act_r.axis_refs))
+                            ):
+                                for cand in cur_other:
+                                    if _is_u_subview_or_dup(act_r, cand):
+                                        continue
+                                    _record_peer_pair(act_r, cand, True)
+                                    if len(act_peers_by_sym[act_r.sym_idx]) >= MAX_OVERLAP_PEERS:
+                                        done_mo.append(pos_k)
+                                        break
                         for pos_k in done_mo:
                             active_needs_from_other.pop(pos_k, None)
                             active_needs_from_mro.pop(pos_k, None)
@@ -2075,6 +2821,7 @@ def _detect_overlaps_impl(
                     if cur_mro_reps:
                         done_mm: list[int] = []
                         for pos_k, act_r in active_needs_from_mro.items():
+                            before_m = len(act_peers_by_sym[act_r.sym_idx])
                             for cand in cur_mro_reps:
                                 if _is_u_subview_or_dup(act_r, cand):
                                     continue
@@ -2082,71 +2829,104 @@ def _detect_overlaps_impl(
                                 if len(act_peers_by_sym[act_r.sym_idx]) >= MAX_OVERLAP_PEERS:
                                     done_mm.append(pos_k)
                                     break
+                            if (
+                                len(act_peers_by_sym[act_r.sym_idx]) < MAX_OVERLAP_PEERS
+                                and len(act_peers_by_sym[act_r.sym_idx]) == before_m
+                                and len(cur_mro) > len(cur_mro_reps)
+                                and (cur_mro_full_fallback or bool(act_r.axis_refs))
+                            ):
+                                for cand in cur_mro:
+                                    if _is_u_subview_or_dup(act_r, cand):
+                                        continue
+                                    _record_peer_pair(act_r, cand, True)
+                                    if len(act_peers_by_sym[act_r.sym_idx]) >= MAX_OVERLAP_PEERS:
+                                        done_mm.append(pos_k)
+                                        break
                         for pos_k in done_mm:
                             active_needs_from_mro.pop(pos_k, None)
                             active_needs_from_other.pop(pos_k, None)
 
-                    # 4) Top up current bucket symbols from active buckets (bounded checks per symbol).
+                    # 4) Top up current bucket symbols from active buckets without letting
+                    # skipped subviews/duplicates exhaust the actionable check budget.
+                    def _top_up_from_active(
+                        ra: _SpanRec,
+                        act_dicts: tuple[
+                            dict[
+                                int,
+                                tuple[
+                                    int,
+                                    int,
+                                    list[_SpanRec],
+                                    list[_SpanRec],
+                                    dict[str, list[_SpanRec]],
+                                    bool,
+                                ],
+                            ],
+                            ...,
+                        ],
+                    ) -> None:
+                        checked_act = 0
+                        for act_dict in act_dicts:
+                            for _as, _ae, act_recs, act_reps, _al, has_fallback in act_dict.values():
+                                before_b = len(act_peers_by_sym[ra.sym_idx])
+                                for cand in act_reps:
+                                    if _is_u_subview_or_dup(ra, cand):
+                                        continue
+                                    checked_act += 1
+                                    _record_peer_pair(ra, cand, True)
+                                    if (
+                                        len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS
+                                        or checked_act >= 32
+                                    ):
+                                        return
+                                if (
+                                    len(act_peers_by_sym[ra.sym_idx]) == before_b
+                                    and len(act_recs) > len(act_reps)
+                                    and (has_fallback or bool(ra.axis_refs))
+                                ):
+                                    for cand in act_recs:
+                                        if _is_u_subview_or_dup(ra, cand):
+                                            continue
+                                        checked_act += 1
+                                        _record_peer_pair(ra, cand, True)
+                                        if (
+                                            len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS
+                                            or checked_act >= 32
+                                        ):
+                                            return
+
                     for ra in cur_other:
                         if stag_err.get(ra.pos, 0) <= 0:
                             continue
                         if len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS:
                             continue
-                        checked = 0
-                        for act_dict in (active_other_b, active_mro_b):
-                            for _, act_reps in act_dict.values():
-                                for cand in act_reps:
-                                    checked += 1
-                                    if not _is_u_subview_or_dup(ra, cand):
-                                        _record_peer_pair(ra, cand, True)
-                                    if (
-                                        len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS
-                                        or checked >= 32
-                                    ):
-                                        break
-                                if (
-                                    len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS
-                                    or checked >= 32
-                                ):
-                                    break
-                            if (
-                                len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS
-                                or checked >= 32
-                            ):
-                                break
+                        _top_up_from_active(ra, (active_other_b, active_mro_b))
 
                     for ra in cur_mro:
-                        if stag_err.get(ra.pos, 0) <= 0 and stag_warn.get(ra.pos, 0) <= 0:
+                        has_e = stag_err.get(ra.pos, 0) > 0
+                        has_w = stag_warn.get(ra.pos, 0) > 0
+                        if not (has_e or has_w):
                             continue
                         if len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS:
                             continue
-                        checked = 0
-                        for act_dict in (active_other_b, active_mro_b):
-                            for _, act_reps in act_dict.values():
-                                for cand in act_reps:
-                                    checked += 1
-                                    if not _is_u_subview_or_dup(ra, cand):
-                                        _record_peer_pair(ra, cand, True)
-                                    if (
-                                        len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS
-                                        or checked >= 32
-                                    ):
-                                        break
-                                if (
-                                    len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS
-                                    or checked >= 32
-                                ):
-                                    break
-                            if (
-                                len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS
-                                or checked >= 32
-                            ):
-                                break
+                        if has_e and has_w:
+                            _top_up_from_active(ra, (active_other_b, active_mro_b))
+                        elif has_e:
+                            _top_up_from_active(ra, (active_other_b,))
+                        else:
+                            _top_up_from_active(ra, (active_mro_b,))
 
                     # 5) Register current bucket as active.
                     heapq.heappush(expire_b, (b_end, b_idx))
                     if cur_other:
-                        active_other_b[b_idx] = (cur_other, cur_other_reps)
+                        active_other_b[b_idx] = (
+                            b_start,
+                            b_end,
+                            cur_other,
+                            cur_other_reps,
+                            cur_other_by_link,
+                            cur_other_full_fallback,
+                        )
                         for ra in cur_other:
                             if (
                                 stag_err.get(ra.pos, 0) > 0
@@ -2154,7 +2934,14 @@ def _detect_overlaps_impl(
                             ):
                                 active_needs_from_any[ra.pos] = ra
                     if cur_mro:
-                        active_mro_b[b_idx] = (cur_mro, cur_mro_reps)
+                        active_mro_b[b_idx] = (
+                            b_start,
+                            b_end,
+                            cur_mro,
+                            cur_mro_reps,
+                            cur_mro_by_link,
+                            cur_mro_full_fallback,
+                        )
                         for ra in cur_mro:
                             if len(act_peers_by_sym[ra.sym_idx]) >= MAX_OVERLAP_PEERS:
                                 continue
@@ -2208,15 +2995,20 @@ def _detect_overlaps_impl(
                 )
 
             mm_checks = 0
+            mm_hit_cap = False
             for s1 in sorted(m_by_start.keys()):
-                if mm_checks >= _MAX_PATHOLOGICAL_BITMASK_CHECKS:
+                if mm_hit_cap:
                     break
                 list1 = m_by_start[s1]
                 for s2 in range(s1, s1 + 8):
+                    if mm_hit_cap:
+                        break
                     list2 = m_by_start.get(s2)
                     if not list2:
                         continue
                     for idx1, c1 in enumerate(list1):
+                        if mm_hit_cap:
+                            break
                         ms1, me1, bb1, rw1, _mro1, recs1, nc1, reps1 = c1
                         start_j = idx1 + 1 if s2 == s1 else 0
                         for idx2 in range(start_j, len(list2)):
@@ -2227,6 +3019,7 @@ def _detect_overlaps_impl(
                                 continue
                             mm_checks += 1
                             if mm_checks >= _MAX_PATHOLOGICAL_BITMASK_CHECKS:
+                                mm_hit_cap = True
                                 break
                             if not any(
                                 (bb1[a] & bb2[a]) != 0 for a in bb1 if a in bb2
@@ -2502,8 +3295,9 @@ def _detect_overlaps_impl(
                     u_span_buckets[(r.start, r.end)].append(r)
 
                 mu_checks = 0
+                mu_hit_cap = False
                 for (us, ue), ub_recs in sorted(u_span_buckets.items()):
-                    if mu_checks >= _MAX_PATHOLOGICAL_BITMASK_CHECKS:
+                    if mu_hit_cap:
                         break
                     candidate_m_starts: set[int] = set(range(us - 7, us + 1))
                     candidate_m_starts.update(range(ue - 7, ue))
@@ -2516,6 +3310,8 @@ def _detect_overlaps_impl(
                     ub_other_reps = _distinct_name_reps(ub_other)
 
                     for cand_ms in sorted(candidate_m_starts):
+                        if mu_hit_cap:
+                            break
                         m_list = m_by_start.get(cand_ms)
                         if not m_list:
                             continue
@@ -2527,6 +3323,7 @@ def _detect_overlaps_impl(
                                 continue
                             mu_checks += 1
                             if mu_checks >= _MAX_PATHOLOGICAL_BITMASK_CHECKS:
+                                mu_hit_cap = True
                                 break
                             # Disjoint bits against unmasked [us, ue) -> CLEAN!
                             if not any(us <= b_addr < ue for b_addr in m_bb):
@@ -2596,31 +3393,84 @@ def _detect_overlaps_impl(
                                 sv_u_mro_cnt = Counter()
 
                             k_m = len(m_eq_recs)
+
+                            def _fill_b4_act_peers(
+                                src: _SpanRec,
+                                reps_pool: list[_SpanRec],
+                                full_pool: list[_SpanRec],
+                                *,
+                                src_is_m: bool,
+                                has_subview: bool,
+                            ) -> None:
+                                target = act_peers_by_sym[src.sym_idx]
+                                if len(target) >= MAX_OVERLAP_PEERS:
+                                    return
+                                if not subview_m_u:
+                                    _fill_peers_from_pool(src, reps_pool, True)
+                                    return
+                                pools = (
+                                    (reps_pool, full_pool)
+                                    if (has_subview and len(full_pool) > len(reps_pool))
+                                    else (reps_pool,)
+                                )
+                                for pool in pools:
+                                    for cand in pool:
+                                        if cand.pos == src.pos:
+                                            continue
+                                        if src.name and src.name == cand.name:
+                                            continue
+                                        if not cand.name or cand.name in target:
+                                            continue
+                                        sv_key = (
+                                            (src.pos, cand.pos)
+                                            if src_is_m
+                                            else (cand.pos, src.pos)
+                                        )
+                                        if sv_key in subview_m_u:
+                                            continue
+                                        target.add(cand.name)
+                                        if len(target) >= MAX_OVERLAP_PEERS:
+                                            return
+
                             # Remaining non-subview pairs:
                             # (m_eq_recs [mmro], ub_mro) -> WARNING ADDR_OVERLAP_PARTIAL_MEAS
                             # All other non-subview -> ERROR ADDR_OVERLAP_PARTIAL
                             if mmro:
                                 if ub_mro:
                                     for rm in m_eq_recs:
+                                        sv_m_mro = sv_m_mro_cnt.get(rm.pos, 0)
                                         deg = (
                                             len(ub_mro)
                                             - (ub_mro_nc.get(rm.name, 0) if rm.name else 0)
-                                            - sv_m_mro_cnt.get(rm.pos, 0)
+                                            - sv_m_mro
                                         )
                                         if deg > 0:
                                             sym_warn_cnt[rm.sym_idx] += deg
                                             sym_codes[rm.sym_idx].add("ADDR_OVERLAP_PARTIAL_MEAS")
-                                            _fill_peers_from_pool(rm, ub_mro_reps, True)
+                                            _fill_b4_act_peers(
+                                                rm,
+                                                ub_mro_reps,
+                                                ub_mro,
+                                                src_is_m=True,
+                                                has_subview=sv_m_mro > 0,
+                                            )
                                     for ru in ub_mro:
+                                        sv_u_mro = sv_u_mro_cnt.get(ru.pos, 0)
                                         deg = (
                                             k_m
                                             - (m_nc.get(ru.name, 0) if ru.name else 0)
-                                            - sv_u_mro_cnt.get(ru.pos, 0)
+                                            - sv_u_mro
                                         )
                                         if deg > 0:
                                             sym_warn_cnt[ru.sym_idx] += deg
                                             sym_codes[ru.sym_idx].add("ADDR_OVERLAP_PARTIAL_MEAS")
-                                            _fill_peers_from_pool(ru, m_reps, True)
+                                            _fill_b4_act_peers(
+                                                ru,
+                                                m_reps,
+                                                m_eq_recs,
+                                                src_is_m=False,
+                                                has_subview=sv_u_mro > 0,
+                                            )
                                     if len(warn_findings) < MAX_OVERLAP_FINDINGS:
                                         for rm in m_eq_recs:
                                             if len(warn_findings) >= MAX_OVERLAP_FINDINGS:
@@ -2642,17 +3492,30 @@ def _detect_overlaps_impl(
                                         if deg > 0:
                                             sym_err_cnt[rm.sym_idx] += deg
                                             sym_codes[rm.sym_idx].add("ADDR_OVERLAP_PARTIAL")
-                                            _fill_peers_from_pool(rm, ub_other_reps, True)
+                                            _fill_b4_act_peers(
+                                                rm,
+                                                ub_other_reps,
+                                                ub_other,
+                                                src_is_m=True,
+                                                has_subview=sv_other > 0,
+                                            )
                                     for ru in ub_other:
+                                        sv_u = sv_u_cnt.get(ru.pos, 0)
                                         deg = (
                                             k_m
                                             - (m_nc.get(ru.name, 0) if ru.name else 0)
-                                            - sv_u_cnt.get(ru.pos, 0)
+                                            - sv_u
                                         )
                                         if deg > 0:
                                             sym_err_cnt[ru.sym_idx] += deg
                                             sym_codes[ru.sym_idx].add("ADDR_OVERLAP_PARTIAL")
-                                            _fill_peers_from_pool(ru, m_reps, True)
+                                            _fill_b4_act_peers(
+                                                ru,
+                                                m_reps,
+                                                m_eq_recs,
+                                                src_is_m=False,
+                                                has_subview=sv_u > 0,
+                                            )
                                     if len(err_findings) < MAX_OVERLAP_FINDINGS:
                                         for rm in m_eq_recs:
                                             if len(err_findings) >= MAX_OVERLAP_FINDINGS:
@@ -2668,25 +3531,39 @@ def _detect_overlaps_impl(
                                 ub_all_nc = ub_mro_nc + ub_other_nc
                                 ub_all_reps = _distinct_name_reps(ub_recs)
                                 for rm in m_eq_recs:
+                                    sv_m = sv_m_cnt.get(rm.pos, 0)
                                     deg = (
                                         len(ub_recs)
                                         - (ub_all_nc.get(rm.name, 0) if rm.name else 0)
-                                        - sv_m_cnt.get(rm.pos, 0)
+                                        - sv_m
                                     )
                                     if deg > 0:
                                         sym_err_cnt[rm.sym_idx] += deg
                                         sym_codes[rm.sym_idx].add("ADDR_OVERLAP_PARTIAL")
-                                        _fill_peers_from_pool(rm, ub_all_reps, True)
+                                        _fill_b4_act_peers(
+                                            rm,
+                                            ub_all_reps,
+                                            ub_recs,
+                                            src_is_m=True,
+                                            has_subview=sv_m > 0,
+                                        )
                                 for ru in ub_recs:
+                                    sv_u = sv_u_cnt.get(ru.pos, 0)
                                     deg = (
                                         k_m
                                         - (m_nc.get(ru.name, 0) if ru.name else 0)
-                                        - sv_u_cnt.get(ru.pos, 0)
+                                        - sv_u
                                     )
                                     if deg > 0:
                                         sym_err_cnt[ru.sym_idx] += deg
                                         sym_codes[ru.sym_idx].add("ADDR_OVERLAP_PARTIAL")
-                                        _fill_peers_from_pool(ru, m_reps, True)
+                                        _fill_b4_act_peers(
+                                            ru,
+                                            m_reps,
+                                            m_eq_recs,
+                                            src_is_m=False,
+                                            has_subview=sv_u > 0,
+                                        )
                                 if len(err_findings) < MAX_OVERLAP_FINDINGS:
                                     for rm in m_eq_recs:
                                         if len(err_findings) >= MAX_OVERLAP_FINDINGS:
@@ -2965,12 +3842,17 @@ def audit_a2l_data(
         if is_disjoint or sc < 2:
             continue
 
+        # Exclude zero/negative-length segments from SEGMENT_OVERLAP counting & emission.
+        pos_indices = [i for i in s_indices if seg_bases[i] < seg_ends[i]]
+        if len(pos_indices) < 2:
+            continue
+
         # Exact non-mirror overlapping segment pairs in O(S log S).
-        all_iv = [(seg_bases[i], seg_ends[i]) for i in s_indices]
+        all_iv = [(seg_bases[i], seg_ends[i]) for i in pos_indices]
         total_ov = _count_overlapping_pairs(all_iv)
         non_none_iv: list[tuple[int, int]] = []
         by_off_iv: dict[int, list[tuple[int, int]]] = defaultdict(list)
-        for i in s_indices:
+        for i in pos_indices:
             off = seg_offsets[i]
             if off is not None:
                 iv = (seg_bases[i], seg_ends[i])
@@ -2985,12 +3867,36 @@ def audit_a2l_data(
             scope_ov = total_ov
         total_seg_overlap_pairs += scope_ov
 
-        # Emit up to MAX_OVERLAP_FINDINGS WARNING SEGMENT_OVERLAP findings via bounded sweep.
+        # Emit up to MAX_OVERLAP_FINDINGS WARNING SEGMENT_OVERLAP findings via
+        # O(S log S) offset-partitioned sweep (zero skipped distinct-mirror checks).
         if scope_ov > 0 and seg_overlap_emitted < MAX_OVERLAP_FINDINGS:
             exp_heap: list[tuple[int, int]] = []
-            active_segs: list[int] = []
-            active_set: set[int] = set()
-            for cur_i in s_indices:
+            active_none: dict[int, None] = {}
+            active_by_off: dict[int, dict[int, None]] = {}
+
+            def _emit_seg_ov(cur_i_arg: int, act_i_arg: int) -> None:
+                nonlocal seg_overlap_emitted
+                cur_b = seg_bases[cur_i_arg]
+                cur_e = seg_ends[cur_i_arg]
+                ov_bytes = min(cur_e, seg_ends[act_i_arg]) - max(cur_b, seg_bases[act_i_arg])
+                findings.append(
+                    AuditFinding(
+                        severity="WARNING",
+                        code="SEGMENT_OVERLAP",
+                        symbol=seg_names[cur_i_arg],
+                        address=cur_b,
+                        line=seg_lines[cur_i_arg] or None,
+                        message=sanitize_text(
+                            f"Segment '{seg_names[cur_i_arg]}' {_fmt_span(cur_b, cur_e)} "
+                            f"overlaps '{seg_names[act_i_arg]}' "
+                            f"{_fmt_span(seg_bases[act_i_arg], seg_ends[act_i_arg])} "
+                            f"by {ov_bytes} B without distinct mirror offsets."
+                        ),
+                    )
+                )
+                seg_overlap_emitted += 1
+
+            for cur_i in pos_indices:
                 if seg_overlap_emitted >= MAX_OVERLAP_FINDINGS:
                     break
                 cur_base = seg_bases[cur_i]
@@ -2998,37 +3904,44 @@ def audit_a2l_data(
                 cur_off = seg_offsets[cur_i]
                 while exp_heap and exp_heap[0][0] <= cur_base:
                     _, exp_i = heapq.heappop(exp_heap)
-                    active_set.discard(exp_i)
-                if len(active_segs) > len(active_set) * 2 + 16:
-                    active_segs = [x for x in active_segs if x in active_set]
-                for act_i in active_segs:
-                    if act_i not in active_set:
-                        continue
-                    act_off = seg_offsets[act_i]
-                    if cur_off is not None and act_off is not None and cur_off != act_off:
-                        continue
-                    ov_bytes = min(cur_end, seg_ends[act_i]) - max(cur_base, seg_bases[act_i])
-                    findings.append(
-                        AuditFinding(
-                            severity="WARNING",
-                            code="SEGMENT_OVERLAP",
-                            symbol=seg_names[cur_i],
-                            address=cur_base,
-                            line=seg_lines[cur_i] or None,
-                            message=sanitize_text(
-                                f"Segment '{seg_names[cur_i]}' {_fmt_span(cur_base, cur_end)} "
-                                f"overlaps '{seg_names[act_i]}' "
-                                f"{_fmt_span(seg_bases[act_i], seg_ends[act_i])} "
-                                f"by {ov_bytes} B without distinct mirror offsets."
-                            ),
-                        )
-                    )
-                    seg_overlap_emitted += 1
+                    exp_off = seg_offsets[exp_i]
+                    if exp_off is None:
+                        active_none.pop(exp_i, None)
+                    else:
+                        off_bucket = active_by_off.get(exp_off)
+                        if off_bucket is not None:
+                            off_bucket.pop(exp_i, None)
+                            if not off_bucket:
+                                del active_by_off[exp_off]
+
+                # Every entry checked here is a genuine non-mirror overlap (zero wasted iterations).
+                for act_i in active_none:
+                    _emit_seg_ov(cur_i, act_i)
                     if seg_overlap_emitted >= MAX_OVERLAP_FINDINGS:
                         break
+
+                if seg_overlap_emitted < MAX_OVERLAP_FINDINGS:
+                    if cur_off is None:
+                        for off_bucket in active_by_off.values():
+                            for act_i in off_bucket:
+                                _emit_seg_ov(cur_i, act_i)
+                                if seg_overlap_emitted >= MAX_OVERLAP_FINDINGS:
+                                    break
+                            if seg_overlap_emitted >= MAX_OVERLAP_FINDINGS:
+                                break
+                    else:
+                        same_off_bucket = active_by_off.get(cur_off)
+                        if same_off_bucket:
+                            for act_i in same_off_bucket:
+                                _emit_seg_ov(cur_i, act_i)
+                                if seg_overlap_emitted >= MAX_OVERLAP_FINDINGS:
+                                    break
+
                 heapq.heappush(exp_heap, (cur_end, cur_i))
-                active_segs.append(cur_i)
-                active_set.add(cur_i)
+                if cur_off is None:
+                    active_none[cur_i] = None
+                else:
+                    active_by_off.setdefault(cur_off, {})[cur_i] = None
 
     if total_seg_overlap_pairs > MAX_OVERLAP_FINDINGS:
         omitted_seg = total_seg_overlap_pairs - seg_overlap_emitted
@@ -3868,12 +4781,14 @@ def audit_a2l_data(
     # 11) Module-scoped GROUP / FUNCTION member & child (SUB_GROUP / SUB_FUNCTION) BROKEN_REF.
     known_groups_by_mod: dict[int, set[str]] = defaultdict(set)
     for g in groups:
-        if g.name:
-            known_groups_by_mod[_node_mod_idx(g)].add(g.name)
+        g_clean = sanitize_text(g.name)
+        if g_clean:
+            known_groups_by_mod[_node_mod_idx(g)].add(g_clean)
     known_funcs_by_mod: dict[int, set[str]] = defaultdict(set)
     for fn in functions:
-        if fn.name:
-            known_funcs_by_mod[_node_mod_idx(fn)].add(fn.name)
+        fn_clean = sanitize_text(fn.name)
+        if fn_clean:
+            known_funcs_by_mod[_node_mod_idx(fn)].add(fn_clean)
 
     for node in (*groups, *functions):
         node_mod = _node_mod_idx(node)
@@ -3886,18 +4801,19 @@ def audit_a2l_data(
             *node.out_meas,
             *node.ref_meas,
         ):
-            if not member or member in valid_members or member in seen_broken:
+            member_clean = sanitize_text(member)
+            if not member_clean or member_clean in valid_members or member_clean in seen_broken:
                 continue
-            seen_broken.add(member)
+            seen_broken.add(member_clean)
             findings.append(
                 AuditFinding(
                     severity="WARNING",
                     code="BROKEN_REF",
-                    symbol=member,
+                    symbol=member_clean,
                     address=None,
                     line=node.line_start or None,
                     message=sanitize_text(
-                        f"{node.kind} '{node.name}' references undefined symbol '{member}'."
+                        f"{node.kind} '{node.name}' references undefined symbol '{member_clean}'."
                     ),
                 )
             )
@@ -3911,19 +4827,20 @@ def audit_a2l_data(
         child_noun = "group" if node.kind == "GROUP" else "function"
         seen_broken_child: set[str] = set()
         for child_name in node.children:
-            if not child_name or child_name in valid_children or child_name in seen_broken_child:
+            child_clean = sanitize_text(child_name)
+            if not child_clean or child_clean in valid_children or child_clean in seen_broken_child:
                 continue
-            seen_broken_child.add(child_name)
+            seen_broken_child.add(child_clean)
             findings.append(
                 AuditFinding(
                     severity="WARNING",
                     code="BROKEN_REF",
-                    symbol=child_name,
+                    symbol=child_clean,
                     address=None,
                     line=node.line_start or None,
                     message=sanitize_text(
                         f"{node.kind} '{node.name}' {child_kw} references undefined "
-                        f"{child_noun} '{child_name}'."
+                        f"{child_noun} '{child_clean}'."
                     ),
                 )
             )
