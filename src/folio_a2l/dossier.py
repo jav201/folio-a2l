@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path, PurePath
 import re
+from types import SimpleNamespace
 
 from rich.cells import cell_len
 from rich.text import Text
@@ -403,10 +404,16 @@ def _format_subtitle(report: A2LReport, width: int, pal: dict[str, str]) -> Text
         parts.append(project)
 
     byte_order = ""
-    if isinstance(report.mod_common, Mapping):
-        raw_bo = report.mod_common.get("BYTE_ORDER") or report.mod_common.get("byte_order")
-        if raw_bo is not None:
-            byte_order = _clean_line(raw_bo).strip()
+    mod_common = getattr(report, "mod_common", None)
+    if isinstance(mod_common, Mapping):
+        for key in ("BYTE_ORDER", "byte_order"):
+            try:
+                raw_bo = mod_common.get(key)
+            except Exception:
+                raw_bo = None
+            if raw_bo is not None:
+                byte_order = _clean_line(raw_bo).strip()
+                break
     if byte_order:
         parts.append(byte_order)
 
@@ -472,7 +479,30 @@ def _render_telemetry_lines(
     cm_count = len(compu_methods)
     rl_count = len(record_layouts)
 
-    metrics = summarize_audit_metrics(report)
+    try:
+        metrics = summarize_audit_metrics(report)
+    except Exception:
+        safe_unmapped: list[dict[str, object]] = []
+        for entry in _safe_seq(getattr(report, "unmapped_ranges", None)):
+            if isinstance(entry, Mapping):
+                try:
+                    cnt = entry.get("count", 0)
+                except Exception:
+                    continue
+                safe_unmapped.append({"count": cnt})
+        proxy = SimpleNamespace(
+            findings=getattr(report, "findings", ()),
+            symbols=getattr(report, "symbols", ()),
+            unmapped_ranges=safe_unmapped,
+            compu_methods=getattr(report, "compu_methods", ()),
+            record_layouts=getattr(report, "record_layouts", ()),
+            total_overlap_pairs=getattr(report, "total_overlap_pairs", 0),
+            total_alias_pairs=getattr(report, "total_alias_pairs", 0),
+            total_parse_errors=getattr(report, "total_parse_errors", 0),
+            actionable_overlap_symbols=getattr(report, "actionable_overlap_symbols", 0),
+            alias_overlap_symbols=getattr(report, "alias_overlap_symbols", 0),
+        )
+        metrics = summarize_audit_metrics(proxy)  # type: ignore[arg-type]
     ovl_count = _safe_nonneg_int(metrics.get("total_overlap_pairs", 0))
     actionable_syms = _safe_nonneg_int(metrics.get("actionable_overlap_symbols", 0))
     if ovl_count == 0 and actionable_syms > 0:

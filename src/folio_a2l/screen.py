@@ -1118,15 +1118,20 @@ class A2LInspectorScreen(ModalScreen[bool]):
             return
 
         # Center pane activation: drill down from overview segment to scoped symbols
-        if self._active_section == "overview" and self._report.segments:
-            seg_idx = max(0, min(len(self._report.segments) - 1, self._section_cursors["overview"]))
-            seg = self._report.segments[seg_idx]
-            self._active_section = "symbols"
-            self._scope_kind = "segment"
-            self._scope_name = seg.name
-            self._section_cursors["symbols"] = 0
-            self._sync_active_symbol()
-            self._refresh_all()
+        if self._active_section == "overview":
+            valid_segs = [
+                s for s in _safe_seq(getattr(self._report, "segments", None)) if s is not None
+            ]
+            if valid_segs:
+                seg_idx = max(0, min(len(valid_segs) - 1, self._section_cursors["overview"]))
+                seg = valid_segs[seg_idx]
+                raw_name = getattr(seg, "name", "")
+                self._active_section = "symbols"
+                self._scope_kind = "segment"
+                self._scope_name = raw_name if isinstance(raw_name, str) else _clean_screen_text(raw_name)
+                self._section_cursors["symbols"] = 0
+                self._sync_active_symbol()
+                self._refresh_all()
 
     def action_cycle_filter(self) -> None:
         if isinstance(self.focused, Input) or self._report is None:

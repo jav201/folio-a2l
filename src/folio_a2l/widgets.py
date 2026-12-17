@@ -12,6 +12,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import math
 import re
+from types import SimpleNamespace
+from typing import Any
 
 from rich.cells import cell_len
 from rich.text import Text
@@ -178,6 +180,54 @@ def _safe_seq(value: object) -> tuple[object, ...]:
         return ()
 
 
+def _safe_map_get(mapping: object, key: object, default: object = None) -> object:
+    """Safely fetch ``key`` from a ``Mapping`` without propagating mapping exceptions."""
+    if not isinstance(mapping, Mapping):
+        return default
+    try:
+        return mapping.get(key, default)
+    except Exception:
+        return default
+
+
+def _safe_map_items(mapping: object) -> list[tuple[object, object]]:
+    """Safely materialize ``(key, value)`` pairs from a ``Mapping``."""
+    if not isinstance(mapping, Mapping):
+        return []
+    try:
+        return list(mapping.items())
+    except Exception:
+        return []
+
+
+def _safe_summarize_audit_metrics(report: A2LReport) -> dict[str, Any]:
+    """Call ``summarize_audit_metrics`` resiliently if ``unmapped_ranges`` contains hostile mappings."""
+    try:
+        return summarize_audit_metrics(report)
+    except Exception:
+        safe_unmapped: list[dict[str, object]] = []
+        for entry in _safe_seq(getattr(report, "unmapped_ranges", None)):
+            if isinstance(entry, Mapping):
+                try:
+                    cnt = entry.get("count", 0)
+                except Exception:
+                    continue
+                safe_unmapped.append({"count": cnt})
+        proxy = SimpleNamespace(
+            findings=getattr(report, "findings", ()),
+            symbols=getattr(report, "symbols", ()),
+            unmapped_ranges=safe_unmapped,
+            compu_methods=getattr(report, "compu_methods", ()),
+            record_layouts=getattr(report, "record_layouts", ()),
+            total_overlap_pairs=getattr(report, "total_overlap_pairs", 0),
+            total_alias_pairs=getattr(report, "total_alias_pairs", 0),
+            total_parse_errors=getattr(report, "total_parse_errors", 0),
+            actionable_overlap_symbols=getattr(report, "actionable_overlap_symbols", 0),
+            alias_overlap_symbols=getattr(report, "alias_overlap_symbols", 0),
+        )
+        return summarize_audit_metrics(proxy)  # type: ignore[arg-type]
+
+
 def _is_valid_finding(item: object) -> bool:
     """Return True iff ``item`` is a non-None finding-like object with severity or code."""
     return item is not None and (hasattr(item, "severity") or hasattr(item, "code"))
@@ -315,29 +365,27 @@ def _extract_xcp_summary(report: A2LReport) -> tuple[str, bool]:
     proto = getattr(report, "protocol", None)
     if proto is None:
         return ("No XCP", False)
-    xcp_can = getattr(proto, "xcp_can", None) or {}
+    xcp_items = _safe_map_items(getattr(proto, "xcp_can", None))
     protocol_layer = _clean(getattr(proto, "protocol_layer", "")).strip()
     daq_summary = _clean(getattr(proto, "daq_summary", "")).strip()
-    events = getattr(proto, "events", ()) or ()
+    events = _safe_seq(getattr(proto, "events", None))
     if_data_count = _safe_nonneg_int(getattr(proto, "if_data_count", 0))
 
-    has_xcp = bool(xcp_can or protocol_layer or daq_summary or events or if_data_count > 0)
+    has_xcp = bool(xcp_items or protocol_layer or daq_summary or events or if_data_count > 0)
     if not has_xcp:
         return ("No XCP", False)
 
-    baud = ""
-    if isinstance(xcp_can, Mapping):
-        for k, v in xcp_can.items():
+    if xcp_items:
+        baud = ""
+        for k, v in xcp_items:
             ku = _clean(k).upper()
             if "BAUD" in ku:
                 baud = _clean(v).strip()
                 break
         if baud:
             return (clip_text(f"XCP/CAN {baud}", 24), True)
-        if xcp_can:
-            first_k = next(iter(xcp_can.keys()))
-            first_v = xcp_can[first_k]
-            return (clip_text(f"XCP/CAN {_clean(first_v).strip()}", 24), True)
+        _first_k, first_v = xcp_items[0]
+        return (clip_text(f"XCP/CAN {_clean(first_v).strip()}", 24), True)
 
     if protocol_layer:
         return (clip_text(f"XCP {protocol_layer}", 24), True)
@@ -367,9 +415,16 @@ def _append_snippet_block(
     """Append a bounded, sanitized raw A2L snippet section into ``lines``."""
     if max_lines <= 0:
         return
+    has_lno = isinstance(line_start, int) and not isinstance(line_start, bool) and line_start > 0
+    has_end = (
+        has_lno
+        and isinstance(line_end, int)
+        and not isinstance(line_end, bool)
+        and line_end >= line_start
+    )
     right_lbl = ""
-    if line_start > 0:
-        right_lbl = f"L{line_start}-{line_end}" if line_end >= line_start else f"L{line_start}"
+    if has_lno:
+        right_lbl = f"L{line_start}-{line_end}" if has_end else f"L{line_start}"
     lines.append(panel_rule("RAW A2L SNIPPET", width, pal, right=right_lbl))
 
     raw_lines = _split_snippet_lines(raw_snippet)
@@ -380,7 +435,6 @@ def _append_snippet_block(
         return
 
     shown = raw_lines[:max_lines]
-    has_lno = isinstance(line_start, int) and not isinstance(line_start, bool) and line_start > 0
     for idx, text_line in enumerate(shown):
         row = _Line(width)
         if has_lno:
@@ -501,11 +555,11 @@ def build_kpi_strip(
     pm_raw = f"{proj}/{mod}" if (proj and mod) else (proj or mod or "(no project)")
     pm_capped = clip_text(pm_raw, 26)
 
-    mod_common = getattr(report, "mod_common", None) or {}
+    mod_common = getattr(report, "mod_common", None)
     byte_order = ""
     if isinstance(mod_common, Mapping):
         for key in ("BYTE_ORDER", "byte_order"):
-            val = mod_common.get(key)
+            val = _safe_map_get(mod_common, key)
             if val:
                 byte_order = _clean(val).strip()
                 break
@@ -540,7 +594,7 @@ def build_kpi_strip(
     row1.pad(on_bg.strip())
 
     # Row 2: health badges, XCP summary, finite parse duration
-    metrics = summarize_audit_metrics(report)
+    metrics = _safe_summarize_audit_metrics(report)
     ovl_count = _safe_nonneg_int(metrics.get("total_overlap_pairs", 0))
     actionable_syms = _safe_nonneg_int(metrics.get("actionable_overlap_symbols", 0))
     if ovl_count == 0 and actionable_syms > 0:
@@ -777,7 +831,7 @@ def build_tree_entries(
         )
     )
 
-    metrics = summarize_audit_metrics(report)
+    metrics = _safe_summarize_audit_metrics(report)
     sev_counts = metrics.get("severity_counts", {})
     finding_count = _safe_nonneg_int(metrics.get("finding_count", 0))
     has_err = _safe_nonneg_int(sev_counts.get("ERROR", 0)) > 0
@@ -994,7 +1048,10 @@ def render_param_card(
     r1 = _Line(w)
     r1.add(" Addr: ", p["dim"])
     addr_str = format_addr(sym.address).strip()
-    r1.add(addr_str, f"bold {p['accent']}" if sym.address is not None else p["warn"])
+    has_valid_addr = (
+        isinstance(sym.address, int) and not isinstance(sym.address, bool) and sym.address >= 0
+    )
+    r1.add(addr_str, f"bold {p['accent']}" if has_valid_addr else p["warn"])
     r1.add(" · ", p["track"])
     r1.add("Len: ", p["dim"])
     if isinstance(sym.length, int) and not isinstance(sym.length, bool) and sym.length >= 0:
@@ -1038,7 +1095,13 @@ def render_param_card(
     r3.add(acc_str, p["warn"] if sym.virtual else p["dim"])
     if isinstance(sym.line_start, int) and not isinstance(sym.line_start, bool) and sym.line_start > 0:
         r3.add(" · ", p["track"])
-        r3.add(f"L{sym.line_start}-{sym.line_end}", p["dim"])
+        has_valid_end = (
+            isinstance(sym.line_end, int)
+            and not isinstance(sym.line_end, bool)
+            and sym.line_end >= sym.line_start
+        )
+        line_lbl = f"L{sym.line_start}-{sym.line_end}" if has_valid_end else f"L{sym.line_start}"
+        r3.add(line_lbl, p["dim"])
     lines.append(r3.build())
 
     # Optional Description
@@ -1230,7 +1293,7 @@ def _render_overview_view(
         unmapped = [c for c in _safe_seq(getattr(report, "unmapped_ranges", None)) if isinstance(c, Mapping)]
         if unmapped and len(lines) < h - 3:
             u_line = _Line(w)
-            u_syms = sum(_safe_nonneg_int(c.get("count", 0)) for c in unmapped if isinstance(c, Mapping))
+            u_syms = sum(_safe_nonneg_int(_safe_map_get(c, "count", 0)) for c in unmapped)
             u_line.add(
                 f" ? {len(unmapped)} unmapped cluster(s) ({u_syms or len(unmapped)} symbols outside segments)",
                 p["warn"],
@@ -1246,10 +1309,10 @@ def _render_overview_view(
 
     # §2 SYMBOL COMPOSITION with Braille dot-matrix bars
     symbols = [s for s in _safe_seq(getattr(report, "symbols", None)) if s is not None]
-    raw_kind_counts = getattr(report, "kind_counts", None) or {}
+    raw_kind_items = _safe_map_items(getattr(report, "kind_counts", None))
     kind_items: list[tuple[str, int]] = []
-    if isinstance(raw_kind_counts, Mapping) and raw_kind_counts:
-        for k, v in raw_kind_counts.items():
+    if raw_kind_items:
+        for k, v in raw_kind_items:
             cnt = _safe_nonneg_int(v)
             if cnt > 0:
                 kind_items.append((_clean(k).strip() or "UNKNOWN", cnt))
@@ -1301,13 +1364,14 @@ def _render_overview_view(
             p_row.add(f"A2ML={'yes' if proto.has_a2ml else 'no'}", p["ink"])
             p_row.add(" · ", p["track"])
             p_row.add(f"IF_DATA={_safe_nonneg_int(proto.if_data_count)}", p["source"])
-            if proto.events:
+            proto_events = _safe_seq(getattr(proto, "events", None))
+            if proto_events:
                 p_row.add(" · ", p["track"])
-                p_row.add(f"Events={len(proto.events)}", p["dim"])
+                p_row.add(f"Events={len(proto_events)}", p["dim"])
         lines.append(p_row.build())
 
-    mod_par = getattr(report, "mod_par", None) or {}
-    sys_consts = mod_par.get("system_constants", ()) if isinstance(mod_par, Mapping) else ()
+    mod_par = getattr(report, "mod_par", None)
+    sys_consts = _safe_map_get(mod_par, "system_constants", ())
     if isinstance(sys_consts, (list, tuple)) and sys_consts:
         for item in sys_consts:
             if len(lines) >= h:
@@ -1317,14 +1381,20 @@ def _render_overview_view(
             if isinstance(item, (list, tuple)) and len(item) >= 2:
                 c_row.add(f"{_clean(item[0])} = {_clean(item[1])}", p["ink"])
             elif isinstance(item, Mapping):
-                c_row.add(f"{_clean(item.get('name', ''))} = {_clean(item.get('value', ''))}", p["ink"])
+                c_row.add(
+                    f"{_clean(_safe_map_get(item, 'name', ''))} = {_clean(_safe_map_get(item, 'value', ''))}",
+                    p["ink"],
+                )
             else:
                 c_row.add(_clean(item), p["ink"])
             lines.append(c_row.build())
     elif len(lines) < h:
-        mod_common = getattr(report, "mod_common", None) or {}
-        if isinstance(mod_common, Mapping) and mod_common:
-            pairs = [f"{_clean(k)}={_clean(v)}" for k, v in sorted(mod_common.items())[:4]]
+        mod_common_items = _safe_map_items(getattr(report, "mod_common", None))
+        if mod_common_items:
+            pairs = [
+                f"{_clean(k)}={_clean(v)}"
+                for k, v in sorted(mod_common_items, key=lambda kv: str(kv[0]))[:4]
+            ]
             mc_row = _Line(w)
             mc_row.add(" MOD_COMMON: ", p["dim"])
             mc_row.add(" · ".join(pairs), p["ink"])
@@ -1489,7 +1559,9 @@ def _render_compu_view(
     cursor_idx: int,
     focused: bool,
 ) -> tuple[list[Text], int]:
-    items: list[CompuMethodReport] = list(getattr(report, "compu_methods", ()) or ())
+    items: list[CompuMethodReport] = [
+        cm for cm in _safe_seq(getattr(report, "compu_methods", None)) if cm is not None
+    ]
     total = len(items)
     sel = _clamp_index(cursor_idx, total)
 
@@ -1553,10 +1625,11 @@ def _render_compu_view(
             d2.add("Status: ", p["dim"])
             d2.add("ORPHAN" if cm.unused else f"USED ({cm.ref_count})", p["warn"] if cm.unused else p["ready"])
             lines.append(d2.build())
-        if cm.tab_entries and len(lines) < h:
+        tab_entries = _safe_seq(getattr(cm, "tab_entries", None))
+        if tab_entries and len(lines) < h:
             dt = _Line(w)
             dt.add(" Table: ", p["dim"])
-            dt.add(", ".join(_clean(e) for e in cm.tab_entries[:4]), p["source"])
+            dt.add(", ".join(_clean(e) for e in tab_entries[:4]), p["source"])
             lines.append(dt.build())
         rem_snip = h - len(lines) - 1
         if rem_snip > 0:
@@ -1573,7 +1646,9 @@ def _render_layouts_view(
     cursor_idx: int,
     focused: bool,
 ) -> tuple[list[Text], int]:
-    items: list[RecordLayoutReport] = list(getattr(report, "record_layouts", ()) or ())
+    items: list[RecordLayoutReport] = [
+        rl for rl in _safe_seq(getattr(report, "record_layouts", None)) if rl is not None
+    ]
     total = len(items)
     sel = _clamp_index(cursor_idx, total)
 
@@ -1626,10 +1701,11 @@ def _render_layouts_view(
             d1.add("Status: ", p["dim"])
             d1.add("ORPHAN" if rl.unused else f"USED ({rl.ref_count})", p["warn"] if rl.unused else p["ready"])
             lines.append(d1.build())
-        if rl.fields and len(lines) < h:
+        rl_fields = _safe_seq(getattr(rl, "fields", None))
+        if rl_fields and len(lines) < h:
             d2 = _Line(w)
             d2.add(" Fields: ", p["dim"])
-            d2.add(", ".join(_clean(fld) for fld in rl.fields[:6]), p["source"])
+            d2.add(", ".join(_clean(fld) for fld in rl_fields[:6]), p["source"])
             lines.append(d2.build())
         rem_snip = h - len(lines) - 1
         if rem_snip > 0:
@@ -1678,31 +1754,36 @@ def _render_protocol_view(
 
     nav_items: list[tuple[str, str, str, str]] = []
     if proto is not None:
-        if isinstance(proto.xcp_can, Mapping):
-            for k, v in sorted(proto.xcp_can.items(), key=lambda kv: str(kv[0])):
-                nav_items.append(("XCP_CAN", _clean(k), _clean(v), "source"))
-        for ev in getattr(proto, "events", ()) or ():
-            nav_items.append(("EVENT", _clean(ev), "", "ready"))
-        for item in getattr(proto, "advanced_items", ()) or ():
+        for k, v in sorted(_safe_map_items(getattr(proto, "xcp_can", None)), key=lambda kv: str(kv[0])):
+            nav_items.append(("XCP_CAN", _clean(k), _clean(v), "source"))
+        for ev in _safe_seq(getattr(proto, "events", None)):
+            if ev is not None:
+                nav_items.append(("EVENT", _clean(ev), "", "ready"))
+        for item in _safe_seq(getattr(proto, "advanced_items", None)):
             if isinstance(item, Mapping):
-                kind = _clean(item.get("kind", "1.7")) or "1.7"
-                nm = _clean(item.get("name", ""))
-                desc = _clean(item.get("description", ""))
+                kind = _clean(_safe_map_get(item, "kind", "1.7")) or "1.7"
+                nm = _clean(_safe_map_get(item, "name", ""))
+                desc = _clean(_safe_map_get(item, "description", ""))
                 nav_items.append((kind, nm, desc, "accent"))
 
-    mod_par = getattr(report, "mod_par", None) or {}
+    mod_par = getattr(report, "mod_par", None)
     if isinstance(mod_par, Mapping):
-        for k, v in sorted(mod_par.items(), key=lambda kv: str(kv[0])):
+        for k, v in sorted(_safe_map_items(mod_par), key=lambda kv: str(kv[0])):
             if k != "system_constants":
                 nav_items.append(("MOD_PAR", _clean(k), _clean(v), "dim"))
-        sys_consts = mod_par.get("system_constants", ())
+        sys_consts = _safe_map_get(mod_par, "system_constants", ())
         if isinstance(sys_consts, (list, tuple)):
             for sc in sys_consts:
                 if isinstance(sc, (list, tuple)) and len(sc) >= 2:
                     nav_items.append(("SYS_CONST", _clean(sc[0]), _clean(sc[1]), "warn"))
                 elif isinstance(sc, Mapping):
                     nav_items.append(
-                        ("SYS_CONST", _clean(sc.get("name", "")), _clean(sc.get("value", "")), "warn")
+                        (
+                            "SYS_CONST",
+                            _clean(_safe_map_get(sc, "name", "")),
+                            _clean(_safe_map_get(sc, "value", "")),
+                            "warn",
+                        )
                     )
 
     total = len(nav_items)
@@ -1746,7 +1827,7 @@ def _render_audit_view(
     cursor_idx: int,
     focused: bool,
 ) -> tuple[list[Text], int]:
-    metrics = summarize_audit_metrics(report)
+    metrics = _safe_summarize_audit_metrics(report)
     valid_findings: list[AuditFinding] = [
         f for f in _safe_seq(getattr(report, "findings", None)) if _is_valid_finding(f)
     ]
@@ -1899,9 +1980,9 @@ def _render_audit_view(
         cur_msg = getattr(cur, "message", "")
         det = _Line(w)
         det.add(" Detail: ", p["dim"])
-        if cur_line is not None and not isinstance(cur_line, bool) and isinstance(cur_line, int):
+        if cur_line is not None and not isinstance(cur_line, bool) and isinstance(cur_line, int) and cur_line > 0:
             det.add(f"L{cur_line} ", p["accent"])
-        if cur_addr is not None and not isinstance(cur_addr, bool) and isinstance(cur_addr, int):
+        if cur_addr is not None and not isinstance(cur_addr, bool) and isinstance(cur_addr, int) and cur_addr >= 0:
             det.add(f"{format_addr(cur_addr).strip()} ", p["source"])
         det.add(_clean(cur_msg), p["ink"])
         lines.append(det.build())

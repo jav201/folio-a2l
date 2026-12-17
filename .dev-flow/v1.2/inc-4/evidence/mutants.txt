@@ -1,16 +1,16 @@
 mutant-run: 5 mutant(s)
 R-VAL-021: KILLED
-    1 failed, 84 passed in 5.02s
+    1 failed, 89 passed in 5.03s
 
 R-VAL-022: KILLED
-    1 failed, 84 passed in 4.86s
+    1 failed, 89 passed in 5.02s
 
 R-VAL-023: KILLED
-    3 failed, 82 passed in 4.39s
+    3 failed, 87 passed in 4.56s
 
 R-VAL-024: KILLED
-    2 failed, 83 passed in 4.43s
+    2 failed, 88 passed in 4.58s
 
 R-VAL-025: KILLED
-    1 failed, 84 passed in 4.29s
+    1 failed, 89 passed in 4.45s
 

@@ -1474,6 +1474,22 @@ def test_r_val_023_5_audit_view_25char_codes_unclipped_wide(tmp_path: Path) -> N
         unclipped_in_bars = [c for c in long_codes if any(c in r for r in bar_rows)]
         assert len(unclipped_in_bars) >= 3, f"Expected unclipped long codes in breakdown bars at w={w}: {bar_rows}"
 
+    # Dedicated check ensuring 25-char ADDR_OVERLAP_PARTIAL_MEAS lands in top-4 Braille bar rows unclipped at w=64 and w=90.
+    top_meas_rep = A2LReport(
+        findings=[
+            AuditFinding("WARNING", "ADDR_OVERLAP_PARTIAL_MEAS", "M1", 0x20000100, 10, "partial meas 1"),
+            AuditFinding("WARNING", "ADDR_OVERLAP_PARTIAL_MEAS", "M2", 0x20000102, 11, "partial meas 2"),
+            AuditFinding("ERROR", "ADDR_OVERLAP_PARTIAL", "C1", 0x80000100, 20, "partial cal"),
+        ]
+    )
+    for w in (64, 90):
+        lines_tm, _ = render_center_view(top_meas_rep, "audit", w, 30, pal)
+        _assert_bounded_lines(lines_tm, w, 30)
+        tm_bars = [ln.plain for ln in lines_tm if any(g in ln.plain for g in _BRAILLE_BAR_GLYPHS)]
+        assert any("ADDR_OVERLAP_PARTIAL_MEAS" in r for r in tm_bars), (
+            f"25-char ADDR_OVERLAP_PARTIAL_MEAS clipped in Braille breakdown bars at w={w}: {tm_bars}"
+        )
+
     # Part B: Highest-severity-rank bar coloring (WARNING first, ERROR second on same code MISSING_ADDR -> ERROR wins!).
     mixed_sev_rep = A2LReport(
         findings=[
@@ -2091,6 +2107,9 @@ def test_r_val_024_6_right_dock_multimodule_compu_layout_segment_match() -> None
     assert "CM_SHARED" in joined_m2
     assert "RL_SHARED" in joined_m2
     assert "SEG_SHARED" in joined_m2
+    assert "MISSING" not in joined_m2, f"Name-only fallback failed to resolve CM_SHARED:\n{joined_m2}"
+    assert "rpm" in joined_m2 or "RAT_FUNC" in joined_m2
+    assert "UWORD" in joined_m2 or "MSB_LAST" in joined_m2
 
 
 def test_r_val_024_7_widgets_bounds_and_markup_safety_preserved() -> None:
@@ -2403,3 +2422,132 @@ async def test_r_val_025_5_live_palette_parity_unmutated(tmp_path: Path) -> None
             await pilot.pause()
             assert app.dismiss_results == [False]
         assert dict(proxy) == raw_pal
+
+
+# ===========================================================================
+# E5 Remediation Regression Tests (F-9..F-13)
+# ===========================================================================
+
+
+def test_e5_f9_compu_layouts_protocol_none_and_str_collections_safe() -> None:
+    """E5 F-9: render_center_view compu/layouts/protocol survive None elements and str collections."""
+    from folio_a2l.model import ProtocolReport
+
+    pal = MappingProxyType(dict(CORGI_PALETTE))
+    rep_none = A2LReport(
+        compu_methods=[None],  # type: ignore[list-item]
+        record_layouts=[None],  # type: ignore[list-item]
+        protocol=ProtocolReport(events="not_a_seq", advanced_items="bad"),  # type: ignore[arg-type]
+    )
+    rep_str = A2LReport(
+        compu_methods="abc",  # type: ignore[arg-type]
+        record_layouts="def",  # type: ignore[arg-type]
+    )
+    for rep in (rep_none, rep_str):
+        for sec in ("compu", "layouts", "protocol"):
+            lines, count = render_center_view(rep, sec, 80, 24, pal)
+            _assert_bounded_lines(lines, 80, 24)
+            assert count == 0
+
+
+def test_e5_f10_param_card_and_snippet_non_int_bool_line_and_addr_safe() -> None:
+    """E5 F-10: render_param_card / _append_snippet_block reject None/str/bool/inf line numbers and non-addr styles."""
+    pal = MappingProxyType(dict(CORGI_PALETTE))
+    warn_rgb = _rgb(CORGI_PALETTE["warn"])
+    accent_rgb = _rgb(CORGI_PALETTE["accent"])
+
+    for ls, le in ((None, None), ("bad", "bad"), (10, None), (10, "bad"), (True, True), (float("inf"), float("inf")), (10, True)):
+        sym = _make_symbol(
+            "HostileLineSym",
+            address=True,  # type: ignore[arg-type]
+            line_start=ls,  # type: ignore[arg-type]
+            line_end=le,  # type: ignore[arg-type]
+            raw_snippet="/begin CHARACTERISTIC X\n/end CHARACTERISTIC",
+        )
+        lines = render_param_card(sym, 80, pal)
+        _assert_bounded_lines(lines, 80)
+        joined = "\n".join(ln.plain for ln in lines)
+        assert "LTrue" not in joined and "Linf" not in joined and "-True" not in joined
+        r1 = _find_line(lines, "Addr:", context="param card row 1")
+        none_rgbs = _fg_rgbs_from_styles(_styles_for_substring(r1, "(none)"))
+        assert warn_rgb in none_rgbs and accent_rgb not in none_rgbs
+
+
+async def test_e5_f11_screen_overview_activate_skips_none_segments(tmp_path: Path) -> None:
+    """E5 F-11: Pressing Enter in Overview skips None segments without crashing and scopes to first valid segment."""
+    a2l_path = _write_a2l(tmp_path, "f11_dummy.a2l", _a2l_alias_only())
+    seg = _make_segment("SEG_VALID", 0x80000000, 0x1000)
+    sym = _make_symbol("Sym_InSeg", address=0x80000100, segment_name="SEG_VALID")
+    rep = A2LReport(
+        filename="f11.a2l",
+        segments=[None, seg],  # type: ignore[list-item]
+        symbols=[None, sym],  # type: ignore[list-item]
+    )
+    pal = MappingProxyType(dict(CORGI_PALETTE))
+    screen = A2LInspectorScreen(a2l_path, pal=pal)
+    app = _ModalHarnessApp(screen)
+    async with app.run_test(size=(150, 44)) as pilot:
+        await pilot.pause()
+        screen._report = rep
+        screen._active_section = "overview"
+        screen._active_pane = "center"
+        screen._section_cursors["overview"] = 0
+        screen._tree_entries = build_tree_entries(rep, set())
+        screen._refresh_all()
+        screen.query_one("#a2l-center").focus()
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert screen._active_section == "symbols"
+        assert screen._scope_kind == "segment"
+        assert screen._scope_name == "SEG_VALID"
+
+
+def test_e5_f12_raising_mappings_never_crash_dossier_or_widgets() -> None:
+    """E5 F-12: Hostile raising Mappings in unmapped_ranges/mod_common/mod_par/kind_counts/xcp_can never crash UI or dossier."""
+    from folio_a2l.dossier import _format_subtitle, _render_telemetry_lines
+    from folio_a2l.model import ProtocolReport
+
+    class _ExplodingMap(Mapping):
+        def __getitem__(self, key: object) -> object:
+            raise RuntimeError(f"boom get {key}")
+
+        def __iter__(self):
+            raise RuntimeError("boom iter")
+
+        def __len__(self) -> int:
+            return 1
+
+    pal = dict(CORGI_PALETTE)
+    rep = A2LReport(
+        filename="boom.a2l",
+        mod_common=_ExplodingMap(),  # type: ignore[arg-type]
+        mod_par=_ExplodingMap(),  # type: ignore[arg-type]
+        kind_counts=_ExplodingMap(),  # type: ignore[arg-type]
+        unmapped_ranges=[_ExplodingMap()],  # type: ignore[list-item]
+        protocol=ProtocolReport(xcp_can=_ExplodingMap()),  # type: ignore[arg-type]
+    )
+    _format_subtitle(rep, 48, pal)
+    _render_telemetry_lines(rep, 48, pal)
+    build_kpi_strip(rep, 120, pal)
+    build_tree_entries(rep, set())
+    for sec in ("overview", "protocol", "audit"):
+        lines, _ = render_center_view(rep, sec, 80, 24, pal)
+        _assert_bounded_lines(lines, 80, 24)
+
+
+def test_e5_f13_audit_detail_omits_nonpositive_line_and_negative_address() -> None:
+    """E5 F-13: Audit view detail line omits L0/L-5 and negative (none) addresses."""
+    pal = MappingProxyType(dict(CORGI_PALETTE))
+    for bad_line, bad_addr in ((-5, -1), (0, -16)):
+        rep = A2LReport(
+            findings=[
+                AuditFinding("WARNING", "UNMAPPED_ADDR", "SymNeg", bad_addr, bad_line, "clean detail text")
+            ]
+        )
+        lines, _ = render_center_view(rep, "audit", 80, 20, pal)
+        _assert_bounded_lines(lines, 80, 20)
+        det = _find_line(lines, "Detail:", context="audit detail row")
+        assert f"L{bad_line}" not in det.plain
+        assert "(none)" not in det.plain
+        assert "clean detail text" in det.plain
