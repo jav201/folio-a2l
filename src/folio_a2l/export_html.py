@@ -52,7 +52,10 @@ def _safe_float(value: object, default: float = 0.0) -> float:
     if isinstance(value, bool):
         return default
     if isinstance(value, (int, float)):
-        fval = float(value)
+        try:
+            fval = float(value)
+        except OverflowError:
+            return default
         return fval if math.isfinite(fval) else default
     return default
 
@@ -484,10 +487,12 @@ def _normalize_firmware_payload(fw: Any) -> dict[str, Any] | None:
             k_str = _safe_str_val(key, "")
             duplicate_symbol_values[k_str] = _normalize_symbol_value(val, default_name="")
 
+    raw_fmt = _fw_get(fw, "firmware_format", "")
+    fw_fmt = raw_fmt if isinstance(raw_fmt, str) else ""
     return {
         "firmware_path": _safe_str_val(_fw_get(fw, "firmware_path", ""), ""),
         "firmware_filename": _safe_str_val(_fw_get(fw, "firmware_filename", ""), ""),
-        "firmware_format": _safe_str_val(_fw_get(fw, "firmware_format", ""), ""),
+        "firmware_format": fw_fmt,
         "size_bytes": _safe_nonneg_int(_fw_get(fw, "size_bytes", 0), 0),
         "total_data_bytes": _safe_nonneg_int(_fw_get(fw, "total_data_bytes", 0), 0),
         "segment_count": _safe_nonneg_int(_fw_get(fw, "segment_count", 0), 0),
@@ -513,6 +518,8 @@ def _normalize_firmware_payload(fw: Any) -> dict[str, Any] | None:
 
 def _fw_fmt_label(fmt: object) -> str:
     """Normalize a firmware format tag to a compact safe display pill label."""
+    if not isinstance(fmt, str):
+        return "FW"
     raw = sanitize_text(fmt).strip()
     low = raw.lower()
     if low == "srec":
@@ -538,8 +545,10 @@ def _render_firmware_banner(fw_payload: dict[str, Any] | None) -> str:
         return ""
 
     fw_path = fw_payload.get("firmware_path", "")
-    fw_filename = fw_payload.get("firmware_filename", "") or (
-        Path(fw_path).name if fw_path else "—"
+    fw_filename = (
+        sanitize_text(fw_payload.get("firmware_filename", "")).strip()
+        or (sanitize_text(Path(fw_path).name).strip() if fw_path else "")
+        or "—"
     )
     fmt_label = _fw_fmt_label(fw_payload.get("firmware_format", ""))
     data_bytes = _safe_nonneg_int(fw_payload.get("total_data_bytes", 0), 0)
@@ -2012,7 +2021,10 @@ def render_html_report(report: A2LReport) -> str:
     if_data_count = int(report.protocol.if_data_count)
     a2ml_state = "present" if report.protocol.has_a2ml else "absent"
 
-    script_block = f"const REPORT = {payload_json};\n{_REPORT_JS_BODY}"
+    script_block = (
+        'const REPORT = JSON.parse(document.getElementById("reportData").textContent);\n'
+        f"{_REPORT_JS_BODY}"
+    )
 
     return (
         "<!DOCTYPE html>\n"
@@ -2224,6 +2236,7 @@ def render_html_report(report: A2LReport) -> str:
         "    </section>\n"
         "  </main>\n"
         "</div>\n\n"
+        f'<script id="reportData" type="application/json">\n{payload_json}\n</script>\n'
         f"<script>\n{script_block}\n</script>\n"
         "</body>\n"
         "</html>\n"

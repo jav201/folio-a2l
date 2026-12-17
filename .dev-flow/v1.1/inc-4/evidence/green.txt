@@ -370,4 +370,4 @@ tests/test_screen.py::test_export_bar_uppercase_shortcuts_and_arrow_cycling PASS
 tests/test_screen.py::test_export_bar_mouse_clicks_work_even_when_path_input_focused PASSED [ 99%]
 tests/test_screen.py::test_export_bar_long_path_prioritizes_status_message PASSED [100%]
 
-======================== 360 passed in 62.32s (0:01:02) ========================
+======================== 360 passed in 62.82s (0:01:02) ========================

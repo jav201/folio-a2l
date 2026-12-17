@@ -276,15 +276,11 @@ def _fw_str(obj: Any, key: str) -> str:
 
 
 def _safe_nonneg_int(val: Any) -> int:
-    """Coerce a non-negative integer (or finite non-negative float), else 0."""
+    """Coerce a non-negative integer (rejecting bool, non-int, and negative), else 0."""
     if isinstance(val, bool):
         return 0
     if isinstance(val, int):
         return val if val >= 0 else 0
-    if isinstance(val, float):
-        if math.isfinite(val) and val >= 0.0:
-            return int(val)
-        return 0
     return 0
 
 
@@ -336,7 +332,7 @@ def _lookup_fw_value(fw: Any, idx: int, name: str) -> Any | None:
     if callable(value_for):
         try:
             return value_for(idx, name)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, AttributeError):
             pass
     dup_map = _fw_get(fw, "duplicate_symbol_values", None)
     if isinstance(dup_map, Mapping):
@@ -430,7 +426,7 @@ def _append_firmware_summary(lines: list[str], fw: Any) -> None:
     lines.append("## Paired Firmware Summary")
     lines.append("")
 
-    fw_filename = _md_cell(_fw_str(fw, "firmware_filename")) or "-"
+    fw_filename = _md_cell(_fw_str(fw, "firmware_filename")).strip() or "-"
     fw_format = _md_cell(_fw_fmt_label(_fw_get(fw, "firmware_format", "")))
     size_bytes = _safe_nonneg_int(_fw_get(fw, "size_bytes", 0))
     total_data_bytes = _safe_nonneg_int(_fw_get(fw, "total_data_bytes", 0))

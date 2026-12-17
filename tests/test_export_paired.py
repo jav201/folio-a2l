@@ -693,6 +693,7 @@ def _instrument_js_for_hooks(combined_js: str) -> str:
         '  get REPORT() { return typeof REPORT !== "undefined" ? REPORT : undefined; },\n'
         '  get state() { return typeof state !== "undefined" ? state : undefined; },\n'
         '  get getFwValue() { return typeof getFwValue === "function" ? getFwValue : undefined; },\n'
+        '  get renderSymbols() { return typeof renderSymbols === "function" ? renderSymbols : undefined; },\n'
         '  get renderDetailDrawer() { return typeof renderDetailDrawer === "function" ? renderDetailDrawer : undefined; },\n'
         '  get buildCsvSlice() { return typeof buildCsvSlice === "function" ? buildCsvSlice : undefined; },\n'
         '  get getFilteredSymbols() { return typeof getFilteredSymbols === "function" ? getFilteredSymbols : undefined; },\n'
@@ -1365,13 +1366,13 @@ def test_r_exp_011_empty_and_duck_typed_malformed_firmware_safe(tmp_path: Path) 
     assert csv_empty_rows[0] == list(CSV_PAIRED_HEADERS)
     assert len(csv_empty_rows) == 1 + len(empty_fw_report.symbols)
 
-    # 2. Duck-typed SimpleNamespace with malformed fields (NaN, bool counts, non-list warnings, bad addresses).
+    # 2. Duck-typed SimpleNamespace with malformed fields (NaN, bool/float counts, non-list warnings, bad addresses, whitespace filename).
     duck_ns_fw = SimpleNamespace(
-        firmware_filename="duck_ns.bin",
+        firmware_filename="   ",
         firmware_format="  weird|fmt\x1b[31m\u2028  ",
-        size_bytes=True,
+        size_bytes=1e20,
         total_data_bytes=-5,
-        segment_count=True,
+        segment_count=3.9,
         min_address=True,
         max_address="not-an-int",
         start_address="bad",
@@ -1406,6 +1407,8 @@ def test_r_exp_011_empty_and_duck_typed_malformed_firmware_safe(tmp_path: Path) 
     }
     assert re.search(r"\b(?:nan|inf|infinity)\b", props_ns["Symbol Coverage"], re.IGNORECASE) is None
     assert "%" in props_ns["Symbol Coverage"]
+    assert props_ns["Firmware File"] == "-"
+    assert props_ns["File Size"] == "0 bytes"
     assert props_ns["Address Range"] == "-"
     assert props_ns["Start Address"] == "-"
     assert props_ns["Segments"] == "0"
@@ -1415,6 +1418,26 @@ def test_r_exp_011_empty_and_duck_typed_malformed_firmware_safe(tmp_path: Path) 
     assert csv_ns_rows[0] == list(CSV_PAIRED_HEADERS)
     ns_by_name = {r[0]: r for r in csv_ns_rows[1:]}
     assert ns_by_name["ENG_RPM_LIMIT"][18].startswith("'")
+
+    # 2b. Malformed FirmwarePairingSummary holding a dict inside duplicate_symbol_values must not crash value_for().
+    dup_indices_pre = [i for i, s in enumerate(unpaired.symbols) if s.name == "DUP_CAL"]
+    assert len(dup_indices_pre) == 2
+    bad_dup_fw = _make_fw_summary(
+        symbol_values={"DUP_CAL": _make_sv("DUP_CAL", status="MAPPED", raw_hex="11 22", display_value="100")},
+        duplicate_symbol_values={
+            str(dup_indices_pre[1]): {
+                "name": "DUP_CAL",
+                "status": "PARTIAL",
+                "raw_hex": "33 44",
+                "display_value": "250",
+            }  # type: ignore[dict-item]
+        },
+    )
+    bad_dup_report = replace(unpaired, firmware=bad_dup_fw)
+    md_bad_dup = render_markdown_report(bad_dup_report)
+    assert "## Paired Firmware Summary" in md_bad_dup
+    csv_bad_dup = _parse_csv(render_csv_symbols(bad_dup_report))
+    assert csv_bad_dup[1 + dup_indices_pre[1]][16:19] == ["PARTIAL", "33 44", "250"]
 
     # 3. Malformed Mapping dict report.firmware with duplicate_symbol_values dict entry.
     dup_indices = [i for i, s in enumerate(unpaired.symbols) if s.name == "DUP_CAL"]
@@ -1576,11 +1599,19 @@ def test_r_exp_012_paired_html_banner_embedded_payload_and_normalization(tmp_pat
     assert str(fw_s19.decoded_symbols) in banner_text
     assert fw_s19.header in banner_text
 
-    # Theme CSS custom properties and @media print support for .fw-banner.
+    # Theme CSS custom properties specifically inside .fw-banner rules and @media print support for .fw-banner.
     css_text = "\n".join(m.group(1) for m in _STYLE_TAG_RE.finditer(html_s19))
-    assert ".fw-banner" in css_text
-    assert "var(--" in css_text
-    assert re.search(r"@media\s+print\b", css_text, re.IGNORECASE)
+    fw_banner_rules = re.findall(r"\.fw-banner[^{]*\{[^}]*\}", css_text, re.DOTALL)
+    assert fw_banner_rules, "Expected dedicated .fw-banner CSS rules"
+    assert any("var(--" in rule for rule in fw_banner_rules), (
+        ".fw-banner CSS rules must use theme var(--...) custom properties"
+    )
+    for rule in fw_banner_rules:
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b", rule), f"Hardcoded hex color in .fw-banner rule: {rule}"
+    print_blocks = re.findall(r"@media\s+print\s*\{(.*)\}", css_text, re.IGNORECASE | re.DOTALL)
+    assert print_blocks and any(".fw-banner" in blk for blk in print_blocks), (
+        "@media print must explicitly style .fw-banner"
+    )
 
     # Server-rendered #sec-symbols <thead> has 9 columns including FW Value.
     assert len(insp_s19.sec_symbols_th_texts) == 9
@@ -1599,6 +1630,7 @@ def test_r_exp_012_paired_html_banner_embedded_payload_and_normalization(tmp_pat
     assert insp_hex.fw_banner_found and insp_hex.fw_banner_inside_overview
     assert "HEX" in insp_hex.fw_banner_text
     assert fw_hex.firmware_filename in insp_hex.fw_banner_text
+    assert "S0 Header" not in insp_hex.fw_banner_text
     _, payload_hex = _extract_embedded_payload(html_hex)
     assert payload_hex["firmware"]["firmware_format"] == "ihex"
 
@@ -1684,13 +1716,33 @@ def test_r_exp_012_paired_html_banner_embedded_payload_and_normalization(tmp_pat
     assert norm_fw["start_address"] is None
     assert norm_fw["symbol_values"]["ENG_RPM_LIMIT"]["display_value"] == "1000 rpm"
 
+    # --- Extreme overflow int coverage_pct, non-str format, and empty/ANSI-only filename with '/' path (F-8, F-10) ---
+    extreme_fw = SimpleNamespace(
+        firmware_path="/",
+        firmware_filename="\x1b[31m   \x1b[0m",
+        firmware_format=123,
+        coverage_pct=10**400,
+        symbol_values={},
+        duplicate_symbol_values={},
+    )
+    html_extreme = render_html_report(replace(unpaired, firmware=extreme_fw))
+    insp_extreme = _inspect_html(html_extreme)
+    assert insp_extreme.fw_banner_found
+    assert "FW" in insp_extreme.fw_banner_text
+    assert "123" not in insp_extreme.fw_banner_text
+    assert '<strong class="mono">—</strong>' in html_extreme
+    _, payload_extreme = _extract_embedded_payload(html_extreme)
+    assert payload_extreme["firmware"]["coverage_pct"] == 0.0
+
 
 def test_r_exp_012_node_symbol_explorer_drawer_duplicates_index0_and_prototype_safe(
     tmp_path: Path,
 ) -> None:
-    """R-EXP-012 (R-EXP-012/2): Node.js execution verifies index-0 selection, duplicate getFwValue, prototype safety, 9-col table, and <=8 sample drawer."""
+    """R-EXP-012 (R-EXP-012/2): Node.js execution verifies non-vacuous index-0 selection, duplicate getFwValue, sort tie-break, absent & mapped __proto__ safety, 9-col table, and <=8 sample drawer."""
+    # Place DUP_SYM occurrence #0 at a HIGHER address than #1 so under default address sort
+    # slice[0]._origIdx === 1 and slice[1]._origIdx === 0 (proving index-0 selection isn't vacuous!).
     syms = [
-        _make_symbol("DUP_SYM", address=0x08001000, description="First duplicate occurrence"),
+        _make_symbol("DUP_SYM", address=0x08002000, description="First duplicate occurrence"),
         _make_symbol("DUP_SYM", address=0x08001010, description="Second duplicate occurrence"),
         _make_symbol("constructor", address=0x08001020, description="Prototype collision constructor"),
         _make_symbol("toString", address=0x08001030, description="Prototype collision toString"),
@@ -1699,7 +1751,7 @@ def test_r_exp_012_node_symbol_explorer_drawer_duplicates_index0_and_prototype_s
     ]
     sv_dup0 = _make_sv(
         "DUP_SYM",
-        address=0x08001000,
+        address=0x08002000,
         status="MAPPED",
         raw_hex="D0 07",
         display_value="1000 rpm",
@@ -1747,16 +1799,22 @@ const fwConstructor = hooks.getFwValue(2, "constructor");
 const fwToString = hooks.getFwValue(3, "toString");
 const fwProto = hooks.getFwValue(4, "__proto__");
 
-// 2. Deterministic _origIdx tie-breaking in getFilteredSymbols.
-const filteredNamesAndIdx = typeof hooks.getFilteredSymbols === "function"
-  ? hooks.getFilteredSymbols().map((s) => [s.name, s._origIdx])
-  : [];
+// 2. Confirm default address sort places _origIdx 1 before _origIdx 0, then trigger REAL tie-break on symSort="name".
+const addrSortOrder = hooks.getFilteredSymbols().map((s) => [s.name, s._origIdx]);
+hooks.state.symSort = "name";
+hooks.state.symAsc = true;
+const nameTieBreakOrder = hooks.getFilteredSymbols().map((s) => [s.name, s._origIdx]);
+hooks.state.symSort = "address";
+hooks.state.symAsc = true;
 
-// 3. Index-0 selection (must NOT be broken by `!state.selectedSymIdx`).
-const drawerIdx0 = __API.openDrawerFor(0);
-const selectedAfterIdx0 = hooks.state.selectedSymIdx;
+// 3. Real non-vacuous index-0 selection through renderSymbols() when slice[0]._origIdx === 1!
+hooks.state.selectedSymIdx = 0;
+hooks.renderSymbols();
+const tbodyAfterSelect0 = __API.findSymbolTbodyHtml();
+const drawerViaRenderSymbols0 = __API.snapshotAllHtml()["id:symDetailDrawer"] || "";
+const selectedAfterRender0 = hooks.state.selectedSymIdx;
 
-// Also test jumpToSymbol("DUP_SYM") selecting occurrence 0 cleanly.
+// Also test jumpToSymbol("DUP_SYM") selecting the first occurrence in REPORT.symbols (idx 0).
 let selectedAfterJump0 = null;
 if (typeof hooks.jumpToSymbol === "function") {
   hooks.state.selectedSymIdx = null;
@@ -1764,8 +1822,10 @@ if (typeof hooks.jumpToSymbol === "function") {
   selectedAfterJump0 = hooks.state.selectedSymIdx;
 }
 
-// 4. Duplicate occurrence #1 detail drawer.
-const drawerIdx1 = __API.openDrawerFor(1);
+// 4. Duplicate occurrence #1 detail drawer via renderSymbols().
+hooks.state.selectedSymIdx = 1;
+hooks.renderSymbols();
+const drawerIdx1 = __API.snapshotAllHtml()["id:symDetailDrawer"] || "";
 
 // 5. Array symbol detail drawer with 12 sample_values (ensure JS caps <= 8 even if 12 present).
 hooks.REPORT.firmware.symbol_values["ARRAY_SYM"].sample_values = [
@@ -1776,15 +1836,17 @@ const drawerArray = __API.openDrawerFor(5);
 
 return {
   tbodyHtml,
+  tbodyAfterSelect0,
   fwDup0,
   fwDup1,
   fwConstructor,
   fwToString,
   fwProto,
-  filteredNamesAndIdx,
-  selectedAfterIdx0,
+  addrSortOrder,
+  nameTieBreakOrder,
+  selectedAfterRender0,
   selectedAfterJump0,
-  drawerIdx0,
+  drawerIdx0: drawerViaRenderSymbols0,
   drawerIdx1,
   drawerArray,
 };
@@ -1800,19 +1862,20 @@ return {
     assert res["fwToString"] is None, f"Prototype leakage on 'toString': {res['fwToString']!r}"
     assert res["fwProto"] is None, f"Prototype leakage on '__proto__': {res['fwProto']!r}"
 
-    # Deterministic _origIdx tie-breaking for identical duplicate names.
-    if res["filteredNamesAndIdx"]:
-        dup_indices = [idx for name, idx in res["filteredNamesAndIdx"] if name == "DUP_SYM"]
-        assert dup_indices == [0, 1], f"Expected deterministic _origIdx order [0, 1], got {dup_indices}"
+    # Verify default address order put _origIdx 1 ahead of _origIdx 0, and name sort tie-breaker gives [0, 1].
+    assert [idx for name, idx in res["addrSortOrder"] if name == "DUP_SYM"] == [1, 0]
+    assert [idx for name, idx in res["nameTieBreakOrder"] if name == "DUP_SYM"] == [0, 1]
 
-    # Symbol Explorer renders 9 columns + decoded values + data-sym-idx.
-    tbody_aud = _audit_fragment(f"<table><tbody>{res['tbodyHtml']}</tbody></table>")
+    # Symbol Explorer renders 9 columns + decoded values + data-sym-idx, and selected-row lands on idx 0!
+    tbody_aud = _audit_fragment(f"<table><tbody>{res['tbodyAfterSelect0']}</tbody></table>")
     assert len(tbody_aud.rows) == len(syms), f"Expected {len(syms)} table rows, got {len(tbody_aud.rows)}"
     for row in tbody_aud.rows:
         assert len(row["tds"]) == 9, f"Expected 9 <td> columns per paired row, got {len(row['tds'])}: {row}"
         assert "data-sym-idx" in row["attrs"], f"Missing data-sym-idx attribute on row: {row['attrs']}"
 
     rows_by_idx = {row["attrs"]["data-sym-idx"]: row for row in tbody_aud.rows}
+    assert "selected-row" in rows_by_idx["0"]["attrs"].get("class", "").split()
+    assert "selected-row" not in rows_by_idx["1"]["attrs"].get("class", "").split()
     assert "1000 rpm" in rows_by_idx["0"]["tds"][8]
     assert "p-ready" in rows_by_idx["0"]["td_classes"][8]
     assert "2500 rpm" in rows_by_idx["1"]["tds"][8]
@@ -1822,8 +1885,8 @@ return {
         cell_text = rows_by_idx[proto_idx]["tds"][8]
         assert "function " not in cell_text and "[object Object]" not in cell_text
 
-    # Index-0 selection & Detail Drawer rendering.
-    assert res["selectedAfterIdx0"] == 0
+    # Non-vacuous index-0 selection & Detail Drawer rendering via renderSymbols().
+    assert res["selectedAfterRender0"] == 0
     if res["selectedAfterJump0"] is not None:
         assert res["selectedAfterJump0"] == 0
 
@@ -1848,6 +1911,48 @@ return {
         assert f"SMPL_{i:02d}" in drawer_arr, f"Missing expected sample SMPL_{i:02d} in Detail Drawer"
     for i in range(8, 12):
         assert f"SMPL_{i:02d}" not in drawer_arr, f"Detail Drawer exceeded <= 8 sample cap: found SMPL_{i:02d}"
+
+    # 6. Present mapped "__proto__" symbol (F-7): must survive JSON.parse as an own property without Annex B prototype hijack.
+    proto_sym = _make_symbol("__proto__", address=0x08001000, description="Mapped __proto__ symbol")
+    proto_sv = _make_sv("__proto__", address=0x08001000, status="MAPPED", raw_hex="D0 07", display_value="1000 rpm")
+    proto_fw = _make_fw_summary(
+        symbol_values={"__proto__": proto_sv},
+        duplicate_symbol_values={},
+        mapped_symbols=1,
+        partial_symbols=0,
+        missing_symbols=0,
+        decoded_symbols=1,
+        coverage_pct=100.0,
+    )
+    proto_report = A2LReport(filename="mapped_proto.a2l", symbols=[proto_sym], firmware=proto_fw)
+    html_proto = render_html_report(proto_report)
+    proto_probe = r"""
+const hooks = __API.hooks;
+const map = hooks.REPORT.firmware.symbol_values;
+const sv0 = hooks.getFwValue(0, "__proto__");
+const hasOwnProto = Object.prototype.hasOwnProperty.call(map, "__proto__");
+const protoIsPlainObject = Object.getPrototypeOf(map) === Object.prototype;
+const dumped = JSON.stringify(hooks.REPORT, null, 2);
+const jsCsv = hooks.buildCsvSlice(hooks.getFilteredSymbols());
+hooks.state.selectedSymIdx = 0;
+hooks.renderSymbols();
+return {
+  sv0,
+  hasOwnProto,
+  protoIsPlainObject,
+  dumped,
+  jsCsv,
+  tbody: __API.findSymbolTbodyHtml(),
+  drawer: __API.snapshotAllHtml()["id:symDetailDrawer"] || "",
+};
+"""
+    proto_res = _run_inline_js_in_node(html_proto, proto_probe, tmp_path, tag="r_exp_012_2_mapped_proto")
+    assert proto_res["hasOwnProto"] is True, "__proto__ must be an own property of symbol_values (no Annex B hijack)"
+    assert proto_res["protoIsPlainObject"] is True, "Object.getPrototypeOf(symbol_values) was hijacked by __proto__"
+    assert proto_res["sv0"] is not None and proto_res["sv0"]["display_value"] == "1000 rpm"
+    assert "1000 rpm" in proto_res["tbody"] and "1000 rpm" in proto_res["drawer"]
+    assert '"__proto__"' in proto_res["dumped"]
+    assert _parse_csv(proto_res["jsCsv"]) == _parse_csv(render_csv_symbols(proto_report))
 
 
 def test_r_exp_012_node_js_syntax_no_origidx_json_leak_and_19col_csv_slice(tmp_path: Path) -> None:
@@ -1900,13 +2005,26 @@ const hooks = __API.hooks;
 const sym0 = hooks.REPORT.symbols[0];
 const desc = Object.getOwnPropertyDescriptor(sym0, "_origIdx");
 const dumpedJson = JSON.stringify(hooks.REPORT, null, 2);
-const csvOut = hooks.buildCsvSlice(hooks.REPORT.symbols);
+const csvFull = hooks.buildCsvSlice(hooks.REPORT.symbols);
+// Filter to duplicate occurrence #1 ("2500 rpm") so array index (0) !== r._origIdx (1), then export slice!
+hooks.state.symQuery = "2500 rpm";
+const filteredDup1 = hooks.getFilteredSymbols();
+const csvFilteredDup1 = hooks.buildCsvSlice(filteredDup1);
+hooks.state.symQuery = "";
+// Also reverse sort direction so every row has arrayIdx !== _origIdx.
+hooks.state.symSort = "address";
+hooks.state.symAsc = false;
+const reversedRows = hooks.getFilteredSymbols();
+const csvReversed = hooks.buildCsvSlice(reversedRows);
 return {
   origIdx0: sym0._origIdx,
   origIdx1: hooks.REPORT.symbols[1]._origIdx,
   descriptor: desc ? { enumerable: desc.enumerable, writable: desc.writable, configurable: desc.configurable } : null,
   dumpedJson,
-  csvOut,
+  csvOut: csvFull,
+  csvFilteredDup1,
+  csvReversed,
+  filteredOrigIndices: filteredDup1.map((s) => s._origIdx),
 };
 """
     res = _run_inline_js_in_node(html, probe_js, tmp_path, tag="r_exp_012_3")
@@ -1933,6 +2051,19 @@ return {
         assert js_row[16:19] == py_row[16:19], (
             f"JS/Python paired CSV mismatch for {js_row[0]!r}: JS={js_row[16:19]!r} vs PY={py_row[16:19]!r}"
         )
+
+    # Filtered slice containing ONLY duplicate occurrence #1 (_origIdx=1 at slice index 0) must keep 2500 rpm / 88 13!
+    assert res["filteredOrigIndices"] == [1]
+    filtered_rows = _parse_csv(res["csvFilteredDup1"])
+    assert filtered_rows[0] == list(CSV_PAIRED_HEADERS)
+    assert len(filtered_rows) == 2
+    assert filtered_rows[1][0] == "DUP_SYM"
+    assert filtered_rows[1][16:19] == ["MAPPED", "88 13", "2500 rpm"]
+
+    # Reversed slice must match reversed Python rows identically!
+    rev_rows = _parse_csv(res["csvReversed"])
+    assert rev_rows[0] == list(CSV_PAIRED_HEADERS)
+    assert rev_rows[1:] == list(reversed(py_rows[1:]))
 
     js_by_name = {r[0]: r for r in js_rows[1:]}
     assert js_by_name["SYM_EQ"][18] == "'=cmd"
