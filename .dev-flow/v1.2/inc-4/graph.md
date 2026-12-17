@@ -6,9 +6,9 @@ _build_atlas_zones
 req: R-VAL-021
 in: A2LReport report
 out: list[_AtlasZone] zones
-func: builds sorted declared and unmapped atlas zones with safe collection and non-bool numeric coercion, collecting unmapped actionable overlap addresses strictly from unmapped symbols with positive overlap_count partitioned by `(module_name, address_extension)` when cluster metadata provides them so mapped, cross-module, clean bitfield, and alias-only symbols never trigger alert markers
+func: builds sorted declared and unmapped atlas zones with safe collection guards skipping None items and try-guarded unmapped mapping reads, collecting unmapped actionable overlap addresses strictly from unmapped symbols with positive non-bool overlap_count partitioned by `(module_name, address_extension)` when cluster metadata provides them so mapped, cross-module, clean bitfield, and alias-only symbols never trigger alert markers
 module: src/folio_a2l/render.py
-examples: (T-1) Module M0 mapped overlap at `0x20000000` plus Module M1 alias-only unmapped cluster at `0x20000000` -> M1 unmapped zone has `overlap_count == 0`
+examples: (T-1) Module M0 mapped overlap at `0x20000000` plus Module M1 alias-only unmapped cluster at `0x20000000` plus `None` in symbols -> M1 unmapped zone has `overlap_count == 0` without raising
 
 render_braille_atlas
 req: R-VAL-021
@@ -22,9 +22,9 @@ _render_telemetry_lines
 req: R-VAL-022
 in: A2LReport report; int width; dict[str, str] pal
 out: list[Text] lines
-func: computes uncapped actionable overlap, informational alias, unmapped, and orphan counts including ORPHAN_COMPU_TAB via summarize_audit_metrics, displays informational aliases distinctly in neutral dim styling without alert coloring when actionable overlaps are zero, and stays bounded strictly within width cells
+func: computes uncapped actionable overlap, informational alias, unmapped, and orphan counts including ORPHAN_COMPU_TAB via summarize_audit_metrics with safe inventory guards, picks the longest width-fitting audit row tier displaying informational aliases in neutral dim styling without alert coloring when actionable overlaps are zero, and stays bounded strictly within width cells
 module: src/folio_a2l/dossier.py
-examples: (T-3) alias-only report with 2 INFO aliases and 1 ORPHAN_COMPU_TAB -> telemetry shows 0 overlaps in dim style, `2` aliases in dim style, and `1` orphan
+examples: (T-3) alias-only report with 12 INFO aliases and 10 orphans at `width=40` -> telemetry fits unclipped showing `0` overlaps in dim style, `12` aliases in dim style, and `10` orphans
 
 _format_symbol_line
 req: R-VAL-022
@@ -50,37 +50,45 @@ func: renders the 2-row executive KPI strip bounded to clamped width using summa
 module: src/folio_a2l/widgets.py
 examples: (T-6) report with 3 `ADDR_OVERLAP_ALIAS` and 1 `SEGMENT_OVERLAP` -> row 2 displays `▲0 OVL` in `ready` style and `≈3 alias` in `dim` style
 
+build_tree_entries
+req: R-VAL-023, R-VAL-025
+in: A2LReport report; set[str] | frozenset[str] | None expanded_branches
+out: list[TreeEntry] entries
+func: constructs collapsible ASAP2 structural tree entries with safe sequence and None guards, computing valid finding count and severity token via summarize_audit_metrics so INFO-only reports style the Audit branch in neutral dim rather than warning amber and malformed None findings never crash mount
+module: src/folio_a2l/widgets.py
+examples: (T-7) alias-only report with 1 INFO `ADDR_OVERLAP_ALIAS` plus `None` entry -> Audit tree entry shows `! AUDIT (1)` with `color_token == "dim"`
+
 filter_symbols
 req: R-VAL-024
 in: A2LReport report; str category = "ALL"; str query = ""; str scope_kind = ""; str scope_name = ""
 out: list[SymbolReport] matched
-func: filters symbols by category, case-insensitive query, and tree scope while excluding ALIAS_OVERLAP_CODES from the ISSUES category so alias-only symbols never appear as issues
+func: filters symbols by category, case-insensitive query, and tree scope while excluding empty tokens, control-only tokens, and case-insensitive ALIAS_OVERLAP_CODES from the ISSUES category via _actionable_issue_codes
 module: src/folio_a2l/widgets.py
-examples: (T-7) report with 1 `ADDR_OVERLAP_PARTIAL` symbol and 1 alias-only symbol carrying synthetic `ADDR_OVERLAP_ALIAS` -> `filter_symbols(rep, category="ISSUES")` returns only the partial-overlap symbol
+examples: (T-8) report with `ADDR_OVERLAP_PARTIAL`, alias-only synthetic `ADDR_OVERLAP_ALIAS`, and empty `("",)` issue_codes -> `filter_symbols(rep, category="ISSUES")` returns only the partial-overlap symbol
 
 render_param_card
 req: R-VAL-024
 in: SymbolReport sym; int width; Mapping[str, str] | None pal; int max_snippet_lines = 8
 out: list[Text] lines
-func: renders the bounded expanded parameter card surfacing sanitized module_name, hex bit_mask, hex address_extension, non-DIRECT address_type, and unknown-size reason, coloring actionable issues by severity (`alert` vs `warn`) and displaying alias-only INFO symbols in neutral dim style
+func: renders the bounded expanded parameter card surfacing sanitized module_name, `Mask: 0x{bm:04X}`, `Ext: 0x{ext:02X}`, non-DIRECT address_type, and unknown-size reason on a dedicated metadata row, coloring actionable issues by canonical severity including dual-severity MISSING_ADDR, and displaying alias-only INFO metadata in neutral dim style
 module: src/folio_a2l/widgets.py
-examples: (T-8) symbol with `bit_mask=0x00FF`, `address_extension=2`, `module_name="MOD_B"`, `overlap_severity="INFO"` -> card shows `Mask: 0x00FF`, `Ext: 0x02`, `Mod: MOD_B`, and dim alias line with zero `alert` spans
+examples: (T-9) symbol with `bit_mask=0x00FF`, `address_extension=2`, `module_name="MOD_B"`, `overlap_severity="INFO"` -> dedicated metadata row shows `Mask: 0x00FF`, `Ext: 0x02`, `Mod: MOD_B`, and dim alias line with zero `alert` spans
 
 _render_symbols_view
 req: R-VAL-024
 in: A2LReport report; int w; int h; dict[str, str] p; str sym_filter; str search_query; str scope_kind; str scope_name; int cursor_idx; SymbolReport | None active_sym; bool focused
 out: tuple[list[Text], int] view_result
-func: renders the windowed Symbols view bounded to w and h marking ERROR overlaps with alert `▲`, WARNING overlaps with warn `▲`, actionable non-overlap issues with `!`, and INFO alias-only symbols with dim `≈`
+func: renders the windowed Symbols view bounded to w and h marking ERROR overlaps with alert `▲`, WARNING overlaps with warn `▲`, actionable non-overlap issues with severity-colored `!`, and INFO alias-only symbols with dim `≈`
 module: src/folio_a2l/widgets.py
-examples: (T-9) report with ERROR overlap, WARNING overlap, and INFO alias symbols -> rows display alert `▲`, warn `▲`, and dim `≈` respectively
+examples: (T-10) report with ERROR overlap, WARNING overlap, and INFO alias symbols -> rows display alert `▲`, warn `▲`, and dim `≈` respectively
 
 _render_audit_view
 req: R-VAL-023
 in: A2LReport report; int w; int h; dict[str, str] p; int cursor_idx; bool focused
 out: tuple[list[Text], int] view_result
-func: renders the Integrity Audit view using summarize_audit_metrics with widened >= 25-cell code columns at standard widths (`w >= 64`) so 20-to-25-character classified codes render unclipped in both category bars and finding rows, plus uncapped totals and truncation status bounded to w and h
+func: renders the Integrity Audit view using summarize_audit_metrics and valid findings with highest-severity-rank bar coloring, widened >= 25-cell code columns at standard widths (`w >= 64`) so 20-to-25-character classified codes render unclipped, height-guarded width-adaptive uncapped totals and truncation status keeping `capped` visible at `w=64`, and non-clean empty-row notice when uncapped totals are non-zero
 module: src/folio_a2l/widgets.py
-examples: (T-10) report with `ADDR_OVERLAP_PARTIAL_MEAS` (25 chars) and `ADDR_OVERLAP_PARTIAL` (20 chars) at `w=90, h=40` -> both full code strings appear unclipped in rendered plain text
+examples: (T-11) report with `ADDR_OVERLAP_PARTIAL_MEAS` (25 chars) and `ADDR_OVERLAP_PARTIAL` (20 chars) at `w=90, h=40` -> both full code strings appear unclipped; empty rows with `total_overlap_pairs=5` emit no-rows notice instead of Clean A2L
 
 render_center_view
 req: R-VAL-023, R-VAL-024
@@ -88,28 +96,28 @@ in: A2LReport report; str section; int width; int height; Mapping[str, str] | No
 out: tuple[list[Text], int] view_result
 func: dispatches the viewport-windowed center pane across overview, symbols, compu, layouts, protocol, and audit sections using updated actionable-versus-alias renderers strictly within clamped width and height
 module: src/folio_a2l/widgets.py
-examples: (T-11) `render_center_view(rep, "audit", 90, 40, pal)` -> full `ADDR_OVERLAP_PARTIAL_MEAS` code visible and bounded within 90x40
+examples: (T-12) `render_center_view(rep, "audit", 90, 40, pal)` -> full `ADDR_OVERLAP_PARTIAL_MEAS` code visible and bounded within 90x40
 
 render_right_crossrefs
 req: R-VAL-024
 in: A2LReport report; SymbolReport | None active_sym; int width; Mapping[str, str] | None pal
 out: list[Text] lines
-func: renders the bounded right cross-reference dock distinguishing actionable conflict tags and `▲` peers by severity (`alert` vs `warn`) from neutral dim `Alias view (INFO · 0 conflicts)` and `≈` peers for alias-only symbols
+func: renders the bounded right cross-reference dock resolving COMPU_METHOD, RECORD_LAYOUT, and MEMORY_SEGMENT with same-module/extension preference, coloring actionable conflict tags by canonical severity, rendering peers `< overlap_count` with severity-colored `▲` and peers `>= overlap_count` with neutral dim `≈` across mixed-peer and unmapped-alias symbols, and handling zero-peer overlaps without marking them clean
 module: src/folio_a2l/widgets.py
-examples: (T-12) alias-only symbol with `overlap_with=("MirrorSym",)` and `overlap_severity="INFO"` -> dock displays `≈` and `MirrorSym` in neutral dim style with zero `alert` spans
+examples: (T-13) mixed symbol (`overlap_count=1`, `overlap_severity="ERROR"`, `overlap_with=("BadPeer", "AliasPeer")`) -> `BadPeer` renders alert `▲` and `AliasPeer` renders dim `≈`; M1 symbol resolves M1 COMPU_METHOD/RECORD_LAYOUT/MEMORY_SEGMENT
 
 A2LInspectorScreen._sync_active_symbol
 req: R-VAL-025
 in: A2LInspectorScreen self
 out: None result
-func: synchronizes active symbol selection in Symbols and Audit views, resolving Audit finding targets across multi-module reports by exact `(name, address, line)` first, then `(name, address)`, `(name, line)`, and name-only fallback while ignoring malformed or empty finding targets
+func: synchronizes active symbol selection in Symbols and Audit views over valid findings matching _render_audit_view, resolving Audit finding targets across multi-module reports by non-boolean `(name, address, line)` first, then `(name, address)`, `(name, line)`, and name-only fallback while skipping None entries
 module: src/folio_a2l/screen.py
-examples: (T-13) 2-module report with `DupSym` at `0x80000100` in M0 and `0x90000200` in M1 and Audit finding at `0x90000200` -> selecting that finding sets `_active_sym.address == 0x90000200`
+examples: (T-14) 2-module report with `DupSym` at `0x80000100` in M0 and `0x90000200` in M1 and Audit finding at `0x90000200` -> selecting that finding sets `_active_sym.address == 0x90000200`
 
 A2LInspectorScreen._refresh_all
 req: R-VAL-025
 in: A2LInspectorScreen self
 out: None result
-func: refreshes modal header, actionable-vs-alias KPI strip, tree, center view with unclipped audit codes, and responsive right cross-reference dock live across 120x34 and 150x44 viewports preserving host palette parity without mutating caller mappings
+func: refreshes modal header, actionable-vs-alias KPI strip, severity-accurate Audit tree branch, center view with unclipped audit codes, and responsive multi-module right cross-reference dock live across 120x34 and 150x44 viewports preserving host palette parity without mutating caller mappings
 module: src/folio_a2l/screen.py
-examples: (T-14) live Textual pilot at `150x44` on colliding A2L -> navigating to `AUDIT` renders full `ADDR_OVERLAP_PARTIAL_MEAS` unclipped and right dock shows exact active symbol
+examples: (T-15) live Textual pilot at `150x44` on colliding A2L -> navigating to `AUDIT` renders full `ADDR_OVERLAP_PARTIAL_MEAS` unclipped and right dock shows exact active symbol
