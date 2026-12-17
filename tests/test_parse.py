@@ -54,7 +54,7 @@ def _write_a2l(
     if bom:
         target.write_bytes(b"\xef\xbb\xbf" + content.encode("utf-8"))
     else:
-        target.write_text(content, encoding="utf-8")
+        target.write_bytes(content.encode("utf-8"))
     return target
 
 
