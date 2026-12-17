@@ -278,7 +278,7 @@ def test_fw001_s1_s2_s3_data_and_merge(tmp_path: Path) -> None:
 
     assert img.total_data_bytes == 6 + 4 + 8
     assert img.min_address == 0x1000
-    assert img.max_address in (0x80010008 - 1, 0x80010008)
+    assert img.max_address == 0x80010007
 
 
 def test_fw001_s0_header_sanitized_and_bom_stripped(tmp_path: Path) -> None:
@@ -1054,7 +1054,17 @@ def test_fw004_sanitized_u2028_u2029_bounded_header_and_errors(tmp_path: Path) -
     for ch in ("\x1b", "\x9b", "\x07", "\x7f", "\u2028", "\u2029", "\u202e", "\r", "\n"):
         assert ch not in img.header
 
-    # Hostile filename/content in error message
+    # Hostile content in error message on a clean filename (tests parser content error sanitization!)
+    p_bad_content = _write_text(
+        tmp_path / "clean_bad_content.s19",
+        ["BAD\x1b[31mLINE\u2028\u2029\u202e"],
+    )
+    with pytest.raises(ValueError) as exc_content:
+        parse_firmware_file(p_bad_content)
+    for ch in ("\x1b", "\x07", "\x7f", "\u2028", "\u2029", "\u202e", "\r", "\n"):
+        assert ch not in str(exc_content.value)
+
+    # Hostile filename in path error message
     p_bad = _write_text(
         tmp_path / "bad_\u2028_\u2029_\u202e.s19",
         ["BAD\x1b[31mLINE\u2028\u2029\u202e"],
@@ -1064,6 +1074,22 @@ def test_fw004_sanitized_u2028_u2029_bounded_header_and_errors(tmp_path: Path) -
     err_msg = str(exc_info.value)
     for ch in ("\x1b", "\x07", "\x7f", "\u2028", "\u2029", "\u202e", "\r", "\n"):
         assert ch not in err_msg
+
+    # Non-empty warnings from tolerant mode / overlap are sanitized and bounded <= 256
+    p_warn = _write_text(
+        tmp_path / "warn_san.s19",
+        [
+            _srec_line("S1", 0x1000, b"\x01\x02"),
+            _srec_line("S1", 0x1000, b"\x03\x04"),
+            _srec_line("S5", 0x0099, b""),
+        ],
+    )
+    img_warn = parse_firmware_file(p_warn)
+    assert len(img_warn.warnings) >= 2
+    for w in img_warn.warnings:
+        assert len(w) <= 256
+        for ch in ("\x1b", "\x07", "\x7f", "\u2028", "\u2029", "\u202e", "\r", "\n"):
+            assert ch not in w
 
     # Hostile unit / display value sanitized & bounded <= 160
     sym = _make_symbol(
@@ -1725,7 +1751,7 @@ def test_fw006_tab_intp_and_nointp_lookup_clamp_and_default(tmp_path: Path) -> N
     assert summary.symbol_values["IntpMid"].physical_value == pytest.approx(100.0)
     assert summary.symbol_values["IntpLow"].physical_value == pytest.approx(0.0)
     assert summary.symbol_values["IntpHigh"].physical_value == pytest.approx(150.0)
-    assert summary.symbol_values["IntpOobDef"].physical_value in (-999.0, 150.0)
+    assert summary.symbol_values["IntpOobDef"].physical_value == pytest.approx(-999.0)
 
     assert summary.symbol_values["NoIntpHit"].physical_value == pytest.approx(55.5)
     assert summary.symbol_values["NoIntpDef"].physical_value == pytest.approx(-1.0)
@@ -2261,3 +2287,161 @@ def test_fw008_unpaired_to_dict_emits_null_firmware_preserving_all_fields() -> N
     encoded = json.dumps(payload, allow_nan=False)
     decoded = json.loads(encoded)
     assert decoded["firmware"] is None
+
+
+def test_e5_f11_axis_pts_regex_linear_no_redos_and_exact_std_axis_token() -> None:
+    """E5 F-11 (R-FW-007/2): Linear axis count parsing resists ReDoS, COM_AXIS CM_STD_AXIS, and Sig2pts."""
+    import time
+    from folio_a2l.model import RecordLayoutReport
+
+    layout_curve = RecordLayoutReport(
+        name="RL_CURVE_STD",
+        deposit_summary="AXIS_PTS_X + FNC_VALUES",
+        byte_order="MSB_LAST",
+        fields=(
+            "AXIS_PTS_X 1 UWORD INDEX_INCR DIRECT",
+            "FNC_VALUES 2 UWORD COLUMN_DIR DIRECT",
+        ),
+        ref_count=2,
+        unused=False,
+        line_start=1,
+        line_end=5,
+        raw_snippet="",
+    )
+    # 1) COM_AXIS with CM_STD_AXIS in metadata must NOT be treated as STD_AXIS
+    sym_com = _make_symbol(
+        "ComCurve",
+        kind="CURVE",
+        address=0x2000,
+        length=8,
+        datatype="UWORD",
+        record_layout="RL_CURVE_STD",
+        axes=("COM_AXIS EngSpd [4 pts, 0..1000] (CM_STD_AXIS)",),
+    )
+    # 2) STD_AXIS whose input_qty contains "Sig2pts" must read [4 pts], not 2
+    sym_std = _make_symbol(
+        "StdCurve",
+        kind="CURVE",
+        address=0x2100,
+        length=16,
+        datatype="UWORD",
+        record_layout="RL_CURVE_STD",
+        axes=("STD_AXIS Sig2pts [4 pts, 0..1000] (NO_COMPU_METHOD)",),
+    )
+    # 3) Untrusted 20,000-digit AXIS_DESCR must complete in < 0.2s (no O(N^2) ReDoS)
+    sym_redos = _make_symbol(
+        "RedosCurve",
+        kind="CURVE",
+        address=0x2200,
+        length=8,
+        datatype="UWORD",
+        record_layout="RL_CURVE_STD",
+        axes=("STD_AXIS " + "9" * 20_000 + " NO_PTS",),
+    )
+    img = _make_image([
+        (0x2000, struct.pack("<4H", 11, 22, 33, 44)),
+        (0x2100, struct.pack("<8H", 100, 200, 300, 400, 55, 66, 77, 88)),
+        (0x2200, struct.pack("<4H", 1, 2, 3, 4)),
+    ])
+    rep = A2LReport(
+        filename="f11.a2l",
+        record_layouts=[layout_curve],
+        symbols=[sym_com, sym_std, sym_redos],
+    )
+    t0 = time.perf_counter()
+    summary = pair_report_with_firmware(rep, img)
+    elapsed = time.perf_counter() - t0
+    assert elapsed < 0.25, f"ReDoS detected in axis parsing: {elapsed:.3f}s"
+    assert summary.symbol_values["ComCurve"].sample_values == ("11", "22", "33", "44")
+    assert summary.symbol_values["StdCurve"].sample_values == ("55", "66", "77", "88")
+
+
+def test_e5_f12_value_for_verifies_duplicate_name_match() -> None:
+    """E5 F-12 (R-FW-005/3): value_for(index, name) only returns duplicate slot when name matches."""
+    syms = [
+        _make_symbol("Dup", address=0x3000, length=2, datatype="UWORD"),
+        _make_symbol("Other", address=0x3002, length=2, datatype="UWORD"),
+        _make_symbol("Dup", address=0x3004, length=2, datatype="UWORD"),
+    ]
+    img = _make_image([(0x3000, struct.pack("<3H", 10, 20, 30))])
+    summary = pair_report_with_firmware(A2LReport(filename="f12.a2l", symbols=syms), img)
+
+    assert summary.value_for(0, "Dup") is not None and summary.value_for(0, "Dup").raw_value == 10
+    assert summary.value_for(2, "Dup") is not None and summary.value_for(2, "Dup").raw_value == 30
+    # Asking for "Other" or non-existent name with index=2 must NOT return Dup!
+    other = summary.value_for(2, "Other")
+    assert other is not None and other.name == "Other" and other.raw_value == 20
+    assert summary.value_for(2, "DoesNotExist") is None
+
+
+def test_e5_f13_com_axis_does_not_skip_no_axis_pts_prefix() -> None:
+    """E5 F-13 (R-FW-007/2): COM_AXIS curve sharing layout with NO_AXIS_PTS_X keeps all 4 function values."""
+    from folio_a2l.model import RecordLayoutReport
+
+    layout = RecordLayoutReport(
+        name="RL_SHARED",
+        deposit_summary="NO_AXIS_PTS_X + AXIS_PTS_X + FNC_VALUES",
+        byte_order="MSB_LAST",
+        fields=(
+            "NO_AXIS_PTS_X 1 UWORD",
+            "AXIS_PTS_X 2 UWORD INDEX_INCR DIRECT",
+            "FNC_VALUES 3 UWORD COLUMN_DIR DIRECT",
+        ),
+        ref_count=1,
+        unused=False,
+        line_start=1,
+        line_end=5,
+        raw_snippet="",
+    )
+    sym = _make_symbol(
+        "ComShared",
+        kind="CURVE",
+        address=0x4000,
+        length=8,
+        datatype="UWORD",
+        record_layout="RL_SHARED",
+        axes=("COM_AXIS SharedSpd [4 pts, 0..1000] (NO_COMPU_METHOD)",),
+    )
+    img = _make_image([(0x4000, struct.pack("<4H", 11, 22, 33, 44))])
+    summary = pair_report_with_firmware(
+        A2LReport(filename="f13.a2l", record_layouts=[layout], symbols=[sym]), img
+    )
+    assert summary.symbol_values["ComShared"].sample_values == ("11", "22", "33", "44")
+
+
+def test_e5_f14_synthetic_compu_snippet_ignores_quoted_coeffs() -> None:
+    """E5 F-14 (R-FW-006/2): Tier-2 raw_snippet fallback ignores COEFFS inside quoted description strings."""
+    cm = CompuMethodReport(
+        name="CM_SYN_QUOTED",
+        conversion_type="RAT_FUNC",
+        format_str="%6.2",
+        unit="rpm",
+        formula_summary="",
+        tab_ref="",
+        tab_entries=(),
+        ref_count=1,
+        unused=False,
+        line_start=1,
+        line_end=5,
+        raw_snippet='  /begin COMPU_METHOD CM_SYN_QUOTED "Note: COEFFS 0 99 0 0 0 1"\n    RAT_FUNC "%6.2" "rpm"\n    COEFFS 0 4 0 0 0 1\n  /end COMPU_METHOD',
+        coeffs=(),
+    )
+    sym = _make_symbol("QuotedRpm", address=0x5000, length=2, datatype="UWORD", compu_method="CM_SYN_QUOTED")
+    img = _make_image([(0x5000, struct.pack("<H", 4000))])
+    summary = pair_report_with_firmware(
+        A2LReport(filename="f14.a2l", compu_methods=[cm], symbols=[sym]), img
+    )
+    assert summary.symbol_values["QuotedRpm"].physical_value == pytest.approx(1000.0)
+
+
+def test_e5_f16_ascii_preserves_full_256_bytes_in_raw_and_physical_text() -> None:
+    """E5 F-16 (R-FW-007/1): 200-byte ASCII symbol preserves full 200 chars in raw_value/physical_text while display_value <= 160."""
+    text_200 = "A" * 150 + "B" * 50
+    sym = _make_symbol("LongAscii", kind="ASCII", address=0x6000, length=200, datatype="UBYTE")
+    img = _make_image([(0x6000, text_200.encode("ascii"))])
+    summary = pair_report_with_firmware(A2LReport(filename="f16.a2l", symbols=[sym]), img)
+    sv = summary.symbol_values["LongAscii"]
+    assert sv.raw_value == text_200
+    assert sv.physical_text == text_200
+    assert len(sv.display_value) <= 160
+

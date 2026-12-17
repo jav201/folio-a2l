@@ -25,7 +25,7 @@
 | R-FW-004/2 | Non-existent firmware path raises FileNotFoundError with sanitized path message | tests/test_firmware.py::test_fw004_missing_file_fnf | full |
 | R-FW-004/3 | Directory, POSIX FIFO, and post-open fstat non-regular/oversize TOCTOU swaps rejected with ValueError | tests/test_firmware.py::test_fw004_non_regular_file_pre_and_post_open_rejected | full |
 | R-FW-004/4 | Negative control: invalid max_bytes (0, -1, bool, float, > 1 GiB) and non-bool strict_checksum rejected | tests/test_firmware.py::test_fw004_invalid_max_bytes_and_non_bool_strict_rejected | full |
-| R-FW-004/5 | Negative control: raw > max_bytes, cumulative/merged decoded > MAX_FIRMWARE_DECODED_BYTES, and > 65536 disjoint segments rejected | tests/test_firmware.py::test_fw004_oversize_raw_decoded_and_segment_cap_rejected | full |
+| R-FW-004/5 | Negative control: raw > max_bytes, cumulative/merged decoded > MAX_FIRMWARE_DECODED_BYTES (monkeypatched cap), and > 65536 disjoint segments rejected | tests/test_firmware.py::test_fw004_oversize_raw_decoded_and_segment_cap_rejected | partial |
 | R-FW-004/6 | T-501: 32-bit address overflow rejected in FirmwareSegment, S3 records, and IHEX 04+00 records; invalid segment bounds rejected | tests/test_firmware.py::test_fw004_address_32bit_overflow_rejected | full |
 | R-FW-004/7 | Truncated records, odd-length hex, non-hex characters, and embedded whitespace rejected cleanly with ValueError | tests/test_firmware.py::test_fw004_malformed_whitespace_hex_and_truncated_record_rejected | full |
 | R-FW-004/8 | Tolerant checksum mode skips bad records, increments checksum_errors, retains valid bytes, and caps warnings <= 200 | tests/test_firmware.py::test_fw004_tolerant_checksum_skips_bad_and_caps_at_200_total | full |

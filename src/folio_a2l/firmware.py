@@ -88,7 +88,8 @@ _TAB_NUM_DEFAULT_RE = re.compile(
 _TAB_NUM_PAIR_RE = re.compile(
     rf"^({_FLOAT_PAT})\s*->\s*({_FLOAT_PAT})\s*$"
 )
-_AXIS_PTS_COUNT_RE = re.compile(r"(\d+)\s*pts\b", re.IGNORECASE)
+_AXIS_PTS_BRACKET_RE = re.compile(r"\[\s*(\d+)\s*pts\b", re.IGNORECASE)
+_AXIS_PTS_FALLBACK_RE = re.compile(r"(?<!\w)(\d+)\s+pts\b", re.IGNORECASE)
 
 # Standard ASAP2 datatype widths and struct pack characters
 _DATATYPE_BYTES: dict[str, int] = {
@@ -202,7 +203,7 @@ def _parse_finite_float(token: str) -> float | None:
     return val
 
 
-def _strip_c_comments(text: str) -> str:
+def _strip_c_comments(text: str, *, strip_strings: bool = False) -> str:
     """Strip C-style /* ... */ and // ... comments outside double-quoted strings."""
     out: list[str] = []
     pos = 0
@@ -228,7 +229,7 @@ def _strip_c_comments(text: str) -> str:
                     end_pos = sm.end()
                     break
                 scan = sm.end()
-            out.append(text[start:end_pos])
+            out.append(" " if strip_strings else text[start:end_pos])
             pos = end_pos
         elif tok == "//":
             nl = text.find("\n", start + 2)
@@ -503,7 +504,7 @@ class FirmwarePairingSummary:
         """Look up a symbol's decoded value, resolving duplicates by index first."""
         if not isinstance(index, bool) and isinstance(index, int) and index >= 0:
             dup = self.duplicate_symbol_values.get(str(index))
-            if dup is not None:
+            if dup is not None and dup.name == name:
                 return dup
         return self.symbol_values.get(name)
 
@@ -1105,9 +1106,9 @@ def _extract_coeffs_for_compu(cm: CompuMethodReport, conv_type: str) -> tuple[fl
         if valid:
             return tuple(vals)
 
-    # Tier 2: comment-stripped raw_snippet fallback (for synthetic CompuMethodReport)
+    # Tier 2: comment- and string-stripped raw_snippet fallback (for synthetic CompuMethodReport)
     if cm.raw_snippet:
-        clean_snip = _strip_c_comments(cm.raw_snippet)
+        clean_snip = _strip_c_comments(cm.raw_snippet, strip_strings=True)
         if conv_type == "LINEAR":
             ml = _COEFFS_LINEAR_RE.search(clean_snip)
             if ml:
@@ -1401,8 +1402,9 @@ def _resolve_record_layout_value_span(
             break
         suffix = _AXIS_SUFFIXES[ax_i]
         axis_declared.add(suffix)
-        if "STD_AXIS" in ax_str.upper():
-            m = _AXIS_PTS_COUNT_RE.search(ax_str)
+        ax_parts = ax_str.split()
+        if ax_parts and ax_parts[0].upper() == "STD_AXIS":
+            m = _AXIS_PTS_BRACKET_RE.search(ax_str) or _AXIS_PTS_FALLBACK_RE.search(ax_str)
             if m:
                 pts = int(m.group(1))
                 if pts > 0:
@@ -1416,7 +1418,11 @@ def _resolve_record_layout_value_span(
             continue
         byte_w = _DATATYPE_BYTES[dtype]
         field_bytes = 0
-        if kw in _LAYOUT_SCALAR_PREFIX_EXACT or kw.startswith(_LAYOUT_SCALAR_PREFIX_PREFIXES):
+        if kw.startswith("NO_AXIS_PTS_"):
+            suffix = kw[len("NO_AXIS_PTS_") :]
+            if kind_upper == "AXIS_PTS" or suffix in std_axis_counts or suffix not in axis_declared:
+                field_bytes = byte_w
+        elif kw in _LAYOUT_SCALAR_PREFIX_EXACT or kw.startswith(_LAYOUT_SCALAR_PREFIX_PREFIXES):
             field_bytes = byte_w
         elif kw.startswith("AXIS_PTS_"):
             suffix = kw[len("AXIS_PTS_") :]
@@ -1586,7 +1592,7 @@ def _decode_symbol(
         trimmed = buf[:nul_idx] if nul_idx != -1 else buf
         txt = _clean_fw_text(
             trimmed.decode("utf-8", errors="replace"),
-            max_len=_MAX_ASCII_DISPLAY_CHARS,
+            max_len=MAX_ASCII_DECODE_BYTES,
         )
         return SymbolValueReport(
             name=sym.name,
