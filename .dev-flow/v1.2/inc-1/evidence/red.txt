@@ -1,0 +1,326 @@
+cwd: /tmp/folio-a2l-inc1-base
+folio_a2l.__file__: /tmp/folio-a2l-inc1-base/src/folio_a2l/__init__.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /home/javiergranados/miniforge3/envs/deskenv/bin/python
+cachedir: .pytest_cache
+rootdir: /tmp/folio-a2l-inc1-base
+configfile: pyproject.toml
+plugins: anyio-4.16.0, platformdirs-4.14.9, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 67 items
+
+::test_seg_single_64bit_occupancy_and_region FAILED                      [  1%]
+::test_seg_overlapping_symbols_interval_union FAILED                     [  2%]
+::test_seg_straddling_clamped_100pct FAILED                              [  4%]
+::test_seg_multi_sorted_and_region_counts FAILED                         [  5%]
+::test_seg_invalid_bounds_ignored_64bit_limit FAILED                     [  7%]
+::test_detect_utf16_le_bom FAILED                                        [  8%]
+::test_detect_utf16_be_bom FAILED                                        [ 10%]
+::test_detect_utf32_like_nuls_stripped FAILED                            [ 11%]
+::test_detect_embedded_nul_byte FAILED                                   [ 13%]
+::test_detect_clean_utf8_zero_errors FAILED                              [ 14%]
+::test_lexer_unterminated_string_at_eof FAILED                           [ 16%]
+::test_lexer_stray_block_comment_close FAILED                            [ 17%]
+::test_lexer_stray_delimiter_flood_capped_with_stats FAILED              [ 19%]
+::test_lexer_valid_escaped_quote_clean FAILED                            [ 20%]
+::test_lexer_valid_comment_clean FAILED                                  [ 22%]
+::test_tree_multiline_begin_and_end FAILED                               [ 23%]
+::test_tree_multiline_module_name_on_next_line FAILED                    [ 25%]
+::test_include_quoted_extracted_no_leak FAILED                           [ 26%]
+::test_include_unquoted_extracted_no_leak FAILED                         [ 28%]
+::test_include_string_and_token_boundary_ignored FAILED                  [ 29%]
+::test_include_target_sanitized_zero_io FAILED                           [ 31%]
+::test_metadata_version_inside_escaped_quote_ignored FAILED              [ 32%]
+::test_sections_two_modules_distinct_tags FAILED                         [ 34%]
+::test_flatten_multiline_module_name_propagated FAILED                   [ 35%]
+::test_metadata_per_module_mod_common_and_offset FAILED                  [ 37%]
+::test_metadata_legacy_top_level_preserved FAILED                        [ 38%]
+::test_memseg_64bit_accepted FAILED                                      [ 40%]
+::test_memseg_overflow_above_64bit_rejected FAILED                       [ 41%]
+::test_memseg_memory_layout_deterministic_name FAILED                    [ 43%]
+::test_memseg_address_extension_no_offset_bleed FAILED                   [ 44%]
+::test_memseg_module_tagged FAILED                                       [ 46%]
+::test_memseg_malformed_diagnostic FAILED                                [ 47%]
+::test_sym_bitmask_and_inline_bitop FAILED                               [ 49%]
+::test_sym_nested_bitop_subblocks FAILED                                 [ 50%]
+::test_sym_address_extension_extracted FAILED                            [ 52%]
+::test_sym_address_type_extracted FAILED                                 [ 53%]
+::test_sym_symbol_link_and_offset_extracted FAILED                       [ 55%]
+::test_sym_dependent_and_virtual_marked FAILED                           [ 56%]
+::test_sym_negative_or_overflow_addr_rejected FAILED                     [ 58%]
+::test_sym_nonpositive_bitmask_diagnostic FAILED                         [ 59%]
+::test_sym_truncated_header_diagnostic FAILED                            [ 61%]
+::test_sizing_out_of_order_positions_sorted FAILED                       [ 62%]
+::test_sizing_layout_alignment_overrides_mod_common FAILED               [ 64%]
+::test_sizing_invalid_alignment_rejected_safely FAILED                   [ 65%]
+::test_sizing_packed_default_for_undeclared_class FAILED                 [ 67%]
+::test_sizing_reserved_and_metadata_fields FAILED                        [ 68%]
+::test_sizing_axis_rescale_pair_doubled FAILED                           [ 70%]
+::test_sizing_std_axis_inline_header_and_points FAILED                   [ 71%]
+::test_sizing_symbol_level_plong_4_bytes FAILED                          [ 73%]
+::test_sizing_component_level_plong_with_header FAILED                   [ 74%]
+::test_sizing_pword_pointer_2_bytes FAILED                               [ 76%]
+::test_sizing_fix_no_axis_pts_precedence FAILED                          [ 77%]
+::test_sizing_com_axis_resolves_same_module_ref FAILED                   [ 79%]
+::test_sizing_res_axis_and_curve_axis_ref FAILED                         [ 80%]
+::test_unknown_size_undefined_layout FAILED                              [ 82%]
+::test_unknown_size_bare_datatype_without_layout FAILED                  [ 83%]
+::test_unknown_size_unknown_datatype_and_kind FAILED                     [ 85%]
+::test_unknown_size_val_blk_and_zero_axis_missing_dim FAILED             [ 86%]
+::test_unknown_size_virtual_symbol_false FAILED                          [ 88%]
+::test_unknown_size_valid_symbols_known_false FAILED                     [ 89%]
+::test_scoped_multi_module_layouts_and_compus_isolated FAILED            [ 91%]
+::test_scoped_distinct_compu_tab_and_status_string_ref FAILED            [ 92%]
+::test_scoped_duplicate_compu_and_layout_diagnostic FAILED               [ 94%]
+::test_scoped_multi_module_hierarchy_maps_isolated FAILED                [ 95%]
+::test_protocol_typedef_structure_and_overwrite_refs FAILED              [ 97%]
+::test_protocol_instance_and_blob_metadata FAILED                        [ 98%]
+::test_report_extended_to_dict_strict_json_roundtrip FAILED              [100%]
+
+=================================== FAILURES ===================================
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:234: assert 0 == 1
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:279: assert 0 == 1
+E   assert 0 == 2
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:324: assert 0 == 2
+E   AssertionError: assert ['SegRom', 'S..., 'SegEeprom'] == ['SegRom', 'S...', 'SegOff64']
+      
+      Right contains 2 more items, first extra item: 'SegFlash64'
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+        [
+            'SegRom',
+            'SegRam',...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:369: AssertionError: assert ['SegRom', 'S..., 'SegEeprom'] == ['SegRom', 'S...', 'SegOff64']
+E   assert 4294967296 == 18446744073709551616
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:420: assert 4294967296 == 18446744073709551616
+E   ImportError: cannot import name 'detect_binary_or_utf16' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:452: ImportError: cannot import name 'detect_binary_or_utf16' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   ImportError: cannot import name 'detect_binary_or_utf16' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:477: ImportError: cannot import name 'detect_binary_or_utf16' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   ImportError: cannot import name 'detect_binary_or_utf16' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:493: ImportError: cannot import name 'detect_binary_or_utf16' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   ImportError: cannot import name 'detect_binary_or_utf16' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:509: ImportError: cannot import name 'detect_binary_or_utf16' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   ImportError: cannot import name 'detect_binary_or_utf16' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:523: ImportError: cannot import name 'detect_binary_or_utf16' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   AssertionError: assert [] == [(2, 'Untermi...oted string')]
+      
+      Right contains one more item: (2, 'Unterminated quoted string')
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+      + []
+      - [
+      -     (...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:546: AssertionError: assert [] == [(2, 'Untermi...oted string')]
+E   assert [] == [(3, "Stray c...imiter '*/'")]
+      
+      Right contains one more item: (3, "Stray closing block comment delimiter '*/'")
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+      + []
+      - [
+      -     (...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:566: assert [] == [(3, "Stray c...imiter '*/'")]
+E   TypeError: strip_a2l_comments() got an unexpected keyword argument 'max_errors'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:582: TypeError: strip_a2l_comments() got an unexpected keyword argument 'max_errors'
+E   TypeError: strip_a2l_comments() got an unexpected keyword argument 'error_stats'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:602: TypeError: strip_a2l_comments() got an unexpected keyword argument 'error_stats'
+E   TypeError: strip_a2l_comments() got an unexpected keyword argument 'error_stats'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:616: TypeError: strip_a2l_comments() got an unexpected keyword argument 'error_stats'
+E   AssertionError: assert [(1, 'Malform...nd of file)')] == []
+      
+      Left contains 6 more items, first extra item: (1, 'Malformed /begin without section name')
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+      - []
+      + [
+      +     (...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:652: AssertionError: assert [(1, 'Malform...nd of file)')] == []
+E   KeyError: 'module_index'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:693: KeyError: 'module_index'
+E   ImportError: cannot import name 'extract_includes' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:707: ImportError: cannot import name 'extract_includes' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   ImportError: cannot import name 'extract_includes' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:738: ImportError: cannot import name 'extract_includes' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   ImportError: cannot import name 'extract_includes' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:764: ImportError: cannot import name 'extract_includes' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   ImportError: cannot import name 'extract_includes' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:801: ImportError: cannot import name 'extract_includes' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   AssertionError: assert '9.99' == '1.71'
+      
+      - 1.71
+      + 9.99
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:869: AssertionError: assert '9.99' == '1.71'
+E   KeyError: 'module_index'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:924: KeyError: 'module_index'
+E   KeyError: 'module_index'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:975: KeyError: 'module_index'
+E   KeyError: 'modules'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1015: KeyError: 'modules'
+E   KeyError: 'modules'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1067: KeyError: 'modules'
+E   TypeError: extract_memory_segments() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1091: TypeError: extract_memory_segments() got an unexpected keyword argument 'diagnostics'
+E   ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1104: ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+E   TypeError: extract_memory_segments() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1145: TypeError: extract_memory_segments() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_memory_segments() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1173: TypeError: extract_memory_segments() got an unexpected keyword argument 'diagnostics'
+E   AssertionError: assert 1 == 2
+     +  where 1 = len([{'name': 'SegM0', 'usage': 'DATA', 'kind': 'FLASH', 'base': 4096, ...}])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1207: AssertionError: assert 1 == 2
+E   ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1218: ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1451: ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+E   ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1498: ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+E   ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1524: ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+E   ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1563: ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   ImportError: cannot import name 'MAX_ALIGNMENT_BYTES' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1646: ImportError: cannot import name 'MAX_ALIGNMENT_BYTES' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1819: ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1859: ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:1933: ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2105: ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2129: ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+E   ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2161: ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2211: ImportError: cannot import name 'compute_symbol_byte_length' from 'folio_a2l.parser' (/tmp/folio-a2l-inc1-base/src/folio_a2l/parser.py)
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:126: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2327: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2401: TypeError: extract_compu_and_layouts() got an unexpected keyword argument 'diagnostics'
+E   ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2423: ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+E   TypeError: extract_hierarchy() got an unexpected keyword argument 'scoped_maps_out'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2491: TypeError: extract_hierarchy() got an unexpected keyword argument 'scoped_maps_out'
+E   KeyError: 'module_index'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2544: KeyError: 'module_index'
+E   KeyError: 'module_index'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2597: KeyError: 'module_index'
+E   ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc1_parser.py:2618: ImportError: cannot import name 'ParserDiagnostic' from 'folio_a2l.model' (/tmp/folio-a2l-inc1-base/src/folio_a2l/model.py)
+=========================== short test summary info ============================
+FAILED ::test_seg_single_64bit_occupancy_and_region - assert 0 == 1
+FAILED ::test_seg_overlapping_symbols_interval_union - assert 0 == 1
+FAILED ::test_seg_straddling_clamped_100pct - assert 0 == 2
+FAILED ::test_seg_multi_sorted_and_region_counts - AssertionError: assert ['S...
+FAILED ::test_seg_invalid_bounds_ignored_64bit_limit - assert 4294967296 == 1...
+FAILED ::test_detect_utf16_le_bom - ImportError: cannot import name 'detect_b...
+FAILED ::test_detect_utf16_be_bom - ImportError: cannot import name 'detect_b...
+FAILED ::test_detect_utf32_like_nuls_stripped - ImportError: cannot import na...
+FAILED ::test_detect_embedded_nul_byte - ImportError: cannot import name 'det...
+FAILED ::test_detect_clean_utf8_zero_errors - ImportError: cannot import name...
+FAILED ::test_lexer_unterminated_string_at_eof - AssertionError: assert [] ==...
+FAILED ::test_lexer_stray_block_comment_close - assert [] == [(3, "Stray c......
+FAILED ::test_lexer_stray_delimiter_flood_capped_with_stats - TypeError: stri...
+FAILED ::test_lexer_valid_escaped_quote_clean - TypeError: strip_a2l_comments...
+FAILED ::test_lexer_valid_comment_clean - TypeError: strip_a2l_comments() got...
+FAILED ::test_tree_multiline_begin_and_end - AssertionError: assert [(1, 'Mal...
+FAILED ::test_tree_multiline_module_name_on_next_line - KeyError: 'module_index'
+FAILED ::test_include_quoted_extracted_no_leak - ImportError: cannot import n...
+FAILED ::test_include_unquoted_extracted_no_leak - ImportError: cannot import...
+FAILED ::test_include_string_and_token_boundary_ignored - ImportError: cannot...
+FAILED ::test_include_target_sanitized_zero_io - ImportError: cannot import n...
+FAILED ::test_metadata_version_inside_escaped_quote_ignored - AssertionError:...
+FAILED ::test_sections_two_modules_distinct_tags - KeyError: 'module_index'
+FAILED ::test_flatten_multiline_module_name_propagated - KeyError: 'module_in...
+FAILED ::test_metadata_per_module_mod_common_and_offset - KeyError: 'modules'
+FAILED ::test_metadata_legacy_top_level_preserved - KeyError: 'modules'
+FAILED ::test_memseg_64bit_accepted - TypeError: extract_memory_segments() go...
+FAILED ::test_memseg_overflow_above_64bit_rejected - ImportError: cannot impo...
+FAILED ::test_memseg_memory_layout_deterministic_name - TypeError: extract_me...
+FAILED ::test_memseg_address_extension_no_offset_bleed - TypeError: extract_m...
+FAILED ::test_memseg_module_tagged - AssertionError: assert 1 == 2
+FAILED ::test_memseg_malformed_diagnostic - ImportError: cannot import name '...
+FAILED ::test_sym_bitmask_and_inline_bitop - TypeError: extract_compu_and_lay...
+FAILED ::test_sym_nested_bitop_subblocks - TypeError: extract_compu_and_layou...
+FAILED ::test_sym_address_extension_extracted - TypeError: extract_compu_and_...
+FAILED ::test_sym_address_type_extracted - TypeError: extract_compu_and_layou...
+FAILED ::test_sym_symbol_link_and_offset_extracted - TypeError: extract_compu...
+FAILED ::test_sym_dependent_and_virtual_marked - TypeError: extract_compu_and...
+FAILED ::test_sym_negative_or_overflow_addr_rejected - ImportError: cannot im...
+FAILED ::test_sym_nonpositive_bitmask_diagnostic - ImportError: cannot import...
+FAILED ::test_sym_truncated_header_diagnostic - ImportError: cannot import na...
+FAILED ::test_sizing_out_of_order_positions_sorted - ImportError: cannot impo...
+FAILED ::test_sizing_layout_alignment_overrides_mod_common - TypeError: extra...
+FAILED ::test_sizing_invalid_alignment_rejected_safely - ImportError: cannot ...
+FAILED ::test_sizing_packed_default_for_undeclared_class - TypeError: extract...
+FAILED ::test_sizing_reserved_and_metadata_fields - TypeError: extract_compu_...
+FAILED ::test_sizing_axis_rescale_pair_doubled - TypeError: extract_compu_and...
+FAILED ::test_sizing_std_axis_inline_header_and_points - TypeError: extract_c...
+FAILED ::test_sizing_symbol_level_plong_4_bytes - ImportError: cannot import ...
+FAILED ::test_sizing_component_level_plong_with_header - ImportError: cannot ...
+FAILED ::test_sizing_pword_pointer_2_bytes - TypeError: extract_compu_and_lay...
+FAILED ::test_sizing_fix_no_axis_pts_precedence - ImportError: cannot import ...
+FAILED ::test_sizing_com_axis_resolves_same_module_ref - TypeError: extract_c...
+FAILED ::test_sizing_res_axis_and_curve_axis_ref - TypeError: extract_compu_a...
+FAILED ::test_unknown_size_undefined_layout - TypeError: extract_compu_and_la...
+FAILED ::test_unknown_size_bare_datatype_without_layout - ImportError: cannot...
+FAILED ::test_unknown_size_unknown_datatype_and_kind - ImportError: cannot im...
+FAILED ::test_unknown_size_val_blk_and_zero_axis_missing_dim - ImportError: c...
+FAILED ::test_unknown_size_virtual_symbol_false - ImportError: cannot import ...
+FAILED ::test_unknown_size_valid_symbols_known_false - TypeError: extract_com...
+FAILED ::test_scoped_multi_module_layouts_and_compus_isolated - TypeError: ex...
+FAILED ::test_scoped_distinct_compu_tab_and_status_string_ref - TypeError: ex...
+FAILED ::test_scoped_duplicate_compu_and_layout_diagnostic - ImportError: can...
+FAILED ::test_scoped_multi_module_hierarchy_maps_isolated - TypeError: extrac...
+FAILED ::test_protocol_typedef_structure_and_overwrite_refs - KeyError: 'modu...
+FAILED ::test_protocol_instance_and_blob_metadata - KeyError: 'module_index'
+FAILED ::test_report_extended_to_dict_strict_json_roundtrip - ImportError: ca...
+============================== 67 failed in 0.19s ==============================

@@ -2348,10 +2348,10 @@ def test_e5_f11_bare_cr_line_endings_and_embedded_cr_keep_exact_snippets(tmp_pat
 
 
 def test_e5_f13_axis_descr_zero_points_preserves_later_std_axis_alignment(tmp_path: Path) -> None:
-    """Verify R-A2L-004 keeps AXIS_DESCR attributes aligned with axis points when an earlier axis has 0 points."""
+    """Verify R-A2L-004 and R-VAL-009: 0-point FIX_AXIS flags unknown size while positive FIX_AXIS keeps Y STD_AXIS aligned."""
     from folio_a2l.audit import analyze_a2l
 
-    a2l = (
+    a2l_zero = (
         "ASAP2_VERSION 1 71\n"
         '/begin PROJECT AxAlign ""\n'
         '  /begin MODULE M ""\n'
@@ -2360,15 +2360,21 @@ def test_e5_f13_axis_descr_zero_points_preserves_later_std_axis_alignment(tmp_pa
         "      NO_AXIS_PTS_Y 2 UBYTE\n"
         "      AXIS_PTS_Y 3 UWORD INDEX_INCR DIRECT\n"
         "    /end RECORD_LAYOUT\n"
-        '    /begin CHARACTERISTIC M_Test ""\n'
+        '    /begin CHARACTERISTIC M_Zero ""\n'
         "      MAP 0x1000 RL_MAP 0 NO_COMPU_METHOD 0 100\n"
         "      /begin AXIS_DESCR FIX_AXIS X_In NO_COMPU_METHOD 0 0 10 /end AXIS_DESCR\n"
+        "      /begin AXIS_DESCR STD_AXIS Y_In NO_COMPU_METHOD 4 0 100 /end AXIS_DESCR\n"
+        "    /end CHARACTERISTIC\n"
+        '    /begin CHARACTERISTIC M_Valid ""\n'
+        "      MAP 0x1100 RL_MAP 0 NO_COMPU_METHOD 0 100\n"
+        "      /begin AXIS_DESCR FIX_AXIS X_In NO_COMPU_METHOD 1 0 10 /end AXIS_DESCR\n"
         "      /begin AXIS_DESCR STD_AXIS Y_In NO_COMPU_METHOD 4 0 100 /end AXIS_DESCR\n"
         "    /end CHARACTERISTIC\n"
         "  /end MODULE\n"
         "/end PROJECT\n"
     )
-    r = analyze_a2l(_write_a2l(tmp_path, "ax_align.a2l", a2l))
-    sym = r.symbols[0]
-    # 4 UWORD FNC values (8 B) + 1 UBYTE NO_AXIS_PTS_Y (1 B) + 4 UWORD AXIS_PTS_Y (8 B) = 17 B
-    assert sym.length == 17
+    r = analyze_a2l(_write_a2l(tmp_path, "ax_align.a2l", a2l_zero))
+    by_name = {s.name: s for s in r.symbols}
+    assert by_name["M_Zero"].length is None
+    # 1*4 UWORD FNC values (8 B) + 1 UBYTE NO_AXIS_PTS_Y (1 B) + 4 UWORD AXIS_PTS_Y (8 B) = 17 B
+    assert by_name["M_Valid"].length == 17

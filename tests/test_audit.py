@@ -372,7 +372,7 @@ ASAP2_VERSION 1 71
 
 
 def test_segment_invalid_bounds_ignored_and_4gib_boundary(tmp_path: Path) -> None:
-    """R-A2L-003: Segments with size <= 0, base < 0, or base + size > 2**32 are ignored; base + size == 2**32 is valid."""
+    """R-A2L-003: Segments with size <= 0, base < 0, or base + size > 2**64 are ignored; base + size == 2**64 is valid."""
     a2l_text = """\
 ASAP2_VERSION 1 71
 /begin PROJECT SegBounds "Segment bounds test"
@@ -381,8 +381,8 @@ ASAP2_VERSION 1 71
       /begin MEMORY_SEGMENT BadZero "Zero size" DATA FLASH INTERN 0x00020000 0x0 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
       /begin MEMORY_SEGMENT BadNegSize "Neg size" DATA FLASH INTERN 0x00030000 -16 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
       /begin MEMORY_SEGMENT BadNegBase "Neg base" DATA FLASH INTERN -16 0x100 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
-      /begin MEMORY_SEGMENT BadOver4G "Overflow" DATA FLASH INTERN 0xFFFFF000 0x00002000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
-      /begin MEMORY_SEGMENT ValidTop "Exact 4GiB" DATA ROM INTERN 0xFFFFF000 0x00001000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
+      /begin MEMORY_SEGMENT BadOver64 "Overflow" DATA FLASH INTERN 0xFFFFFFFFFFFFF000 0x00002000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
+      /begin MEMORY_SEGMENT ValidTop "Exact 64-bit" DATA ROM INTERN 0xFFFFFFFFFFFFF000 0x00001000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
       /begin MEMORY_SEGMENT ValidLow "Valid low" DATA FLASH INTERN 0x00010000 0x00001000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
     /end MOD_PAR
   /end MODULE
@@ -395,7 +395,7 @@ ASAP2_VERSION 1 71
 
     assert [s.name for s in report.segments] == ["ValidLow", "ValidTop"]
     assert report.segments[0].base == 0x00010000
-    assert report.segments[1].base == 0xFFFFF000
+    assert report.segments[1].base == 0xFFFFFFFFFFFFF000
     assert report.segments[1].end == MAX_ADDRESS_SPACE
 
 
@@ -1078,8 +1078,8 @@ ASAP2_VERSION 1 71 // inline comment
         DATA FLASH INTERN 0x00850000 0x0 -1 -1 -1 -1 -1
       /end MEMORY_SEGMENT
       /begin MEMORY_SEGMENT
-        InvalidOver4G "Overflow ignored"
-        DATA ROM INTERN 0xFFFFF000 0x00002000 -1 -1 -1 -1 -1
+        InvalidOver64 "Overflow ignored"
+        DATA ROM INTERN 0xFFFFFFFFFFFFF000 0x00002000 -1 -1 -1 -1 -1
       /end MEMORY_SEGMENT
     /end MOD_PAR
     /begin IF_DATA XCP

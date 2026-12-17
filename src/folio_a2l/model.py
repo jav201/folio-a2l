@@ -19,7 +19,8 @@ MAX_OVERLAP_FINDINGS: int = 200
 MAX_OVERLAP_PEERS: int = 16
 MAX_PARSE_ERRORS: int = 200
 UNMAPPED_CLUSTER_GAP: int = 0x1000
-MAX_ADDRESS_SPACE: int = 1 << 32
+MAX_ADDRESS_SPACE: int = 1 << 64
+MAX_ALIGNMENT_BYTES: int = 64
 SEVERITY_RANK: dict[str, int] = {"ERROR": 0, "WARNING": 1, "INFO": 2}
 
 # Linear, non-backtracking regexes for terminal/control/bidi sanitization.
@@ -152,8 +153,19 @@ def validate_input_path(
 
 
 @dataclass(frozen=True, slots=True)
+class ParserDiagnostic:
+    """Typed parser diagnostic record emitted during A2L extraction."""
+
+    code: str
+    line: int | None
+    symbol: str
+    module_name: str
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
 class MemorySegmentReport:
-    """Audited summary of a declared ASAP2 MEMORY_SEGMENT."""
+    """Audited summary of a declared ASAP2 MEMORY_SEGMENT or MEMORY_LAYOUT."""
 
     name: str
     usage: str
@@ -168,6 +180,9 @@ class MemorySegmentReport:
     overlap_count: int
     line_start: int
     line_end: int
+    module_name: str = ""
+    address_extension: int = 0
+    source: str = "MEMORY_SEGMENT"
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +218,16 @@ class SymbolReport:
     line_start: int
     line_end: int
     raw_snippet: str
+    module_name: str = ""
+    address_extension: int = 0
+    bit_mask: int | None = None
+    bit_operation: str = ""
+    address_type: str = "DIRECT"
+    symbol_link_offset: int | None = None
+    axis_refs: tuple[str, ...] = ()
+    overlap_severity: str = ""
+    size_unknown: bool = False
+    size_reason: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +246,8 @@ class HierarchyNode:
     ref_meas: tuple[str, ...]
     line_start: int
     line_end: int
+    module_name: str = ""
+    module_index: int = -1
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +266,7 @@ class CompuMethodReport:
     line_start: int
     line_end: int
     raw_snippet: str
+    module_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,6 +282,7 @@ class RecordLayoutReport:
     line_start: int
     line_end: int
     raw_snippet: str
+    module_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,6 +369,11 @@ class A2LReport:
     record_layouts: list[RecordLayoutReport] = field(default_factory=list)
     protocol: ProtocolReport = field(default_factory=ProtocolReport)
     findings: list[AuditFinding] = field(default_factory=list)
+    total_overlap_pairs: int = 0
+    total_alias_pairs: int = 0
+    total_parse_errors: int = 0
+    actionable_overlap_symbols: int = 0
+    alias_overlap_symbols: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize report into strict RFC 8259 JSON-compatible dicts and lists."""
