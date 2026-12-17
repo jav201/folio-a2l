@@ -288,19 +288,11 @@ def _clean_metric_key(raw: object) -> str:
     return _LINE_SEP_RE.sub("", sanitize_text(raw, multiline=False)).strip()
 
 
-def summarize_audit_metrics(report: A2LReport) -> dict[str, Any]:
-    """Compute classified read-only audit metrics and uncapped totals for ``report``.
-
-    Guards against malformed collections, non-finding items, and boolean or
-    negative attributes; strips ANSI, control, bidi, and Unicode line-separator
-    characters from metric keys; and computes exact uncapped overlap, alias,
-    parse-error, disjoint overlap-symbol, unmapped, orphan, and truncation
-    metrics without mutating ``report`` or importing ``audit`` or ``textual``.
-    """
-    if report is None:
-        raise ValueError("A2L report must not be None")
-
-    findings = _safe_seq(getattr(report, "findings", None))
+def _summarize_with_valid_findings(
+    report: A2LReport,
+    valid_findings: list[Any],
+) -> dict[str, Any]:
+    """Compute classified audit metrics from a pre-materialized valid finding list."""
     symbols = _safe_seq(getattr(report, "symbols", None))
     unmapped_ranges = _safe_seq(getattr(report, "unmapped_ranges", None))
     compu_methods = _safe_seq(getattr(report, "compu_methods", None))
@@ -309,9 +301,7 @@ def summarize_audit_metrics(report: A2LReport) -> dict[str, Any]:
     severity_counts: dict[str, int] = {"ERROR": 0, "WARNING": 0, "INFO": 0}
     code_counter: Counter[str] = Counter()
 
-    for item in findings:
-        if not _is_valid_finding(item):
-            continue
+    for item in valid_findings:
         raw_sev = _clean_metric_key(getattr(item, "severity", ""))
         upper_sev = raw_sev.upper()
         if upper_sev in ("ERROR", "WARNING", "INFO"):
@@ -429,6 +419,24 @@ def summarize_audit_metrics(report: A2LReport) -> dict[str, Any]:
     }
 
 
+def summarize_audit_metrics(report: A2LReport) -> dict[str, Any]:
+    """Compute classified read-only audit metrics and uncapped totals for ``report``.
+
+    Guards against malformed collections, non-finding items, and boolean or
+    negative attributes; strips ANSI, control, bidi, and Unicode line-separator
+    characters from metric keys; and computes exact uncapped overlap, alias,
+    parse-error, disjoint overlap-symbol, unmapped, orphan, and truncation
+    metrics without mutating ``report`` or importing ``audit`` or ``textual``.
+    """
+    if report is None:
+        raise ValueError("A2L report must not be None")
+
+    valid_findings = [
+        item for item in _safe_seq(getattr(report, "findings", None)) if _is_valid_finding(item)
+    ]
+    return _summarize_with_valid_findings(report, valid_findings)
+
+
 def _md_inline(raw: object, *, max_len: int | None = None) -> str:
     """Sanitize arbitrary text into a single line safe for Markdown prose."""
     if raw is None:
@@ -498,25 +506,35 @@ def _format_system_constant(item: Any) -> tuple[str, str]:
     return (_md_cell(item), "")
 
 
-def _append_ecu_identity(lines: list[str], report: A2LReport) -> None:
-    title_name = _md_inline(report.filename) or "(unnamed)"
+def _append_ecu_identity(
+    lines: list[str],
+    report: A2LReport,
+    *,
+    finding_count: int | None = None,
+) -> None:
+    title_name = _md_inline(getattr(report, "filename", "")) or "(unnamed)"
     lines.append(f"# A2L Analysis Report: {title_name}")
     lines.append("")
     lines.append("## ECU Identity")
     lines.append("")
+    f_count = (
+        finding_count
+        if finding_count is not None
+        else summarize_audit_metrics(report)["finding_count"]
+    )
     identity_rows: list[tuple[str, str]] = [
-        ("Filename", _md_cell(report.filename or "-")),
-        ("Path", _md_cell(report.path or "-")),
-        ("Size (bytes)", str(report.size_bytes)),
-        ("Line Count", str(report.line_count)),
-        ("Parse Time (ms)", _fmt_float(report.parse_ms, digits=2)),
-        ("ASAP2 Version", _md_cell(report.asap2_version or "-")),
-        ("Project Name", _md_cell(report.project_name or "-")),
-        ("Project Comment", _md_cell(report.project_comment or "-")),
-        ("Header Version", _md_cell(report.header_version or "-")),
-        ("Header Comment", _md_cell(report.header_comment or "-")),
-        ("Project No", _md_cell(report.project_no or "-")),
-        ("Module Name", _md_cell(report.module_name or "-")),
+        ("Filename", _md_cell(getattr(report, "filename", "") or "-")),
+        ("Path", _md_cell(getattr(report, "path", "") or "-")),
+        ("Size (bytes)", str(_safe_nonneg_int(getattr(report, "size_bytes", 0)))),
+        ("Line Count", str(_safe_nonneg_int(getattr(report, "line_count", 0)))),
+        ("Parse Time (ms)", _fmt_float(getattr(report, "parse_ms", 0.0), digits=2)),
+        ("ASAP2 Version", _md_cell(getattr(report, "asap2_version", "") or "-")),
+        ("Project Name", _md_cell(getattr(report, "project_name", "") or "-")),
+        ("Project Comment", _md_cell(getattr(report, "project_comment", "") or "-")),
+        ("Header Version", _md_cell(getattr(report, "header_version", "") or "-")),
+        ("Header Comment", _md_cell(getattr(report, "header_comment", "") or "-")),
+        ("Project No", _md_cell(getattr(report, "project_no", "") or "-")),
+        ("Module Name", _md_cell(getattr(report, "module_name", "") or "-")),
         ("Memory Segments", str(len(_safe_seq(getattr(report, "segments", None))))),
         ("Unmapped Clusters", str(len(_safe_seq(getattr(report, "unmapped_ranges", None))))),
         ("Symbols", str(len(_safe_seq(getattr(report, "symbols", None))))),
@@ -524,7 +542,7 @@ def _append_ecu_identity(lines: list[str], report: A2LReport) -> None:
         ("Functions", str(len(_safe_seq(getattr(report, "functions", None))))),
         ("COMPU_METHODs", str(len(_safe_seq(getattr(report, "compu_methods", None))))),
         ("RECORD_LAYOUTs", str(len(_safe_seq(getattr(report, "record_layouts", None))))),
-        ("Audit Findings", str(summarize_audit_metrics(report)["finding_count"])),
+        ("Audit Findings", str(f_count)),
     ]
     lines.extend(_md_table(("Field", "Value"), identity_rows))
     lines.append("")
@@ -535,21 +553,27 @@ def _append_mod_common_and_par(lines: list[str], report: A2LReport) -> None:
     lines.append("")
 
     has_any = False
-    if report.mod_common:
+    mod_common = getattr(report, "mod_common", None)
+    if isinstance(mod_common, Mapping) and mod_common:
         has_any = True
         lines.append("### MOD_COMMON")
         lines.append("")
-        rows = [(_md_cell(k), _md_cell(v)) for k, v in sorted(report.mod_common.items(), key=lambda kv: str(kv[0]))]
+        rows = [(_md_cell(k), _md_cell(v)) for k, v in sorted(mod_common.items(), key=lambda kv: str(kv[0]))]
         lines.extend(_md_table(("Parameter", "Value"), rows))
         lines.append("")
 
-    par_scalars = [
-        (_md_cell(k), _md_cell(v))
-        for k, v in sorted(report.mod_par.items(), key=lambda kv: str(kv[0]))
-        if k != "system_constants"
-    ]
-    sys_consts_raw = report.mod_par.get("system_constants")
-    sys_consts = list(sys_consts_raw) if isinstance(sys_consts_raw, (list, tuple)) else []
+    mod_par = getattr(report, "mod_par", None)
+    if isinstance(mod_par, Mapping):
+        par_scalars = [
+            (_md_cell(k), _md_cell(v))
+            for k, v in sorted(mod_par.items(), key=lambda kv: str(kv[0]))
+            if k != "system_constants"
+        ]
+        sys_consts_raw = mod_par.get("system_constants")
+        sys_consts = list(sys_consts_raw) if isinstance(sys_consts_raw, (list, tuple)) else []
+    else:
+        par_scalars = []
+        sys_consts = []
 
     if par_scalars or sys_consts:
         has_any = True
@@ -574,24 +598,28 @@ def _append_memory_segments(lines: list[str], report: A2LReport) -> None:
     lines.append("## Memory Segments & Unmapped Clusters")
     lines.append("")
 
-    if report.segments:
+    segments = [s for s in _safe_seq(getattr(report, "segments", None)) if s is not None]
+    if segments:
         seg_rows: list[tuple[str, ...]] = []
         seg: MemorySegmentReport
-        for seg in report.segments:
+        for seg in segments:
             seg_rows.append(
                 (
-                    _md_cell(seg.name),
-                    _md_cell(seg.usage),
-                    _md_cell(seg.kind),
-                    _fmt_hex(seg.base),
-                    _fmt_hex(seg.size),
-                    _fmt_hex(seg.end),
-                    _fmt_hex(seg.offset),
-                    str(seg.tag_count),
-                    str(seg.occupied_bytes),
-                    f"{_fmt_float(seg.occupancy_pct, digits=1)}%",
-                    str(seg.overlap_count),
-                    _fmt_lines(seg.line_start, seg.line_end),
+                    _md_cell(getattr(seg, "name", "")),
+                    _md_cell(getattr(seg, "usage", "")),
+                    _md_cell(getattr(seg, "kind", "")),
+                    _fmt_hex(getattr(seg, "base", None)),
+                    _fmt_hex(getattr(seg, "size", None)),
+                    _fmt_hex(getattr(seg, "end", None)),
+                    _fmt_hex(getattr(seg, "offset", None)),
+                    str(_safe_nonneg_int(getattr(seg, "tag_count", 0))),
+                    str(_safe_nonneg_int(getattr(seg, "occupied_bytes", 0))),
+                    f"{_fmt_float(getattr(seg, 'occupancy_pct', 0.0), digits=1)}%",
+                    str(_safe_nonneg_int(getattr(seg, "overlap_count", 0))),
+                    _fmt_lines(
+                        _safe_nonneg_int(getattr(seg, "line_start", 0)),
+                        _safe_nonneg_int(getattr(seg, "line_end", 0)),
+                    ),
                 )
             )
         lines.extend(
@@ -618,11 +646,14 @@ def _append_memory_segments(lines: list[str], report: A2LReport) -> None:
         lines.append("No MEMORY_SEGMENT blocks declared.")
         lines.append("")
 
-    if report.unmapped_ranges:
+    unmapped = [
+        c for c in _safe_seq(getattr(report, "unmapped_ranges", None)) if isinstance(c, Mapping)
+    ]
+    if unmapped:
         lines.append("### Unmapped Address Clusters")
         lines.append("")
         cluster_rows: list[tuple[str, ...]] = []
-        for cluster in report.unmapped_ranges:
+        for cluster in unmapped:
             start = cluster.get("start")
             end = cluster.get("end")
             count = cluster.get("count", 0)
@@ -648,35 +679,38 @@ def _append_symbol_breakdown(lines: list[str], report: A2LReport) -> None:
     lines.append("")
 
     has_any = False
-    if report.section_counts:
+    section_counts = getattr(report, "section_counts", None)
+    if isinstance(section_counts, Mapping) and section_counts:
         has_any = True
         lines.append("### By Section")
         lines.append("")
         sec_rows = [
-            (_md_cell(k), str(v))
-            for k, v in sorted(report.section_counts.items(), key=lambda kv: (-kv[1], str(kv[0])))
+            (_md_cell(k), str(_safe_nonneg_int(v)))
+            for k, v in sorted(section_counts.items(), key=lambda kv: (-_safe_nonneg_int(kv[1]), str(kv[0])))
         ]
         lines.extend(_md_table(("Section", "Count"), sec_rows))
         lines.append("")
 
-    if report.kind_counts:
+    kind_counts = getattr(report, "kind_counts", None)
+    if isinstance(kind_counts, Mapping) and kind_counts:
         has_any = True
         lines.append("### By Kind")
         lines.append("")
         kind_rows = [
-            (_md_cell(k), str(v))
-            for k, v in sorted(report.kind_counts.items(), key=lambda kv: (-kv[1], str(kv[0])))
+            (_md_cell(k), str(_safe_nonneg_int(v)))
+            for k, v in sorted(kind_counts.items(), key=lambda kv: (-_safe_nonneg_int(kv[1]), str(kv[0])))
         ]
         lines.extend(_md_table(("Kind", "Count"), kind_rows))
         lines.append("")
 
-    if report.region_counts:
+    region_counts = getattr(report, "region_counts", None)
+    if isinstance(region_counts, Mapping) and region_counts:
         has_any = True
         lines.append("### By Memory Region")
         lines.append("")
         reg_rows = [
-            (_md_cell(k), str(v))
-            for k, v in sorted(report.region_counts.items(), key=lambda kv: (-kv[1], str(kv[0])))
+            (_md_cell(k), str(_safe_nonneg_int(v)))
+            for k, v in sorted(region_counts.items(), key=lambda kv: (-_safe_nonneg_int(kv[1]), str(kv[0])))
         ]
         lines.extend(_md_table(("Memory Region", "Count"), reg_rows))
         lines.append("")
@@ -690,36 +724,42 @@ def _append_symbols_table(lines: list[str], report: A2LReport) -> None:
     lines.append("## Symbols Table")
     lines.append("")
 
-    if not report.symbols:
+    symbols = [s for s in _safe_seq(getattr(report, "symbols", None)) if s is not None]
+    if not symbols:
         lines.append("No symbols found.")
         lines.append("")
         return
 
     sym_rows: list[tuple[str, ...]] = []
     sym: SymbolReport
-    for sym in report.symbols:
-        if sym.lower_limit or sym.upper_limit:
-            limits = f"[{sym.lower_limit}, {sym.upper_limit}]"
+    for sym in symbols:
+        lo_lim = getattr(sym, "lower_limit", "")
+        hi_lim = getattr(sym, "upper_limit", "")
+        if lo_lim or hi_lim:
+            limits = f"[{lo_lim}, {hi_lim}]"
         else:
             limits = "-"
+        sym_groups = ", ".join(str(g) for g in _safe_seq(getattr(sym, "groups", None)))
+        sym_funcs = ", ".join(str(fn) for fn in _safe_seq(getattr(sym, "functions", None)))
+        sym_issues = ", ".join(str(c) for c in _safe_seq(getattr(sym, "issue_codes", None)))
         sym_rows.append(
             (
-                _md_cell(sym.name),
-                _md_cell(sym.section),
-                _md_cell(sym.kind),
-                _fmt_hex(sym.address),
-                _fmt_int(sym.length),
-                _md_cell(sym.datatype),
-                _md_cell(sym.segment_name or "-"),
-                _md_cell(sym.memory_region or "-"),
-                _md_cell(sym.compu_method or "-"),
-                _md_cell(sym.record_layout or "-"),
-                _md_cell(sym.unit or "-"),
+                _md_cell(getattr(sym, "name", "")),
+                _md_cell(getattr(sym, "section", "")),
+                _md_cell(getattr(sym, "kind", "")),
+                _fmt_hex(getattr(sym, "address", None)),
+                _fmt_int(getattr(sym, "length", None)),
+                _md_cell(getattr(sym, "datatype", "")),
+                _md_cell(getattr(sym, "segment_name", "") or "-"),
+                _md_cell(getattr(sym, "memory_region", "") or "-"),
+                _md_cell(getattr(sym, "compu_method", "") or "-"),
+                _md_cell(getattr(sym, "record_layout", "") or "-"),
+                _md_cell(getattr(sym, "unit", "") or "-"),
                 _md_cell(limits),
-                _md_cell(", ".join(sym.groups) or "-"),
-                _md_cell(", ".join(sym.functions) or "-"),
-                _md_cell(", ".join(sym.issue_codes) or "-"),
-                _md_cell(sym.description or "-"),
+                _md_cell(sym_groups or "-"),
+                _md_cell(sym_funcs or "-"),
+                _md_cell(sym_issues or "-"),
+                _md_cell(getattr(sym, "description", "") or "-"),
             )
         )
 
@@ -755,19 +795,23 @@ def _append_hierarchy(lines: list[str], report: A2LReport) -> None:
 
     lines.append("### Groups")
     lines.append("")
-    if report.groups:
+    groups = [g for g in _safe_seq(getattr(report, "groups", None)) if g is not None]
+    if groups:
         grp_rows: list[tuple[str, ...]] = []
         node: HierarchyNode
-        for node in report.groups:
+        for node in groups:
             grp_rows.append(
                 (
-                    _md_cell(node.name),
-                    "yes" if node.is_root else "no",
-                    str(len(node.children)),
-                    str(len(node.ref_chars)),
-                    str(len(node.ref_meas)),
-                    _md_cell(node.description or "-"),
-                    _fmt_lines(node.line_start, node.line_end),
+                    _md_cell(getattr(node, "name", "")),
+                    "yes" if getattr(node, "is_root", False) else "no",
+                    str(len(_safe_seq(getattr(node, "children", None)))),
+                    str(len(_safe_seq(getattr(node, "ref_chars", None)))),
+                    str(len(_safe_seq(getattr(node, "ref_meas", None)))),
+                    _md_cell(getattr(node, "description", "") or "-"),
+                    _fmt_lines(
+                        _safe_nonneg_int(getattr(node, "line_start", 0)),
+                        _safe_nonneg_int(getattr(node, "line_end", 0)),
+                    ),
                 )
             )
         lines.extend(
@@ -783,19 +827,23 @@ def _append_hierarchy(lines: list[str], report: A2LReport) -> None:
 
     lines.append("### Functions")
     lines.append("")
-    if report.functions:
+    functions = [fn for fn in _safe_seq(getattr(report, "functions", None)) if fn is not None]
+    if functions:
         fn_rows: list[tuple[str, ...]] = []
-        for node in report.functions:
+        for node in functions:
             fn_rows.append(
                 (
-                    _md_cell(node.name),
-                    str(len(node.children)),
-                    str(len(node.def_chars)),
-                    str(len(node.ref_chars)),
-                    str(len(node.in_meas)),
-                    str(len(node.out_meas)),
-                    _md_cell(node.description or "-"),
-                    _fmt_lines(node.line_start, node.line_end),
+                    _md_cell(getattr(node, "name", "")),
+                    str(len(_safe_seq(getattr(node, "children", None)))),
+                    str(len(_safe_seq(getattr(node, "def_chars", None)))),
+                    str(len(_safe_seq(getattr(node, "ref_chars", None)))),
+                    str(len(_safe_seq(getattr(node, "in_meas", None)))),
+                    str(len(_safe_seq(getattr(node, "out_meas", None)))),
+                    _md_cell(getattr(node, "description", "") or "-"),
+                    _fmt_lines(
+                        _safe_nonneg_int(getattr(node, "line_start", 0)),
+                        _safe_nonneg_int(getattr(node, "line_end", 0)),
+                    ),
                 )
             )
         lines.extend(
@@ -816,24 +864,28 @@ def _append_compu_and_layouts(lines: list[str], report: A2LReport) -> None:
 
     lines.append("### COMPU_METHOD")
     lines.append("")
-    if report.compu_methods:
-        orphan_cm = sum(1 for cm in report.compu_methods if cm.unused)
-        lines.append(f"Total: {len(report.compu_methods)} ({orphan_cm} orphan)")
+    compu_methods = [cm for cm in _safe_seq(getattr(report, "compu_methods", None)) if cm is not None]
+    if compu_methods:
+        orphan_cm = sum(1 for cm in compu_methods if getattr(cm, "unused", False))
+        lines.append(f"Total: {len(compu_methods)} ({orphan_cm} orphan)")
         lines.append("")
         cm_rows: list[tuple[str, ...]] = []
         cm: CompuMethodReport
-        for cm in report.compu_methods:
+        for cm in compu_methods:
             cm_rows.append(
                 (
-                    _md_cell(cm.name),
-                    _md_cell(cm.conversion_type),
-                    _md_cell(cm.format_str or "-"),
-                    _md_cell(cm.unit or "-"),
-                    _md_cell(cm.formula_summary or "-"),
-                    _md_cell(cm.tab_ref or "-"),
-                    str(cm.ref_count),
-                    "ORPHAN" if cm.unused else "Used",
-                    _fmt_lines(cm.line_start, cm.line_end),
+                    _md_cell(getattr(cm, "name", "")),
+                    _md_cell(getattr(cm, "conversion_type", "")),
+                    _md_cell(getattr(cm, "format_str", "") or "-"),
+                    _md_cell(getattr(cm, "unit", "") or "-"),
+                    _md_cell(getattr(cm, "formula_summary", "") or "-"),
+                    _md_cell(getattr(cm, "tab_ref", "") or "-"),
+                    str(_safe_nonneg_int(getattr(cm, "ref_count", 0))),
+                    "ORPHAN" if getattr(cm, "unused", False) else "Used",
+                    _fmt_lines(
+                        _safe_nonneg_int(getattr(cm, "line_start", 0)),
+                        _safe_nonneg_int(getattr(cm, "line_end", 0)),
+                    ),
                 )
             )
         lines.extend(
@@ -849,22 +901,27 @@ def _append_compu_and_layouts(lines: list[str], report: A2LReport) -> None:
 
     lines.append("### RECORD_LAYOUT")
     lines.append("")
-    if report.record_layouts:
-        orphan_rl = sum(1 for rl in report.record_layouts if rl.unused)
-        lines.append(f"Total: {len(report.record_layouts)} ({orphan_rl} orphan)")
+    record_layouts = [rl for rl in _safe_seq(getattr(report, "record_layouts", None)) if rl is not None]
+    if record_layouts:
+        orphan_rl = sum(1 for rl in record_layouts if getattr(rl, "unused", False))
+        lines.append(f"Total: {len(record_layouts)} ({orphan_rl} orphan)")
         lines.append("")
         rl_rows: list[tuple[str, ...]] = []
         rl: RecordLayoutReport
-        for rl in report.record_layouts:
+        for rl in record_layouts:
+            rl_fields = ", ".join(str(fld) for fld in _safe_seq(getattr(rl, "fields", None)))
             rl_rows.append(
                 (
-                    _md_cell(rl.name),
-                    _md_cell(rl.deposit_summary or "-"),
-                    _md_cell(rl.byte_order or "-"),
-                    _md_cell(", ".join(rl.fields) or "-"),
-                    str(rl.ref_count),
-                    "ORPHAN" if rl.unused else "Used",
-                    _fmt_lines(rl.line_start, rl.line_end),
+                    _md_cell(getattr(rl, "name", "")),
+                    _md_cell(getattr(rl, "deposit_summary", "") or "-"),
+                    _md_cell(getattr(rl, "byte_order", "") or "-"),
+                    _md_cell(rl_fields or "-"),
+                    str(_safe_nonneg_int(getattr(rl, "ref_count", 0))),
+                    "ORPHAN" if getattr(rl, "unused", False) else "Used",
+                    _fmt_lines(
+                        _safe_nonneg_int(getattr(rl, "line_start", 0)),
+                        _safe_nonneg_int(getattr(rl, "line_end", 0)),
+                    ),
                 )
             )
         lines.extend(
@@ -883,36 +940,57 @@ def _append_protocol(lines: list[str], report: A2LReport) -> None:
     lines.append("## XCP / IF_DATA & ASAP2 1.7 Summary")
     lines.append("")
 
-    proto = report.protocol
-    proto_rows: list[tuple[str, str]] = [
-        ("A2ML Present", "yes" if proto.has_a2ml else "no"),
-        ("IF_DATA Blocks", str(proto.if_data_count)),
-        ("Protocol Layer", _md_cell(proto.protocol_layer or "-")),
-        ("DAQ Summary", _md_cell(proto.daq_summary or "-")),
-        ("Events", _md_cell(", ".join(proto.events) or "-")),
-        ("TYPEDEF_* Count", str(proto.typedef_count)),
-        ("INSTANCE Count", str(proto.instance_count)),
-        ("BLOB Count", str(proto.blob_count)),
-        ("TRANSFORMER Count", str(proto.transformer_count)),
+    proto = getattr(report, "protocol", None)
+    if proto is None:
+        proto_rows: list[tuple[str, str]] = [
+            ("A2ML Present", "no"),
+            ("IF_DATA Blocks", "0"),
+            ("Protocol Layer", "-"),
+            ("DAQ Summary", "-"),
+            ("Events", "-"),
+            ("TYPEDEF_* Count", "0"),
+            ("INSTANCE Count", "0"),
+            ("BLOB Count", "0"),
+            ("TRANSFORMER Count", "0"),
+        ]
+        lines.extend(_md_table(("Property", "Value"), proto_rows))
+        lines.append("")
+        return
+
+    events_str = ", ".join(str(ev) for ev in _safe_seq(getattr(proto, "events", None)))
+    proto_rows = [
+        ("A2ML Present", "yes" if getattr(proto, "has_a2ml", False) else "no"),
+        ("IF_DATA Blocks", str(_safe_nonneg_int(getattr(proto, "if_data_count", 0)))),
+        ("Protocol Layer", _md_cell(getattr(proto, "protocol_layer", "") or "-")),
+        ("DAQ Summary", _md_cell(getattr(proto, "daq_summary", "") or "-")),
+        ("Events", _md_cell(events_str or "-")),
+        ("TYPEDEF_* Count", str(_safe_nonneg_int(getattr(proto, "typedef_count", 0)))),
+        ("INSTANCE Count", str(_safe_nonneg_int(getattr(proto, "instance_count", 0)))),
+        ("BLOB Count", str(_safe_nonneg_int(getattr(proto, "blob_count", 0)))),
+        ("TRANSFORMER Count", str(_safe_nonneg_int(getattr(proto, "transformer_count", 0)))),
     ]
     lines.extend(_md_table(("Property", "Value"), proto_rows))
     lines.append("")
 
-    if proto.xcp_can:
+    xcp_can = getattr(proto, "xcp_can", None)
+    if isinstance(xcp_can, Mapping) and xcp_can:
         lines.append("### XCP-on-CAN Parameters")
         lines.append("")
         can_rows = [
             (_md_cell(k), _md_cell(v))
-            for k, v in sorted(proto.xcp_can.items(), key=lambda kv: str(kv[0]))
+            for k, v in sorted(xcp_can.items(), key=lambda kv: str(kv[0]))
         ]
         lines.extend(_md_table(("Parameter", "Value"), can_rows))
         lines.append("")
 
-    if proto.advanced_items:
+    adv_items = [
+        item for item in _safe_seq(getattr(proto, "advanced_items", None)) if isinstance(item, Mapping)
+    ]
+    if adv_items:
         lines.append("### ASAP2 1.7 Advanced Items")
         lines.append("")
         adv_rows: list[tuple[str, ...]] = []
-        for item in proto.advanced_items:
+        for item in adv_items:
             line_val = item.get("line")
             adv_rows.append(
                 (
@@ -926,14 +1004,13 @@ def _append_protocol(lines: list[str], report: A2LReport) -> None:
         lines.append("")
 
 
-def _append_audit_findings(lines: list[str], report: A2LReport) -> None:
+def _append_audit_findings_from_data(
+    lines: list[str],
+    metrics: dict[str, Any],
+    valid_findings: list[Any],
+) -> None:
     lines.append("## Integrity Audit Findings")
     lines.append("")
-
-    metrics = summarize_audit_metrics(report)
-    valid_findings = [
-        f for f in _safe_seq(getattr(report, "findings", None)) if _is_valid_finding(f)
-    ]
 
     if (
         not valid_findings
@@ -1013,14 +1090,30 @@ def _append_audit_findings(lines: list[str], report: A2LReport) -> None:
     lines.append("")
 
 
+def _append_audit_findings(lines: list[str], report: A2LReport) -> None:
+    if report is None:
+        raise ValueError("A2L report must not be None")
+    valid_findings = [
+        f for f in _safe_seq(getattr(report, "findings", None)) if _is_valid_finding(f)
+    ]
+    metrics = _summarize_with_valid_findings(report, valid_findings)
+    _append_audit_findings_from_data(lines, metrics, valid_findings)
+
+
 def render_markdown_report(report: A2LReport) -> str:
     """Render an ``A2LReport`` into a structured UTF-8 Markdown document.
 
     Treats ``report`` as strictly read-only and escapes backslashes and pipes
     in all table cells so no A2L-sourced text can break GFM tables.
     """
+    if report is None:
+        raise ValueError("A2L report must not be None")
+    valid_findings = [
+        f for f in _safe_seq(getattr(report, "findings", None)) if _is_valid_finding(f)
+    ]
+    metrics = _summarize_with_valid_findings(report, valid_findings)
     lines: list[str] = []
-    _append_ecu_identity(lines, report)
+    _append_ecu_identity(lines, report, finding_count=metrics["finding_count"])
     _append_mod_common_and_par(lines, report)
     _append_memory_segments(lines, report)
     _append_symbol_breakdown(lines, report)
@@ -1028,7 +1121,7 @@ def render_markdown_report(report: A2LReport) -> str:
     _append_hierarchy(lines, report)
     _append_compu_and_layouts(lines, report)
     _append_protocol(lines, report)
-    _append_audit_findings(lines, report)
+    _append_audit_findings_from_data(lines, metrics, valid_findings)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
@@ -1121,6 +1214,8 @@ def render_csv_symbols(report: A2LReport) -> str:
 
 def render_json_report(report: A2LReport) -> str:
     """Serialize ``report`` into strict RFC 8259 indented UTF-8 JSON."""
+    if report is None:
+        raise ValueError("A2L report must not be None")
     payload = report.to_dict()
     return json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 

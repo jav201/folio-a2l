@@ -1593,6 +1593,10 @@ def test_r_val_016_5_drawer_v12_metadata_escaped_no_bool_hex(tmp_path: Path) -> 
     assert "<svg" not in xss_html.lower(), f"Unescaped <svg> in drawer: {xss_html!r}"
     assert 'onclick="' not in xss_html.lower(), f"Unescaped onclick attr in drawer: {xss_html!r}"
     assert "&lt;img" in xss_html and "&lt;script&gt;" in xss_html and "&lt;svg" in xss_html
+    assert "0x00FF" in xss_html, f"Expected rendered BIT_MASK 0x00FF in drawer: {xss_html!r}"
+    assert "0x02" in xss_html, f"Expected rendered Ext 0x02 in drawer: {xss_html!r}"
+    assert "DIRECT" in xss_html, f"Expected rendered AddrType in drawer: {xss_html!r}"
+    assert "unknown layout" in xss_html, f"Expected rendered size_reason in drawer: {xss_html!r}"
     assert "p-warn" in xss_html and "ADDR_OVERLAP_CAL_EXACT" in xss_html
     assert "p-alert" not in xss_html, f"WARNING overlap symbol in drawer must not use p-alert: {xss_html!r}"
 
@@ -1608,8 +1612,11 @@ def test_r_val_016_5_drawer_v12_metadata_escaped_no_bool_hex(tmp_path: Path) -> 
     )
 
     bool_html = res["boolMetaDrawer"]
-    assert "0x00000001" not in bool_html.lower() and "0x1" not in bool_html.lower(), (
+    assert not re.search(r"0x0*1\b", bool_html, re.IGNORECASE), (
         f"Boolean address/bit_mask/address_extension coerced to hex in drawer: {bool_html!r}"
+    )
+    assert "BIT_MASK:" not in bool_html and "Ext:" not in bool_html, (
+        f"Boolean bit_mask/address_extension must be omitted from drawer metadata: {bool_html!r}"
     )
 
     str_fb_html = res["strFallbackDrawer"]
@@ -2046,6 +2053,7 @@ def test_r_val_017_4_markdown_empty_rows_with_nonzero_totals() -> None:
         "3 informational alias pair(s) (2 symbol(s)) | 2 parse error(s)"
     ) in md
     assert "No individual audit finding rows recorded." in md
+    assert "Note: Finding rows were capped at display limits" in md
 
     # Must NOT emit an empty header-only Audit Findings GFM table
     for header, _rows in _extract_gfm_tables(md):
@@ -2060,6 +2068,7 @@ def test_r_val_017_4_markdown_empty_rows_with_nonzero_totals() -> None:
     joined = "\n".join(lines)
     assert "No integrity audit findings." not in joined
     assert "1 informational alias pair(s) (2 symbol(s))" in joined
+    assert "Note: Finding rows were capped at display limits" in joined
     assert "No individual audit finding rows recorded." in joined
     assert "| Severity |" not in joined
 
@@ -3069,3 +3078,167 @@ print(json.dumps({"bad": bad, "file": cli.__file__}))
 """
     res_cli = _run_isolated_python(probe_cli)
     assert res_cli["bad"] == [], f"Forbidden imports in cli: {res_cli['bad']}"
+
+
+# ===========================================================================
+# E5 Remediation Regression Tests (F-8..F-10)
+# ===========================================================================
+
+
+def test_e5_f8_html_audit_filter_nonfinding_and_proto_keys(tmp_path: Path) -> None:
+    """E5 F-8: Client renderAudit filters non-finding items, matches sanitized/trimmed codes, and avoids Object.prototype collisions."""
+    rep = A2LReport(
+        filename="e5_f8.a2l",
+        findings=[  # type: ignore[list-item]
+            None,
+            42,
+            "str_finding",
+            AuditFinding("ERROR", "  WS_CODE  ", "SymA", 0x80000000, 10, "Trimmed code error."),
+            AuditFinding("ERROR", "U2028\u2028CODE", "SymB", 0x80000004, 11, "Line-sep code error."),
+            AuditFinding("ERROR", "constructor", "SymC", 0x80000008, 12, "Prototype key error."),
+            AuditFinding("WARNING", "toString", "SymD", 0x8000000C, 13, "Prototype warn key."),
+        ],
+    )
+    html = render_html_report(rep)
+
+    probe = """
+    const exp = globalThis.__EXP || {};
+    const chipsAll = document.getElementById("auditChips").innerHTML;
+    const countAll = document.getElementById("auditCount").textContent;
+    const bodyAll = document.getElementById("auditBody").innerHTML;
+    const trCountAll = (bodyAll.match(/<tr\\b/gi) || []).length;
+
+    exp.state.auditCode = "WS_CODE";
+    exp.renderAudit();
+    const countWs = document.getElementById("auditCount").textContent;
+    const bodyWs = document.getElementById("auditBody").innerHTML;
+
+    exp.state.auditCode = "U2028CODE";
+    exp.renderAudit();
+    const countU2028 = document.getElementById("auditCount").textContent;
+
+    exp.state.auditCode = "NON_EXISTENT_CODE";
+    exp.renderAudit();
+    const bodyMissing = document.getElementById("auditBody").innerHTML;
+
+    return { chipsAll, countAll, trCountAll, countWs, bodyWs, countU2028, bodyMissing };
+    """
+    out = _run_html_js_in_node(
+        html,
+        probe,
+        tmp_path,
+        export_names=("renderAudit", "state"),
+    )
+    assert out["bootError"] is None, f"Client JS boot error: {out['bootError']}"
+    res = out["result"]
+    assert "ALL (4)" in res["chipsAll"], f"ALL chip must count only 4 valid findings: {res['chipsAll']!r}"
+    assert res["countAll"] == "4 finding(s)", f"Expected 4 valid findings, got {res['countAll']!r}"
+    assert res["trCountAll"] == 4, f"Expected 4 finding rows (no ghost rows), got {res['trCountAll']}"
+    assert res["countWs"] == "1 finding(s)", f"Trimmed WS_CODE filter failed: {res['countWs']!r}"
+    assert "Trimmed code error." in res["bodyWs"]
+    assert res["countU2028"] == "1 finding(s)", f"U+2028 code filter failed: {res['countU2028']!r}"
+    assert re.search(r'<button\b[^>]*class="[^"]*\balert\b[^"]*"[^>]*data-acode="constructor"', res["chipsAll"]), (
+        f"Prototype key 'constructor' ERROR chip must carry alert class: {res['chipsAll']!r}"
+    )
+    assert re.search(r'<button\b[^>]*class="[^"]*\bwarn\b[^"]*"[^>]*data-acode="toString"', res["chipsAll"]), (
+        f"Prototype key 'toString' WARNING chip must carry warn class: {res['chipsAll']!r}"
+    )
+    assert "report is clean" not in res["bodyMissing"].lower(), (
+        f"Empty filter on dirty report must not claim report is clean: {res['bodyMissing']!r}"
+    )
+
+
+def test_e5_f9_html_whitespace_hex_bool_segments_and_malformed_collections(tmp_path: Path) -> None:
+    """E5 F-9: Reject whitespace/object hex coercion, bool segment counts in renderSegments, and malformed collection boot crashes."""
+    rep_bool = A2LReport(
+        filename="e5_f9_bool.a2l",
+        segments=[
+            MemorySegmentReport(
+                name="BOOL_SEG",
+                usage="DATA",
+                kind="FLASH",
+                base=True,  # type: ignore[arg-type]
+                size=False,  # type: ignore[arg-type]
+                end=True,  # type: ignore[arg-type]
+                offset=None,
+                tag_count=0,
+                occupied_bytes=True,  # type: ignore[arg-type]
+                occupancy_pct=0.0,
+                overlap_count=True,  # type: ignore[arg-type]
+                line_start=1,
+                line_end=2,
+            )
+        ],
+        unmapped_ranges=[{"start": True, "end": False, "count": True}],
+    )
+    html_bool = render_html_report(rep_bool)
+    probe_bool = """
+    const exp = globalThis.__EXP || {};
+    return {
+      fmtHexSpace: exp.fmtHex("   "),
+      fmtHexArr: exp.fmtHex([]),
+      fmtCsvHexSpace: exp.fmtCsvHex("   "),
+      fmtCsvHexArr: exp.fmtCsvHex([]),
+      fmtShortHexSpace: typeof exp.fmtShortHex === "function" ? exp.fmtShortHex("   ", 4) : null,
+      fmtShortHexArr: typeof exp.fmtShortHex === "function" ? exp.fmtShortHex([], 4) : null,
+      segBody: document.getElementById("segTableBody").innerHTML,
+    };
+    """
+    out_bool = _run_html_js_in_node(
+        html_bool,
+        probe_bool,
+        tmp_path,
+        export_names=("fmtHex", "fmtCsvHex", "fmtShortHex", "renderSegments"),
+    )
+    assert out_bool["bootError"] is None, f"Client JS boot error: {out_bool['bootError']}"
+    rb = out_bool["result"]
+    assert rb["fmtHexSpace"] == "—" and rb["fmtHexArr"] == "—"
+    assert rb["fmtCsvHexSpace"] == "" and rb["fmtCsvHexArr"] == ""
+    assert rb["fmtShortHexSpace"] == "" and rb["fmtShortHexArr"] == ""
+    assert "▲ true" not in rb["segBody"].lower() and "p-alert" not in rb["segBody"]
+    assert "0x00000001" not in rb["segBody"].lower(), f"Bool segment/unmapped coerced to hex: {rb['segBody']!r}"
+
+    # Malformed non-list string collections must not crash HTML render or client init()
+    rep_str = A2LReport(
+        filename="e5_f9_str.a2l",
+        segments="bad_segments",  # type: ignore[arg-type]
+        unmapped_ranges="bad_unmapped",  # type: ignore[arg-type]
+        symbols="bad_symbols",  # type: ignore[arg-type]
+        findings="bad_findings",  # type: ignore[arg-type]
+    )
+    html_str = render_html_report(rep_str)
+    out_str = _run_html_js_in_node(html_str, "return { ok: true };", tmp_path)
+    assert out_str["bootError"] is None, f"Malformed collections crashed JS boot: {out_str['bootError']}"
+
+
+def test_e5_f10_markdown_json_none_hostile_and_generator_findings() -> None:
+    """E5 F-10: render_markdown_report/render_json_report reject None with ValueError, survive hostile report fields, and consume generator findings once."""
+    with pytest.raises(ValueError, match="A2L report must not be None"):
+        render_markdown_report(None)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="A2L report must not be None"):
+        render_json_report(None)  # type: ignore[arg-type]
+
+    hostile = A2LReport(
+        filename="e5_f10.a2l",
+        size_bytes="bad\n|pipe",  # type: ignore[arg-type]
+        line_count=True,  # type: ignore[arg-type]
+        mod_common="not_a_dict",  # type: ignore[arg-type]
+        mod_par=None,  # type: ignore[arg-type]
+        segments="not_a_list",  # type: ignore[arg-type]
+        unmapped_ranges=[None, 42],  # type: ignore[list-item]
+        symbols="not_a_list",  # type: ignore[arg-type]
+        protocol=None,  # type: ignore[arg-type]
+    )
+    md_hostile = render_markdown_report(hostile)
+    assert "# A2L Analysis Report: e5_f10.a2l" in md_hostile
+    assert "bad\n|pipe" not in md_hostile
+
+    # Single-pass generator findings must not be exhausted by duplicate summarize_audit_metrics calls
+    gen_rep = A2LReport(
+        filename="e5_f10_gen.a2l",
+        findings=(f for f in [AuditFinding("ERROR", "PARSE_ERROR", "SymGen", 0x1000, 7, "Generator finding message.")]),  # type: ignore[arg-type]
+    )
+    md_gen = render_markdown_report(gen_rep)
+    assert "Generator finding message." in md_gen
+    assert "| Audit Findings | 1 |" in md_gen
+    assert "Summary: 1 ERROR, 0 WARNING, 0 INFO" in md_gen

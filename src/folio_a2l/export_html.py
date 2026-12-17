@@ -421,6 +421,8 @@ def _build_payload(
     """Build the complete JSON-safe structured explorer payload without mutating ``report``."""
     metrics = summarize_audit_metrics(report)
     data = report.to_dict()
+    as_list = lambda val: val if isinstance(val, list) else []
+    as_dict = lambda val, default: val if isinstance(val, dict) else default
     return {
         "meta": {
             "filename": data.get("filename", ""),
@@ -435,11 +437,11 @@ def _build_payload(
             "header_version": data.get("header_version", ""),
             "project_no": data.get("project_no", ""),
             "module_name": data.get("module_name", ""),
-            "mod_common": data.get("mod_common", {}),
-            "mod_par": data.get("mod_par", {"system_constants": []}),
-            "kind_counts": data.get("kind_counts", {}),
-            "region_counts": data.get("region_counts", {}),
-            "section_counts": data.get("section_counts", {}),
+            "mod_common": as_dict(data.get("mod_common"), {}),
+            "mod_par": as_dict(data.get("mod_par"), {"system_constants": []}),
+            "kind_counts": as_dict(data.get("kind_counts"), {}),
+            "region_counts": as_dict(data.get("region_counts"), {}),
+            "section_counts": as_dict(data.get("section_counts"), {}),
             "sev_counts": dict(sev_counts),
             "code_counts": dict(code_counts),
             "total_overlap_pairs": metrics["total_overlap_pairs"],
@@ -449,15 +451,15 @@ def _build_payload(
             "alias_overlap_symbols": metrics["alias_overlap_symbols"],
             "has_truncation": metrics["has_truncation"],
         },
-        "segments": data.get("segments", []),
-        "unmapped_ranges": data.get("unmapped_ranges", []),
-        "symbols": data.get("symbols", []),
-        "groups": data.get("groups", []),
-        "functions": data.get("functions", []),
-        "compu_methods": data.get("compu_methods", []),
-        "record_layouts": data.get("record_layouts", []),
-        "protocol": data.get("protocol", {}),
-        "findings": data.get("findings", []),
+        "segments": as_list(data.get("segments")),
+        "unmapped_ranges": as_list(data.get("unmapped_ranges")),
+        "symbols": as_list(data.get("symbols")),
+        "groups": as_list(data.get("groups")),
+        "functions": as_list(data.get("functions")),
+        "compu_methods": as_list(data.get("compu_methods")),
+        "record_layouts": as_list(data.get("record_layouts")),
+        "protocol": as_dict(data.get("protocol"), {}),
+        "findings": as_list(data.get("findings")),
     }
 
 
@@ -828,8 +830,15 @@ const ESC_MAP = {
 };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC_MAP[c]);
 
+const _isNonNumeric = (v) =>
+  v === null ||
+  v === undefined ||
+  typeof v === "boolean" ||
+  typeof v === "object" ||
+  (typeof v === "string" && !v.trim());
+
 const fmtHex = (v) => {
-  if (v === null || v === undefined || typeof v === "boolean" || v === "") return "—";
+  if (_isNonNumeric(v)) return "—";
   const num = Number(v);
   if (!Number.isFinite(num)) return "—";
   const sign = num < 0 ? "-" : "";
@@ -837,7 +846,7 @@ const fmtHex = (v) => {
 };
 
 const fmtCsvHex = (v) => {
-  if (v === null || v === undefined || typeof v === "boolean" || v === "") return "";
+  if (_isNonNumeric(v)) return "";
   const num = Number(v);
   if (!Number.isFinite(num)) return "";
   const sign = num < 0 ? "-" : "";
@@ -845,7 +854,7 @@ const fmtCsvHex = (v) => {
 };
 
 const fmtShortHex = (v, pad = 2) => {
-  if (v === null || v === undefined || typeof v === "boolean" || v === "") return "";
+  if (_isNonNumeric(v)) return "";
   const num = Number(v);
   if (!Number.isFinite(num)) return "";
   const sign = num < 0 ? "-" : "";
@@ -853,10 +862,16 @@ const fmtShortHex = (v, pad = 2) => {
 };
 
 const safeNonneg = (v) => {
-  if (v === null || v === undefined || typeof v === "boolean" || v === "") return 0;
+  if (_isNonNumeric(v)) return 0;
   const num = Number(v);
   return Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
 };
+
+const cleanCode = (raw) =>
+  String(raw ?? "")
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g, "")
+    .replace(/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\r\n\u2028\u2029]/g, "")
+    .trim();
 
 const ERROR_ISSUE_CODES = new Set([
   "PARSE_ERROR",
@@ -1012,37 +1027,49 @@ function kindPill(k) {
 
 function renderSegments() {
   const tb = document.getElementById("segTableBody");
-  let rows = (REPORT.segments || []).map((s) => {
-    const endAddr = Number(s.size) > 0 ? Math.max(Number(s.base), Number(s.end) - 1) : Number(s.base);
+  const segList = Array.isArray(REPORT.segments) ? REPORT.segments : [];
+  let rows = segList.filter((s) => s && typeof s === "object").map((s) => {
+    const baseNum = _isNonNumeric(s.base) ? null : Number(s.base);
+    const endNum = _isNonNumeric(s.end) ? null : Number(s.end);
+    const sizeVal = safeNonneg(s.size);
+    const occBytes = safeNonneg(s.occupied_bytes);
+    const ovlCnt = safeNonneg(s.overlap_count);
+    const tagCnt = safeNonneg(s.tag_count);
+    const endAddr = (baseNum !== null && Number.isFinite(baseNum))
+      ? (sizeVal > 0 && endNum !== null && Number.isFinite(endNum) ? Math.max(baseNum, endNum - 1) : baseNum)
+      : null;
     return `
     <tr class="clickable" data-filter-seg="${esc(s.name)}">
       <td class="mono"><strong>${esc(s.name)}</strong></td>
       <td class="mono muted">${esc(s.usage)}</td>
       <td><span class="pill ${s.kind === "FLASH" ? "p-source" : "p-dim"}">${esc(s.kind)}</span></td>
-      <td class="mono">${fmtHex(s.base)}</td>
+      <td class="mono">${fmtHex(baseNum)}</td>
       <td class="mono">${fmtHex(endAddr)}</td>
-      <td class="mono">${fmtBytes(s.size)}</td>
-      <td class="mono">${esc(s.tag_count)}</td>
-      <td class="mono">${fmtBytes(s.occupied_bytes)} (${esc(s.occupancy_pct)}%)</td>
-      <td>${Number(s.overlap_count) > 0 ? `<span class="pill p-alert">▲ ${esc(s.overlap_count)}</span>` : `<span class="pill p-ready">clean</span>`}</td>
+      <td class="mono">${fmtBytes(sizeVal)}</td>
+      <td class="mono">${esc(tagCnt)}</td>
+      <td class="mono">${fmtBytes(occBytes)} (${esc(s.occupancy_pct)}%)</td>
+      <td>${ovlCnt > 0 ? `<span class="pill p-alert">▲ ${esc(ovlCnt)}</span>` : `<span class="pill p-ready">clean</span>`}</td>
       <td class="mono muted">L${esc(s.line_start)}</td>
     </tr>`;
   }).join("");
 
-  for (const ur of (REPORT.unmapped_ranges || [])) {
-    const start = Number(ur.start ?? 0);
-    const end = Number(ur.end ?? start);
+  const unmappedList = Array.isArray(REPORT.unmapped_ranges) ? REPORT.unmapped_ranges : [];
+  for (const ur of unmappedList) {
+    if (!ur || typeof ur !== "object") continue;
+    const start = _isNonNumeric(ur.start) ? 0 : (Number.isFinite(Number(ur.start)) ? Math.trunc(Number(ur.start)) : 0);
+    const end = _isNonNumeric(ur.end) ? start : (Number.isFinite(Number(ur.end)) ? Math.trunc(Number(ur.end)) : start);
     const endInc = Math.max(start, end - 1);
     const span = Math.max(1, end - start);
+    const urCount = safeNonneg(ur.count);
     rows += `
     <tr class="clickable" data-filter-seg="(unmapped)">
       <td class="mono" style="color:var(--warn)"><strong>!UNMAPPED_CLUSTER</strong></td>
       <td class="muted">OUTSIDE</td>
       <td><span class="pill p-warn">UNMAPPED</span></td>
-      <td class="mono">${fmtHex(start)}</td>
-      <td class="mono">${fmtHex(endInc)}</td>
+      <td class="mono">${fmtHex(_isNonNumeric(ur.start) ? null : start)}</td>
+      <td class="mono">${fmtHex(_isNonNumeric(ur.start) && _isNonNumeric(ur.end) ? null : endInc)}</td>
       <td class="mono">${fmtBytes(span)}</td>
-      <td class="mono">${esc(ur.count ?? 0)}</td>
+      <td class="mono">${esc(urCount)}</td>
       <td class="muted">outside segments</td>
       <td><span class="pill p-warn">? check</span></td>
       <td class="muted">—</td>
@@ -1434,19 +1461,21 @@ function renderAudit() {
   const meta = REPORT.meta || {};
   const codes = meta.code_counts || {};
   const sevCounts = meta.sev_counts || {};
-  const findings = Array.isArray(REPORT.findings) ? REPORT.findings : [];
+  const rawFindings = Array.isArray(REPORT.findings) ? REPORT.findings : [];
+  const findings = rawFindings.filter(
+    (f) => f !== null && typeof f === "object" && ("severity" in f || "code" in f)
+  );
 
-  const codeRank = {};
+  const codeRank = Object.create(null);
   const rankOf = (sev, code) => {
-    const ns = String(sev || "").trim().toUpperCase();
-    const nc = String(code || "").trim();
+    const ns = cleanCode(sev).toUpperCase();
+    const nc = cleanCode(code);
     if (ns === "ERROR" || nc === "ADDR_OVERLAP") return 0;
     if (ns === "WARNING") return 1;
     return 2;
   };
   for (const f of findings) {
-    if (!f) continue;
-    const c = String(f.code || "").trim();
+    const c = cleanCode(f.code);
     if (!c) continue;
     const r = rankOf(f.severity, c);
     if (codeRank[c] === undefined || r < codeRank[c]) codeRank[c] = r;
@@ -1493,24 +1522,30 @@ function renderAudit() {
     summaryEl.innerHTML = esc(parts.join(" · "));
   }
 
-  const list = findings.filter((f) => f && (state.auditCode === "ALL" || f.code === state.auditCode));
+  const list = findings.filter(
+    (f) => state.auditCode === "ALL" || cleanCode(f.code) === state.auditCode
+  );
   document.getElementById("auditCount").textContent = `${list.length} finding(s)`;
-  const symNameSet = new Set((REPORT.symbols || []).map((s) => s.name));
+  const symNameSet = new Set(
+    (Array.isArray(REPORT.symbols) ? REPORT.symbols : [])
+      .filter((s) => s && typeof s === "object")
+      .map((s) => s.name)
+  );
   const body = document.getElementById("auditBody");
 
   if (!list.length) {
-    const hasTotals = ovlPairs > 0 || aliasPairs > 0 || parseErrs > 0;
-    const emptyMsg = hasTotals && findings.length === 0
-      ? "No individual audit finding rows recorded."
-      : "No audit findings — report is clean.";
+    const hasTotals = ovlPairs > 0 || aliasPairs > 0 || parseErrs > 0 || ovlSyms > 0 || aliasSyms > 0;
+    const emptyMsg = findings.length > 0
+      ? "No findings match the selected code."
+      : (hasTotals ? "No individual audit finding rows recorded." : "No audit findings — report is clean.");
     body.innerHTML = `<tr><td colspan="5" class="muted">${esc(emptyMsg)}</td></tr>`;
     return;
   }
 
   const maxRows = 250;
   let rowsHtml = list.slice(0, maxRows).map((f) => {
-    const normSev = String(f.severity || "").trim().toUpperCase();
-    const normCode = String(f.code || "").trim();
+    const normSev = cleanCode(f.severity).toUpperCase();
+    const normCode = cleanCode(f.code);
     const sc = (normSev === "ERROR" || normCode === "ADDR_OVERLAP")
       ? "p-alert"
       : (normSev === "WARNING" ? "p-warn" : "p-dim");

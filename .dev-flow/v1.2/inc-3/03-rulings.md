@@ -4,6 +4,8 @@ One existing canonical requirement in `REQUIREMENTS.md` (`R-CLI-003`) is revised
 
 All 7 E3 Design & Security Review findings (`F-1` through `F-7`, all `design-gap`) were ruled `fixed` and applied across `01-requirements.md`, `interfaces.md`, and `graph.md` prior to E4.
 
+All 4 E5 Code & Security Review findings (`F-8` through `F-11`, all `impl`, zero `design-gap`) were ruled `fixed` test-first in `src/folio_a2l/export_html.py`, `src/folio_a2l/export_text.py`, and `tests/test_v12_inc3_export_cli.py` (3/3 RED -> GREEN plus tightening `R-VAL-016/5` and `R-VAL-017/4` assertions to `full`), followed by a fresh full mutant battery (pass-1 archived in `evidence/mutants-pass1.txt`).
+
 | Id | Stage | Severity | Ruling | Where |
 |---|---|---|---|---|
 | R-CLI-003 | E1 | MAJOR | fixed | `REQUIREMENTS.md` R-CLI-003; `tests/test_cli.py` REQUIRED_JSON_SUMMARY_KEYS |
@@ -14,3 +16,7 @@ All 7 E3 Design & Security Review findings (`F-1` through `F-7`, all `design-gap
 | F-5 | E3 | MAJOR | fixed | `interfaces.md` §1, §10, §11; `graph.md` summarize_audit_metrics; `01-requirements.md` R-VAL-020 |
 | F-6 | E3 | MAJOR | fixed | `interfaces.md` §2, §4; `graph.md` _append_audit_findings, render_csv_symbols; `01-requirements.md` R-VAL-017 |
 | F-7 | E3 | MINOR | fixed | `interfaces.md` §1 (`export_text.__all__`) |
+| F-8 | E5 | MAJOR | fixed | `src/folio_a2l/export_html.py` renderAudit; `tests/test_v12_inc3_export_cli.py` test_e5_f8 |
+| F-9 | E5 | MINOR | fixed | `src/folio_a2l/export_html.py` fmtHex, fmtCsvHex, fmtShortHex, renderSegments, _build_payload; `tests/test_v12_inc3_export_cli.py` test_e5_f9 |
+| F-10 | E5 | MINOR | fixed | `src/folio_a2l/export_text.py` render_markdown_report, render_json_report, _append_*; `tests/test_v12_inc3_export_cli.py` test_e5_f10 |
+| F-11 | E5 | MINOR | fixed | `tests/test_v12_inc3_export_cli.py` test_r_val_016_5, test_r_val_017_4 |
