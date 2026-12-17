@@ -1795,3 +1795,170 @@ async def test_keyboard_quit_key_dismisses_unmodified(sample_a2l: Path) -> None:
         await pilot.press("q")
         await pilot.pause()
         assert app.dismiss_results == [False]
+
+
+# ---------------------------------------------------------------------------
+# Export Bar Usability Regressions (Shift/uppercase, arrows, mouse clicks, long-path status)
+# ---------------------------------------------------------------------------
+
+
+async def test_export_bar_uppercase_shortcuts_and_arrow_cycling(
+    sample_a2l: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify R-UI-006 uppercase E/H/M/C/X/W/P keys and left/right arrows select formats and export."""
+    screen = A2LInspectorScreen(sample_a2l, pal=CORGI_PALETTE)
+    app = _ModalHarnessApp(screen)
+    async with app.run_test(size=(150, 44)) as pilot:
+        await pilot.pause()
+        export_bar = screen.query_one("#a2l-export-bar")
+        path_input = screen.query_one("#a2l-export-path", Input)
+
+        # Shift+E opens the slide-down export bar.
+        await pilot.press("E")
+        await pilot.pause()
+        assert export_bar.display is True
+
+        # Right arrow cycles HTML -> MD -> CSV -> JSON -> HTML; Left arrow cycles back.
+        await pilot.press("right")
+        await pilot.pause()
+        assert Path(path_input.value).suffix == ".md"
+
+        await pilot.press("right")
+        await pilot.pause()
+        assert Path(path_input.value).suffix == ".csv"
+
+        await pilot.press("right")
+        await pilot.pause()
+        assert Path(path_input.value).suffix == ".json"
+
+        await pilot.press("left")
+        await pilot.pause()
+        assert Path(path_input.value).suffix == ".csv"
+
+        # Uppercase M, C, X, H select format and Uppercase W writes the file atomically.
+        for upper_key, expected_suffix in (("M", ".md"), ("X", ".json"), ("C", ".csv"), ("H", ".html")):
+            await pilot.press(upper_key)
+            await pilot.pause()
+            target = Path(path_input.value)
+            assert target.suffix == expected_suffix, f"Shift+{upper_key} failed to select {expected_suffix}"
+
+        html_target = Path(path_input.value)
+        await pilot.press("W")
+        await pilot.pause()
+        assert html_target.is_file(), f"Shift+W failed to write {html_target}"
+        assert "<html" in html_target.read_text(encoding="utf-8").lower()
+
+        # Shift+P focuses the path input; inside Input, left/right do NOT cycle format.
+        await pilot.press("P")
+        await pilot.pause()
+        assert screen.focused is path_input
+        await pilot.press("right")
+        await pilot.pause()
+        assert Path(path_input.value).suffix == ".html"
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert export_bar.display is False
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.dismiss_results == [True]
+
+
+async def test_export_bar_mouse_clicks_work_even_when_path_input_focused(
+    sample_a2l: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify R-UI-006 mouse clicking format pills, [W] Write, [P] Path, [Esc] Close, and header [E Export] works."""
+    screen = A2LInspectorScreen(sample_a2l, pal=CORGI_PALETTE)
+    app = _ModalHarnessApp(screen)
+    async with app.run_test(size=(150, 44)) as pilot:
+        await pilot.pause()
+        header = screen.query_one("#a2l-header")
+        export_bar = screen.query_one("#a2l-export-bar")
+        chrome = screen.query_one("#a2l-export-chrome")
+        path_input = screen.query_one("#a2l-export-path", Input)
+
+        # Clicking [E Export] in the header opens the slide-down export bar.
+        hdr_line = _widget_lines(header)[0].plain
+        exp_pos = hdr_line.index("[E Export]")
+        hdr_x = cell_len(hdr_line[:exp_pos]) + 2
+        await pilot.click("#a2l-header", offset=(hdr_x, 0))
+        await pilot.pause()
+        assert export_bar.display is True
+
+        # Focus the path input (simulating a user clicking the path field first).
+        await pilot.click("#a2l-export-path")
+        await pilot.pause()
+        assert screen.focused is path_input
+
+        # Clicking [M] MD, [C] CSV, [X] JSON, [H] HTML on #a2l-export-chrome must still switch format!
+        for pill_text, expected_suffix in (
+            ("[M] MD", ".md"),
+            ("[C] CSV", ".csv"),
+            ("[X] JSON", ".json"),
+            ("[H] HTML", ".html"),
+        ):
+            line0 = _widget_lines(chrome)[0].plain
+            pos = line0.index(pill_text)
+            click_x = cell_len(line0[:pos]) + 2
+            await pilot.click("#a2l-export-chrome", offset=(click_x, 0))
+            await pilot.pause()
+            assert Path(path_input.value).suffix == expected_suffix, (
+                f"Mouse click on {pill_text!r} (x={click_x}) failed to select {expected_suffix}"
+            )
+
+        # Select CSV by click, then click [W] Write while path input was focused.
+        line0 = _widget_lines(chrome)[0].plain
+        await pilot.click("#a2l-export-chrome", offset=(cell_len(line0[: line0.index("[C] CSV")]) + 2, 0))
+        await pilot.pause()
+        csv_target = Path(path_input.value)
+        assert csv_target.suffix == ".csv"
+
+        line0 = _widget_lines(chrome)[0].plain
+        write_x = cell_len(line0[: line0.index("[W] Write")]) + 2
+        await pilot.click("#a2l-export-chrome", offset=(write_x, 0))
+        await pilot.pause()
+        assert csv_target.is_file(), f"Mouse click on [W] Write failed to write {csv_target}"
+        assert "Fuel_Base_Map" in csv_target.read_text(encoding="utf-8")
+
+        # Clicking [Esc] Close closes the export bar cleanly without dismissing the screen.
+        line0 = _widget_lines(chrome)[0].plain
+        close_x = cell_len(line0[: line0.index("[Esc] Close")]) + 2
+        await pilot.click("#a2l-export-chrome", offset=(close_x, 0))
+        await pilot.pause()
+        assert export_bar.display is False
+        assert isinstance(app.screen, A2LInspectorScreen)
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.dismiss_results == [True]
+
+
+def test_export_bar_long_path_prioritizes_status_message() -> None:
+    """Verify R-UI-006 long Windows/SharePoint paths never clip OK/ERR write status off Line 2."""
+    long_path = (
+        "C:\\Users\\engineer\\OneDrive - Automotive Corp\\Projects\\2026\\Calibration\\"
+        "ECU_Powertrain_Main_v42_report.html"
+    )
+    ok_lines = render_export_bar(
+        "html",
+        long_path,
+        "Exported HTML (349.7K) -> ECU_Powertrain_Main_v42_report.html",
+        "ok",
+        90,
+        CORGI_PALETTE,
+    )
+    _assert_bounded_lines(ok_lines, 90)
+    assert "Exported HTML (349.7K) -> ECU_Powertrain_Main_v42_report.html" in ok_lines[1].plain
+
+    err_lines = render_export_bar(
+        "html",
+        long_path,
+        "Permission denied: read-only folder",
+        "error",
+        90,
+        CORGI_PALETTE,
+    )
+    _assert_bounded_lines(err_lines, 90)
+    assert "Permission denied: read-only folder" in err_lines[1].plain

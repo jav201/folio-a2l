@@ -48,7 +48,9 @@ __all__ = [
     "TreeEntry",
     "build_kpi_strip",
     "build_tree_entries",
+    "export_bar_hit_action",
     "filter_symbols",
+    "header_hit_action",
     "render_asap2_tree",
     "render_center_view",
     "render_export_bar",
@@ -1954,6 +1956,45 @@ def render_right_crossrefs(
     return lines[:_MAX_CROSSREF_LINES]
 
 
+def header_hit_action(line_plain: str, col_x: int) -> str | None:
+    """Resolve a mouse click column on the modal header line to an action name."""
+    if not isinstance(line_plain, str) or isinstance(col_x, bool) or not isinstance(col_x, int) or col_x < 0:
+        return None
+    for token, action in (("[E Export]", "export"), ("[Esc Close]", "close")):
+        pos = line_plain.find(token)
+        if pos < 0:
+            continue
+        start = cell_len(line_plain[:pos])
+        end = start + cell_len(token)
+        if start <= col_x < end:
+            return action
+    return None
+
+
+def export_bar_hit_action(line_plain: str, col_x: int) -> tuple[str, str] | None:
+    """Resolve a mouse click column on line 0 of the Export Bar to ``(kind, arg)``."""
+    if not isinstance(line_plain, str) or isinstance(col_x, bool) or not isinstance(col_x, int) or col_x < 0:
+        return None
+    targets: tuple[tuple[str, tuple[str, str]], ...] = (
+        ("[H] HTML", ("fmt", "html")),
+        ("[M] MD", ("fmt", "md")),
+        ("[C] CSV", ("fmt", "csv")),
+        ("[X] JSON", ("fmt", "json")),
+        ("[W] Write", ("write", "")),
+        ("[P] Path", ("path", "")),
+        ("[Esc] Close", ("close", "")),
+    )
+    for token, action in targets:
+        pos = line_plain.find(token)
+        if pos < 0:
+            continue
+        start = max(0, cell_len(line_plain[:pos]) - 1)
+        end = cell_len(line_plain[:pos]) + cell_len(token) + 1
+        if start <= col_x < end:
+            return action
+    return None
+
+
 def render_export_bar(
     selected_fmt: str,
     target_path: str,
@@ -1961,6 +2002,8 @@ def render_export_bar(
     status_kind: str,
     width: int,
     pal: Mapping[str, str] | None,
+    *,
+    path_editing: bool = False,
 ) -> list[Text]:
     """Render the 2-line Option-B non-blocking slide-down export bar chrome."""
     w = _clamp_width(width)
@@ -1978,7 +2021,7 @@ def render_export_bar(
     if sk not in _VALID_STATUS_KINDS:
         sk = "idle"
 
-    # Line 1: non-colliding format pills & write/path/close controls
+    # Line 1: non-colliding format pills & write/path/close controls (all clickable + case-insensitive)
     l1 = _Line(w, base_style=f"{p['ink']}{on_bg}")
     l1.add(" EXPORT ", f"bold {p['ground']} on {p['accent']}")
     l1.add(" ", on_bg.strip())
@@ -2000,26 +2043,41 @@ def render_export_bar(
     l1.add("[Esc] Close", f"{p['dim']}{on_bg}")
     l1.pad(on_bg.strip())
 
-    # Line 2: sanitized target path preview + prioritized inline status
+    # Line 2: prioritize write confirmation/error status ahead of long target paths
     l2 = _Line(w, base_style=f"{p['ink']}{on_bg}")
-    l2.add(" Target: ", f"{p['dim']}{on_bg}")
     status_clean = _clean(status_msg).strip()
     path_clean = _clean(target_path).strip() or "(no path)"
 
     if status_clean:
-        st_reserve = min(cell_len(status_clean) + 3, max(12, w // 2))
-        path_cap = max(4, l2.remaining - st_reserve)
-        l2.add(clip_text(path_clean, path_cap), f"{p['ink']}{on_bg}")
-        l2.add(" · ", f"{p['track']}{on_bg}")
         if sk == "ok":
+            l2.add(" OK ", f"bold {p['ground']} on {p['ready']}")
+            l2.add(" ", on_bg.strip())
             st_style = f"bold {p['ready']}{on_bg}"
         elif sk == "error":
+            l2.add(" ERR ", f"bold {p['ground']} on {p['alert']}")
+            l2.add(" ", on_bg.strip())
             st_style = f"bold {p['alert']}{on_bg}"
         else:
+            l2.add(" ", on_bg.strip())
             st_style = f"{p['dim']}{on_bg}"
         l2.add(status_clean, st_style)
-    else:
+        if l2.remaining >= 10:
+            l2.add(" · ", f"{p['track']}{on_bg}")
+            l2.add(path_clean, f"{p['dim']}{on_bg}")
+    elif path_editing:
+        l2.add(" EDIT PATH ", f"bold {p['ground']} on {p['source']}")
+        l2.add(" Enter=Write · click pills above · Esc=Close · ", f"{p['dim']}{on_bg}")
         l2.add(path_clean, f"{p['ink']}{on_bg}")
+    else:
+        l2.add(" Target: ", f"{p['dim']}{on_bg}")
+        hint = " · <-/-> or h/m/c/x · w Write · click pills"
+        hint_w = cell_len(hint)
+        if l2.remaining > hint_w + 18:
+            path_cap = l2.remaining - hint_w
+            l2.add(clip_text(path_clean, path_cap), f"{p['ink']}{on_bg}")
+            l2.add(hint, f"{p['dim']}{on_bg}")
+        else:
+            l2.add(path_clean, f"{p['ink']}{on_bg}")
     l2.pad(on_bg.strip())
 
     return [l1.build(), l2.build()]

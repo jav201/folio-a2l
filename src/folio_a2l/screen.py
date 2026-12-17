@@ -9,7 +9,7 @@ slide-down export bar.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import os
 from pathlib import Path
 import re
@@ -39,7 +39,9 @@ from .widgets import (
     TreeEntry,
     build_kpi_strip,
     build_tree_entries,
+    export_bar_hit_action,
     filter_symbols,
+    header_hit_action,
     render_asap2_tree,
     render_center_view,
     render_export_bar,
@@ -62,6 +64,7 @@ _EXPORT_SUFFIXES: dict[str, str] = {
     "csv": "_symbols.csv",
     "json": "_report.json",
 }
+_EXPORT_FMT_ORDER: tuple[str, ...] = ("html", "md", "csv", "json")
 _INPUT_BLOCKED_ACTIONS = frozenset(
     {
         "dismiss_screen",
@@ -73,6 +76,7 @@ _INPUT_BLOCKED_ACTIONS = frozenset(
         "toggle_export",
         "jump_section",
         "export_select_fmt",
+        "export_cycle_fmt",
         "focus_export_path",
         "trigger_export_write",
     }
@@ -80,6 +84,7 @@ _INPUT_BLOCKED_ACTIONS = frozenset(
 _EXPORT_ONLY_ACTIONS = frozenset(
     {
         "export_select_fmt",
+        "export_cycle_fmt",
         "focus_export_path",
         "trigger_export_write",
     }
@@ -227,6 +232,36 @@ class _ThemedInput(Input):
         self._sync_component_styles()
         return super().get_component_styles(*names)
 
+    def on_focus(self) -> None:
+        scr = self.screen
+        if isinstance(scr, A2LInspectorScreen):
+            scr._refresh_export_chrome()
+            scr._refresh_footer()
+
+    def on_blur(self) -> None:
+        scr = self.screen
+        if isinstance(scr, A2LInspectorScreen):
+            scr._refresh_export_chrome()
+            scr._refresh_footer()
+
+
+class _ClickableStatic(Static):
+    """Static bar widget forwarding mouse clicks to a screen handler."""
+
+    def __init__(
+        self,
+        *,
+        id: str | None = None,
+        on_click_cb: Callable[[int, int], None] | None = None,
+    ) -> None:
+        super().__init__(id=id)
+        self._on_click_cb = on_click_cb
+
+    def on_click(self, event: events.Click) -> None:
+        if self._on_click_cb is not None:
+            self._on_click_cb(event.x, event.y)
+            event.stop()
+
 
 class _FocusablePane(Static):
     """Focusable pane widget that notifies its parent inspector screen on focus change."""
@@ -370,18 +405,21 @@ class A2LInspectorScreen(ModalScreen[bool]):
         Binding("f", "cycle_filter", "Filter", show=True),
         Binding("/", "toggle_search", "Search", show=True),
         Binding("e", "toggle_export", "Export", show=True),
+        Binding("E", "toggle_export", "Export", show=False),
         Binding("1", "jump_section('overview')", "Overview", show=False),
         Binding("2", "jump_section('symbols')", "Symbols", show=False),
         Binding("3", "jump_section('compu')", "Compu", show=False),
         Binding("4", "jump_section('layouts')", "Layouts", show=False),
         Binding("5", "jump_section('protocol')", "Protocol", show=False),
         Binding("6", "jump_section('audit')", "Audit", show=False),
-        Binding("h", "export_select_fmt('html')", "HTML", show=False),
-        Binding("m", "export_select_fmt('md')", "Markdown", show=False),
-        Binding("c", "export_select_fmt('csv')", "CSV", show=False),
-        Binding("x", "export_select_fmt('json')", "JSON", show=False),
-        Binding("p", "focus_export_path", "Path", show=False),
-        Binding("w", "trigger_export_write", "Write", show=False),
+        Binding("h,H", "export_select_fmt('html')", "HTML", show=False),
+        Binding("m,M", "export_select_fmt('md')", "Markdown", show=False),
+        Binding("c,C", "export_select_fmt('csv')", "CSV", show=False),
+        Binding("x,X", "export_select_fmt('json')", "JSON", show=False),
+        Binding("left", "export_cycle_fmt(-1)", "Prev Format", show=False),
+        Binding("right", "export_cycle_fmt(1)", "Next Format", show=False),
+        Binding("p,P", "focus_export_path", "Path", show=False),
+        Binding("w,W", "trigger_export_write", "Write", show=False),
     ]
 
     def __init__(
@@ -424,10 +462,10 @@ class A2LInspectorScreen(ModalScreen[bool]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="a2l-modal"):
-            yield Static(id="a2l-header")
+            yield _ClickableStatic(id="a2l-header", on_click_cb=self._handle_header_click)
             yield Static(id="a2l-kpi")
             with Vertical(id="a2l-export-bar"):
-                yield Static(id="a2l-export-chrome")
+                yield _ClickableStatic(id="a2l-export-chrome", on_click_cb=self._handle_export_chrome_click)
                 exp_inp = _ThemedInput(
                     placeholder="Output file path (Enter to write, Esc to close)",
                     id="a2l-export-path",
@@ -674,6 +712,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
         w, _ = self._screen_dimensions()
         exp_inp = self.query_one("#a2l-export-path", Input)
         target_str = exp_inp.value or str(_default_export_path_for(self._raw_path, self._report, self._export_fmt))
+        path_editing = self.focused is exp_inp
         chrome_lines = render_export_bar(
             self._export_fmt,
             target_str,
@@ -681,8 +720,61 @@ class A2LInspectorScreen(ModalScreen[bool]):
             self._export_status_kind,
             w,
             self._pal,
+            path_editing=path_editing,
         )
+        self._last_export_chrome_line0 = chrome_lines[0].plain if chrome_lines else ""
         self.query_one("#a2l-export-chrome", Static).update(_join_lines(chrome_lines))
+
+    def _handle_header_click(self, col_x: int, row_y: int) -> None:
+        if row_y != 0 or not self.is_mounted:
+            return
+        line0 = getattr(self, "_last_header_line0", "")
+        action = header_hit_action(line0, col_x)
+        if action == "export":
+            self._set_export_open(not self._export_open)
+        elif action == "close":
+            self.action_handle_escape()
+
+    def _handle_export_chrome_click(self, col_x: int, row_y: int) -> None:
+        if row_y != 0 or not self._export_open or not self.is_mounted:
+            return
+        line0 = getattr(self, "_last_export_chrome_line0", "")
+        hit = export_bar_hit_action(line0, col_x)
+        if hit is None:
+            return
+        kind, arg = hit
+        if kind == "fmt":
+            self._select_export_fmt(arg)
+        elif kind == "write":
+            self.action_run_export()
+        elif kind == "path":
+            self.query_one("#a2l-export-path", Input).focus()
+            self._refresh_export_chrome()
+            self._refresh_footer()
+        elif kind == "close":
+            self._set_export_open(False)
+
+    def _set_export_open(self, open_flag: bool) -> None:
+        self._export_open = bool(open_flag)
+        exp_bar = self.query_one("#a2l-export-bar", Vertical)
+        exp_inp = self.query_one("#a2l-export-path", Input)
+        exp_bar.display = self._export_open
+        exp_inp.can_focus = self._export_open
+        if not self._export_open and isinstance(self.focused, Input):
+            self._restore_nav_focus()
+        self._refresh_all()
+        self.call_after_refresh(self._refresh_all)
+
+    def _select_export_fmt(self, fmt: str) -> None:
+        norm = fmt.strip().lower()
+        if norm not in SUPPORTED_EXPORT_FORMATS:
+            return
+        self._export_fmt = norm
+        self._export_status_kind = "idle"
+        self._export_status_msg = ""
+        exp_inp = self.query_one("#a2l-export-path", Input)
+        exp_inp.value = str(_default_export_path_for(self._raw_path, self._report, norm))
+        self._refresh_export_chrome()
 
     def _refresh_footer(self) -> None:
         if not self.is_mounted:
@@ -713,6 +805,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
             p,
             export_open=self._export_open,
         )
+        self._last_header_line0 = header_text.plain
         self.query_one("#a2l-header", Static).update(header_text)
 
         # Export bar chrome
@@ -978,15 +1071,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
     def action_toggle_export(self) -> None:
         if isinstance(self.focused, Input):
             return
-        self._export_open = not self._export_open
-        exp_bar = self.query_one("#a2l-export-bar", Vertical)
-        exp_inp = self.query_one("#a2l-export-path", Input)
-        exp_bar.display = self._export_open
-        exp_inp.can_focus = self._export_open
-        if not self._export_open and isinstance(self.focused, Input):
-            self._restore_nav_focus()
-        self._refresh_all()
-        self.call_after_refresh(self._refresh_all)
+        self._set_export_open(not self._export_open)
 
     def action_jump_section(self, section: str) -> None:
         if isinstance(self.focused, Input) or self._report is None:
@@ -1007,15 +1092,17 @@ class A2LInspectorScreen(ModalScreen[bool]):
     def action_export_select_fmt(self, fmt: str) -> None:
         if isinstance(self.focused, Input) or not self._export_open:
             return
-        norm = fmt.strip().lower()
-        if norm not in SUPPORTED_EXPORT_FORMATS:
+        self._select_export_fmt(fmt)
+
+    def action_export_cycle_fmt(self, delta: int) -> None:
+        if isinstance(self.focused, Input) or not self._export_open:
             return
-        self._export_fmt = norm
-        self._export_status_kind = "idle"
-        self._export_status_msg = ""
-        exp_inp = self.query_one("#a2l-export-path", Input)
-        exp_inp.value = str(_default_export_path_for(self._raw_path, self._report, norm))
-        self._refresh_export_chrome()
+        try:
+            cur_idx = _EXPORT_FMT_ORDER.index(self._export_fmt)
+        except ValueError:
+            cur_idx = 0
+        next_fmt = _EXPORT_FMT_ORDER[(cur_idx + delta) % len(_EXPORT_FMT_ORDER)]
+        self._select_export_fmt(next_fmt)
 
     def action_focus_export_path(self) -> None:
         if isinstance(self.focused, Input) or not self._export_open:
