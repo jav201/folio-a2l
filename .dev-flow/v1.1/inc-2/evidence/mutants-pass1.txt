@@ -1,0 +1,25 @@
+mutant-run: 8 mutant(s)
+R-FW-001: KILLED
+    2 failed, 54 passed in 0.69s
+
+R-FW-002: KILLED
+    3 failed, 53 passed in 0.71s
+
+R-FW-003: KILLED
+    1 failed, 55 passed in 0.71s
+
+R-FW-004: SURVIVED
+    56 passed in 0.67s
+
+R-FW-005: KILLED
+    5 failed, 51 passed in 0.73s
+
+R-FW-006: KILLED
+    1 failed, 55 passed in 0.71s
+
+R-FW-007: KILLED
+    1 failed, 55 passed in 0.71s
+
+R-FW-008: KILLED
+    1 failed, 55 passed in 0.72s
+

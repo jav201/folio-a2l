@@ -38,7 +38,7 @@ parse_firmware_file
 req: R-FW-001, R-FW-002, R-FW-003, R-FW-004
 in: object path; int max_bytes = 67108864; bool strict_checksum = True
 out: FirmwareImage image
-func: validates path, strict_checksum, and regular-file bounds via non-blocking open + fstat + bounded read, strips optional UTF-8 BOM, auto-detects S-record or Intel HEX, enforces strict ASCII hex without whitespace, exact byte counts, checksums, decoded payload/segment/32-bit caps, and O(N log N + B) merging with capped warnings
+func: validates path, strict_checksum, and regular-file bounds pre- and post-open via Path.open("rb") + fstat + bounded read, strips optional UTF-8 BOM, auto-detects S-record or Intel HEX, enforces strict ASCII hex without whitespace, exact byte counts, checksums, decoded payload/segment/32-bit caps, and O(N log N + B) merging with capped warnings
 module: src/folio_a2l/firmware.py
 examples: (T-505) S3 at `0x00810000` + S0 header + S7 start -> `fmt == "srec"`, `segments[0].start == 0x00810000`; IHEX `04` `0081` + `00` `0000` + `01` -> `fmt == "ihex"`, `segments[0].start == 0x00810000`; embedded whitespace hex or bad checksum raises `ValueError`
 
@@ -82,7 +82,7 @@ func: populates exact parsed numeric coeffs tuple (from COEFFS_LINEAR or COEFFS 
 module: src/folio_a2l/parser.py
 examples: (T-510) `COMPU_METHOD` with commented fake `/* COEFFS 0 99 ... */` and real `COEFFS 0 3 0 0 0 1` after 25 comment lines yields `coeffs == (0.0, 3.0, 0.0, 0.0, 0.0, 1.0)`
 
-audit_a2l
+audit_a2l_data
 req: R-FW-006
 in: dict[str, Any] parsed
 out: A2LReport report

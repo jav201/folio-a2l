@@ -5,7 +5,7 @@
 - Add `"firmware.py"` to `NON_UI_FILENAMES` and `import folio_a2l.firmware` to the subprocess guard in `tests/test_law_guards.py` (plus a zero-`rich` assertion in `tests/test_firmware.py`).
 - Zero `eval()` / `exec()` / `ast.literal_eval()` on untrusted A2L `FORM` formulas or firmware strings.
 - All single-line firmware strings (`header`, `warnings`, `display_value`, `physical_text`, error messages) strip ANSI/C0/C1/DEL/bidi AND Unicode `\u2028`/`\u2029` line/paragraph separators with explicit length caps (`header <= 256`, `warning <= 256`, `display_value <= 160`).
-- Every text-mode I/O call (if any) uses explicit `encoding="utf-8"`; binary reads use non-blocking `os.open(..., O_RDONLY | O_NONBLOCK)` (where available) + `os.fstat(fd)` regular-file AND `fd_st.st_size <= max_bytes` verification + bounded `fh.read(max_bytes + 1)`.
+- Every text-mode I/O call (if any) uses explicit `encoding="utf-8"`; binary reads use `resolved.open("rb")` + `os.fstat(fh.fileno())` regular-file AND `fd_st.st_size <= max_bytes` verification + bounded `fh.read(max_bytes + 1)` (matching `audit.py`).
 - `A2LReport.to_dict()` emits all `fields(A2LReport)` keys uniformly (`"firmware": None` when unpaired, `"firmware": {...}` when paired), preserving 100% compatibility with v1.0 `test_json_all_top_level_keys_present` (`R-EXP-007`) and strict RFC 8259 JSON (`allow_nan=False`).
 
 ## Public Constants (`src/folio_a2l/firmware.py`)
@@ -33,7 +33,7 @@
   - `record_count: int`, `overlap_count: int`, `checksum_errors: int`
   - `warnings: tuple[str, ...]` (sanitized single-line warnings `<= 256` chars each; strictly `len(warnings) <= MAX_PARSE_ERRORS` including any truncation notice)
   - Private precomputed indices (`init=False, repr=False, compare=False`): `_starts`, `_ends`, `_prefix_bytes` for strict `O(log S)` queries.
-  - Properties: `total_data_bytes -> int`, `min_address -> int | None`, `max_address -> int | None`
+  - Properties: `total_data_bytes -> int`, `min_address -> int | None`, `max_address -> int | None` (inclusive highest populated byte address `segments[-1].end - 1`, or `None` when empty)
   - Methods:
     - `read_bytes(self, address: int, length: int) -> tuple[bytes | None, int]`: rejects invalid (`bool`/non-`int`/`< 0`) `address` or (`bool`/non-`int`/`<= 0`) `length` returning `(None, 0)`. Uses `O(log S)` bisect + `_prefix_bytes` to compute exact `present_bytes` overlapping `[address, address + length)`. Returns `(full_bytes, length)` when `present_bytes == length`, else `(None, present_bytes)`.
     - `is_erased_ff(self, address: int, length: int) -> bool`: rejects invalid `address`/`length` returning `False`. Returns `True` iff `[address, address + length)` is fully covered and every byte equals `0xFF`, checked via zero-copy `seg.data.count(0xFF, lo, hi) == (hi - lo)`.
@@ -76,5 +76,5 @@
 
 ## Model & Parser Extensions (`src/folio_a2l/model.py`, `src/folio_a2l/parser.py`, `src/folio_a2l/audit.py`)
 - `CompuMethodReport` (`model.py`): adds optional trailing field `coeffs: tuple[float, ...] = ()` (exact 2-tuple for `LINEAR`, 6-tuple for `RAT_FUNC`, `()` otherwise).
-- `extract_compu_and_layouts` (`parser.py`) & `audit_a2l` (`audit.py`): populate `coeffs` on `CompuMethodReport`.
+- `extract_compu_and_layouts` (`parser.py`) & `audit_a2l_data` (`audit.py`): populate `coeffs` on `CompuMethodReport`.
 - `A2LReport` (`model.py`): adds optional trailing field `firmware: Any | None = None`; `A2LReport.to_dict()` returns `_to_json_safe(self)` with all `fields(A2LReport)` keys (`"firmware": None` when unpaired, structured dict when paired).

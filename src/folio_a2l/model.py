@@ -239,6 +239,7 @@ class CompuMethodReport:
     line_start: int
     line_end: int
     raw_snippet: str
+    coeffs: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,6 +341,7 @@ class A2LReport:
     record_layouts: list[RecordLayoutReport] = field(default_factory=list)
     protocol: ProtocolReport = field(default_factory=ProtocolReport)
     findings: list[AuditFinding] = field(default_factory=list)
+    firmware: Any | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize report into strict RFC 8259 JSON-compatible dicts and lists."""

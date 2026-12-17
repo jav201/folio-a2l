@@ -734,6 +734,22 @@ def audit_a2l_data(
         unused = ref_count == 0
         line_start = int(cm_data.get("line_start", 0))
         line_end = int(cm_data.get("line_end", 0))
+        raw_coeffs = cm_data.get("coeffs")
+        clean_coeffs: tuple[float, ...] = ()
+        if raw_coeffs:
+            parsed_coeffs: list[float] = []
+            coeffs_valid = True
+            for val in raw_coeffs:
+                if isinstance(val, bool) or not isinstance(val, (int, float)):
+                    coeffs_valid = False
+                    break
+                fval = float(val)
+                if not math.isfinite(fval):
+                    coeffs_valid = False
+                    break
+                parsed_coeffs.append(fval)
+            if coeffs_valid:
+                clean_coeffs = tuple(parsed_coeffs)
         compu_methods.append(
             CompuMethodReport(
                 name=cm_name,
@@ -748,6 +764,7 @@ def audit_a2l_data(
                 line_start=line_start,
                 line_end=line_end,
                 raw_snippet=str(cm_data.get("raw_snippet", "")),
+                coeffs=clean_coeffs,
             )
         )
         if unused:

@@ -32,7 +32,7 @@
 ### R-FW-004 Hostile firmware input guards and bounded error reporting
 
 - **Story:** US-10
-- **Statement:** If a firmware path is non-str, bytes, empty, contains control characters, does not exist, points to a non-regular file before or after non-blocking open, exceeds the validated positive size cap up to 1 GiB, uses non-bool checksum strictness, decodes more than 64 MiB of cumulative or merged payload bytes, exceeds 65536 disjoint segments, wraps past 32-bit address space, or contains malformed records or checksum failures, then the system shall reject the input cleanly with FileNotFoundError or sanitized ValueError (or skip bad-checksum records with single-line warnings capped at 200 total entries under tolerant mode) without raising unhandled exceptions or leaking control or line-separator sequences.
+- **Statement:** If a firmware path is non-str, bytes, empty, contains control characters, does not exist, points to a non-regular file before or after open, exceeds the validated positive size cap up to 1 GiB, uses non-bool checksum strictness, decodes more than 64 MiB of cumulative or merged payload bytes, exceeds 65536 disjoint segments, wraps past 32-bit address space, or contains malformed records or checksum failures, then the system shall reject the input cleanly with FileNotFoundError or sanitized ValueError (or skip bad-checksum records with single-line warnings capped at 200 total entries under tolerant mode) without raising unhandled exceptions or leaking control or line-separator sequences.
 - **Pass threshold:** 9/9 bad-path-types-and-ctrl-chars, missing-file-fnf, non-regular-file-pre-and-post-open-rejected, invalid-max-bytes-and-non-bool-strict-rejected, oversize-raw-decoded-and-segment-cap-rejected, address-32bit-overflow-rejected, malformed-whitespace-hex-and-truncated-record-rejected, tolerant-checksum-skips-bad-and-caps-at-200-total, and sanitized-u2028-u2029-bounded-header-and-errors cases
 - **Negative control:** a mutant that omits the size limit check or accepts boolean `max_bytes` without raising ValueError
 
@@ -78,4 +78,4 @@
 | CompuMethodReport | src/folio_a2l/model.py | R-FW-006 |
 | A2LReport | src/folio_a2l/model.py | R-FW-008 |
 | extract_compu_and_layouts | src/folio_a2l/parser.py | R-FW-006 |
-| audit_a2l | src/folio_a2l/audit.py | R-FW-006 |
+| audit_a2l_data | src/folio_a2l/audit.py | R-FW-006 |
