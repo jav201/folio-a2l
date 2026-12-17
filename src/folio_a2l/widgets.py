@@ -1960,20 +1960,33 @@ def header_hit_action(line_plain: str, col_x: int) -> str | None:
     """Resolve a mouse click column on the modal header line to an action name."""
     if not isinstance(line_plain, str) or isinstance(col_x, bool) or not isinstance(col_x, int) or col_x < 0:
         return None
-    for token, action in (("[E Export]", "export"), ("[Esc Close]", "close")):
-        pos = line_plain.find(token)
-        if pos < 0:
-            continue
-        start = cell_len(line_plain[:pos])
-        end = start + cell_len(token)
-        if start <= col_x < end:
-            return action
+    line_cells = cell_len(line_plain)
+    if line_cells < 54 or col_x >= line_cells:
+        return None
+    trimmed = line_plain.rstrip(" ")
+    export_tok = "[E Export]"
+    close_tok = "[Esc Close]"
+    cluster = f"{export_tok} {close_tok}"
+    if not trimmed.endswith(" " + cluster):
+        return None
+    cluster_pos = len(trimmed) - len(cluster)
+    export_start = cell_len(trimmed[:cluster_pos])
+    export_end = export_start + cell_len(export_tok)
+    if export_start <= col_x < export_end:
+        return "export"
+    close_start = export_end + 1
+    close_end = close_start + cell_len(close_tok)
+    if close_start <= col_x < close_end:
+        return "close"
     return None
 
 
 def export_bar_hit_action(line_plain: str, col_x: int) -> tuple[str, str] | None:
     """Resolve a mouse click column on line 0 of the Export Bar to ``(kind, arg)``."""
     if not isinstance(line_plain, str) or isinstance(col_x, bool) or not isinstance(col_x, int) or col_x < 0:
+        return None
+    line_cells = cell_len(line_plain)
+    if col_x >= line_cells:
         return None
     targets: tuple[tuple[str, tuple[str, str]], ...] = (
         ("[H] HTML", ("fmt", "html")),
@@ -1988,8 +2001,9 @@ def export_bar_hit_action(line_plain: str, col_x: int) -> tuple[str, str] | None
         pos = line_plain.find(token)
         if pos < 0:
             continue
-        start = max(0, cell_len(line_plain[:pos]) - 1)
-        end = cell_len(line_plain[:pos]) + cell_len(token) + 1
+        tok_start = cell_len(line_plain[:pos])
+        start = max(0, tok_start - 1)
+        end = min(line_cells, tok_start + cell_len(token) + 1)
         if start <= col_x < end:
             return action
     return None

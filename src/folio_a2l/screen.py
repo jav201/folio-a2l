@@ -20,6 +20,8 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.color import Color
 from textual.containers import Horizontal, Vertical
+from textual.css.query import NoMatches
+from textual.dom import NoScreen
 from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 
@@ -64,6 +66,13 @@ _EXPORT_SUFFIXES: dict[str, str] = {
     "csv": "_symbols.csv",
     "json": "_report.json",
 }
+_EXPORT_EXT_BY_FMT: dict[str, str] = {
+    "html": ".html",
+    "md": ".md",
+    "csv": ".csv",
+    "json": ".json",
+}
+_KNOWN_EXPORT_EXTS: tuple[str, ...] = (".html", ".htm", ".md", ".markdown", ".csv", ".json")
 _EXPORT_FMT_ORDER: tuple[str, ...] = ("html", "md", "csv", "json")
 _INPUT_BLOCKED_ACTIONS = frozenset(
     {
@@ -185,6 +194,38 @@ def _default_export_path_for(raw_path: object, report: A2LReport | None, fmt: st
     return parent / f"{stem}{_EXPORT_SUFFIXES[norm_fmt]}"
 
 
+def _retarget_export_path(
+    current_value: str,
+    raw_path: object,
+    report: A2LReport | None,
+    prev_fmt: str,
+    new_fmt: str,
+) -> str:
+    """Retarget an export path on format switch while preserving custom dir and stem."""
+    norm_new = new_fmt.strip().lower() if isinstance(new_fmt, str) else "html"
+    if norm_new == "markdown":
+        norm_new = "md"
+    if norm_new not in _EXPORT_EXT_BY_FMT:
+        norm_new = "html"
+
+    cur = current_value.strip() if isinstance(current_value, str) else ""
+    if not cur or cur == str(_default_export_path_for(raw_path, report, prev_fmt)):
+        return str(_default_export_path_for(raw_path, report, norm_new))
+
+    new_ext = _EXPORT_EXT_BY_FMT[norm_new]
+    cur_low = cur.lower()
+    for ext in _KNOWN_EXPORT_EXTS:
+        if cur_low.endswith(ext):
+            return cur[: -len(ext)] + new_ext
+
+    if not cur.endswith(("/", "\\", ".")):
+        sep_idx = max(cur.rfind("/"), cur.rfind("\\"))
+        fname = cur[sep_idx + 1 :]
+        if fname and Path(fname).suffix == "":
+            return cur + new_ext
+    return cur
+
+
 class _ThemedInput(Input):
     """Single-row borderless Input themed strictly from the resolved host palette."""
 
@@ -233,13 +274,23 @@ class _ThemedInput(Input):
         return super().get_component_styles(*names)
 
     def on_focus(self) -> None:
-        scr = self.screen
+        if not self.is_mounted:
+            return
+        try:
+            scr = self.screen
+        except NoScreen:
+            return
         if isinstance(scr, A2LInspectorScreen):
             scr._refresh_export_chrome()
             scr._refresh_footer()
 
     def on_blur(self) -> None:
-        scr = self.screen
+        if not self.is_mounted:
+            return
+        try:
+            scr = self.screen
+        except NoScreen:
+            return
         if isinstance(scr, A2LInspectorScreen):
             scr._refresh_export_chrome()
             scr._refresh_footer()
@@ -258,6 +309,8 @@ class _ClickableStatic(Static):
         self._on_click_cb = on_click_cb
 
     def on_click(self, event: events.Click) -> None:
+        if event.button != 1:
+            return
         if self._on_click_cb is not None:
             self._on_click_cb(event.x, event.y)
             event.stop()
@@ -269,12 +322,22 @@ class _FocusablePane(Static):
     can_focus = True
 
     def on_focus(self) -> None:
-        scr = self.screen
+        if not self.is_mounted:
+            return
+        try:
+            scr = self.screen
+        except NoScreen:
+            return
         if isinstance(scr, A2LInspectorScreen):
             scr._handle_pane_focus(self.id or "")
 
     def on_blur(self) -> None:
-        scr = self.screen
+        if not self.is_mounted:
+            return
+        try:
+            scr = self.screen
+        except NoScreen:
+            return
         if isinstance(scr, A2LInspectorScreen):
             scr._handle_pane_blur(self.id or "")
 
@@ -605,11 +668,14 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self._paint_pane_focus_styles()
 
     def _paint_pane_focus_styles(self) -> None:
-        if not self.is_mounted:
+        if not self.is_mounted or not getattr(self, "is_attached", True):
+            return
+        try:
+            tree_pane = self.query_one("#a2l-tree", _FocusablePane)
+            center_pane = self.query_one("#a2l-center", _FocusablePane)
+        except NoMatches:
             return
         p = self._pal
-        tree_pane = self.query_one("#a2l-tree", _FocusablePane)
-        center_pane = self.query_one("#a2l-center", _FocusablePane)
 
         tree_focused = self.focused is tree_pane
         center_focused = self.focused is center_pane
@@ -623,6 +689,8 @@ class A2LInspectorScreen(ModalScreen[bool]):
         center_pane.styles.border_left = ("thick", p["accent"]) if center_focused else ("solid", p["track"])
 
     def _handle_pane_focus(self, widget_id: str) -> None:
+        if not self.is_mounted or not getattr(self, "is_attached", True):
+            return
         if widget_id == "a2l-tree":
             self._active_pane = "tree"
             self._last_nav_pane = "tree"
@@ -633,6 +701,8 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self._refresh_all()
 
     def _handle_pane_blur(self, _widget_id: str) -> None:
+        if not self.is_mounted or not getattr(self, "is_attached", True):
+            return
         self._paint_pane_focus_styles()
         self._refresh_footer()
 
@@ -707,10 +777,14 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self._sync_active_symbol()
 
     def _refresh_export_chrome(self) -> None:
-        if not self.is_mounted:
+        if not self.is_mounted or not getattr(self, "is_attached", True):
             return
         w, _ = self._screen_dimensions()
-        exp_inp = self.query_one("#a2l-export-path", Input)
+        try:
+            exp_inp = self.query_one("#a2l-export-path", Input)
+            exp_chrome = self.query_one("#a2l-export-chrome", Static)
+        except NoMatches:
+            return
         target_str = exp_inp.value or str(_default_export_path_for(self._raw_path, self._report, self._export_fmt))
         path_editing = self.focused is exp_inp
         chrome_lines = render_export_bar(
@@ -723,7 +797,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
             path_editing=path_editing,
         )
         self._last_export_chrome_line0 = chrome_lines[0].plain if chrome_lines else ""
-        self.query_one("#a2l-export-chrome", Static).update(_join_lines(chrome_lines))
+        exp_chrome.update(_join_lines(chrome_lines))
 
     def _handle_header_click(self, col_x: int, row_y: int) -> None:
         if row_y != 0 or not self.is_mounted:
@@ -758,26 +832,40 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self._export_open = bool(open_flag)
         exp_bar = self.query_one("#a2l-export-bar", Vertical)
         exp_inp = self.query_one("#a2l-export-path", Input)
+        was_export_focused = self.focused is exp_inp
         exp_bar.display = self._export_open
         exp_inp.can_focus = self._export_open
-        if not self._export_open and isinstance(self.focused, Input):
+        if not self._export_open and was_export_focused:
             self._restore_nav_focus()
         self._refresh_all()
         self.call_after_refresh(self._refresh_all)
 
     def _select_export_fmt(self, fmt: str) -> None:
         norm = fmt.strip().lower()
+        if norm == "markdown":
+            norm = "md"
         if norm not in SUPPORTED_EXPORT_FORMATS:
             return
+        prev_fmt = self._export_fmt
         self._export_fmt = norm
         self._export_status_kind = "idle"
         self._export_status_msg = ""
-        exp_inp = self.query_one("#a2l-export-path", Input)
-        exp_inp.value = str(_default_export_path_for(self._raw_path, self._report, norm))
+        if self.is_mounted and getattr(self, "is_attached", True):
+            try:
+                exp_inp = self.query_one("#a2l-export-path", Input)
+            except NoMatches:
+                return
+            exp_inp.value = _retarget_export_path(
+                exp_inp.value,
+                self._raw_path,
+                self._report,
+                prev_fmt,
+                norm,
+            )
         self._refresh_export_chrome()
 
     def _refresh_footer(self) -> None:
-        if not self.is_mounted:
+        if not self.is_mounted or not getattr(self, "is_attached", True):
             return
         w, _ = self._screen_dimensions()
         footer = render_status_footer(
@@ -789,10 +877,13 @@ class A2LInspectorScreen(ModalScreen[bool]):
             w,
             self._pal,
         )
-        self.query_one("#a2l-footer", Static).update(footer)
+        try:
+            self.query_one("#a2l-footer", Static).update(footer)
+        except NoMatches:
+            return
 
     def _refresh_all(self) -> None:
-        if not self.is_mounted:
+        if not self.is_mounted or not getattr(self, "is_attached", True):
             return
         w, h = self._screen_dimensions()
         p = self._pal
@@ -951,12 +1042,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
             self.call_after_refresh(self._refresh_all)
             return
         if self._export_open:
-            self._export_open = False
-            self.query_one("#a2l-export-path", Input).can_focus = False
-            self.query_one("#a2l-export-bar", Vertical).display = False
-            self._restore_nav_focus()
-            self._refresh_all()
-            self.call_after_refresh(self._refresh_all)
+            self._set_export_open(False)
             return
         self.dismiss(self._exported_any)
 
@@ -1108,6 +1194,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
         if isinstance(self.focused, Input) or not self._export_open:
             return
         self.query_one("#a2l-export-path", Input).focus()
+        self._refresh_export_chrome()
         self._refresh_footer()
 
     def action_trigger_export_write(self) -> None:

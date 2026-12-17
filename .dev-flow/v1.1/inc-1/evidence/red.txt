@@ -1,0 +1,124 @@
+folio_a2l.__file__: /home/javiergranados/Github/folio-a2l/src/folio_a2l/__init__.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /home/javiergranados/miniforge3/envs/deskenv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/javiergranados/Github/folio-a2l
+configfile: pyproject.toml
+plugins: anyio-4.16.0, platformdirs-4.14.9, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 18 items
+
+tests/test_export_audit.py::test_r_ui_006_toggle_export_bar_lower_and_upper PASSED [  5%]
+tests/test_export_audit.py::test_r_ui_006_export_all_formats_atomic_and_dismiss_result PASSED [ 11%]
+tests/test_export_audit.py::test_r_ui_006_preserves_navigation_selection_state PASSED [ 16%]
+tests/test_export_audit.py::test_r_ui_006_bad_path_and_unloaded_report_sanitized_error PASSED [ 22%]
+tests/test_export_audit.py::test_r_ui_006_path_input_suppresses_shortcuts PASSED [ 27%]
+tests/test_export_audit.py::test_r_ui_006_escape_order_and_search_focus_preserved FAILED [ 33%]
+tests/test_export_audit.py::test_r_ui_006_teardown_dismiss_while_focused_safe FAILED [ 38%]
+tests/test_export_audit.py::test_r_ui_009_arrow_keys_cycle_formats_and_noop_when_closed PASSED [ 44%]
+tests/test_export_audit.py::test_r_ui_009_arrow_keys_ignored_inside_path_input PASSED [ 50%]
+tests/test_export_audit.py::test_r_ui_009_custom_path_dir_and_stem_preserved_across_formats FAILED [ 55%]
+tests/test_export_audit.py::test_r_ui_009_mouse_clicks_export_pills_and_write_during_path_focus PASSED [ 61%]
+tests/test_export_audit.py::test_r_ui_009_primary_button_only_click_dispatch FAILED [ 66%]
+tests/test_export_audit.py::test_r_ui_009_header_trailing_cluster_resists_filename_spoofing FAILED [ 72%]
+tests/test_export_audit.py::test_r_ui_009_hit_helpers_reject_invalid_and_oob_coords FAILED [ 77%]
+tests/test_export_audit.py::test_r_ui_010_long_path_preserves_ok_and_err_status PASSED [ 83%]
+tests/test_export_audit.py::test_r_ui_010_path_edit_mode_cue_on_focus PASSED [ 88%]
+tests/test_export_audit.py::test_r_ui_010_idle_hint_and_target_bounded_across_widths PASSED [ 94%]
+tests/test_export_audit.py::test_r_ui_010_untrusted_status_and_path_sanitized PASSED [100%]
+
+=================================== FAILURES ===================================
+____________ test_r_ui_006_escape_order_and_search_focus_preserved _____________
+tests/test_export_audit.py:584: in test_r_ui_006_escape_order_and_search_focus_preserved
+    asyncio.run(_run())
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests/test_export_audit.py:561: in _run
+    assert screen.focused is search_inp, (
+E   AssertionError: Closing Export Bar via click must not steal focus from #a2l-search-input
+E   assert _FocusablePane(id='a2l-tree') is _ThemedInput(id='a2l-search-input', classes='-valid')
+E    +  where _FocusablePane(id='a2l-tree') = A2LInspectorScreen().focused
+______________ test_r_ui_006_teardown_dismiss_while_focused_safe _______________
+tests/test_export_audit.py:661: in test_r_ui_006_teardown_dismiss_while_focused_safe
+    asyncio.run(_run_dismiss_from_export_path())
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests/test_export_audit.py:609: in _run_dismiss_from_export_path
+    exp_inp.on_focus()
+src/folio_a2l/screen.py:236: in on_focus
+    scr = self.screen
+          ^^^^^^^^^^^
+../../miniforge3/envs/deskenv/lib/python3.12/site-packages/textual/dom.py:806: in screen
+    raise NoScreen("node has no screen")
+E   textual.dom.NoScreen: node has no screen
+_______ test_r_ui_009_custom_path_dir_and_stem_preserved_across_formats ________
+tests/test_export_audit.py:834: in test_r_ui_009_custom_path_dir_and_stem_preserved_across_formats
+    asyncio.run(_run())
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests/test_export_audit.py:801: in _run
+    assert exp_inp.value == str(custom_dir / "ecu_v2.md")
+E   AssertionError: assert '/tmp/pytest-...ecu_report.md' == '/tmp/pytest-...tom/ecu_v2.md'
+E     
+E     - /tmp/pytest-of-javiergranados/pytest-4677/test_r_ui_009_custom_path_dir_0/custom/ecu_v2.md
+E     ?                                                                           -- ^^ ^    ^^
+E     + /tmp/pytest-of-javiergranados/pytest-4677/test_r_ui_009_custom_path_dir_0/sample_ecu_report.md
+E     ?                                                                            ^ ^^^^    ^^^^^^
+_______________ test_r_ui_009_primary_button_only_click_dispatch _______________
+tests/test_export_audit.py:953: in test_r_ui_009_primary_button_only_click_dispatch
+    asyncio.run(_run())
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../miniforge3/envs/deskenv/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests/test_export_audit.py:926: in _run
+    assert not _export_bar_visible(screen), f"Header click with button={btn} must be ignored"
+E   AssertionError: Header click with button=3 must be ignored
+E   assert not True
+E    +  where True = _export_bar_visible(A2LInspectorScreen())
+_______ test_r_ui_009_header_trailing_cluster_resists_filename_spoofing ________
+tests/test_export_audit.py:965: in test_r_ui_009_header_trailing_cluster_resists_filename_spoofing
+    assert header_hit_action(wide_spoof, x) is None
+E   AssertionError: assert 'export' is None
+E    +  where 'export' = <function header_hit_action at 0x7abc72bd9760>(' A2L  malicious [E Export] [Esc Close].a2l          [E Export] [Esc Close] ', 16)
+___________ test_r_ui_009_hit_helpers_reject_invalid_and_oob_coords ____________
+tests/test_export_audit.py:1069: in test_r_ui_009_hit_helpers_reject_invalid_and_oob_coords
+    assert export_bar_hit_action(line0, bad_x) is None, (  # type: ignore[arg-type]
+E   AssertionError: Expected None for width=61, col_x=61, line=' EXPORT   [H] HTML   [M] MD   [C] CSV   [X] JSON  · [W] Write'
+E   assert ('write', '') is None
+E    +  where ('write', '') = <function export_bar_hit_action at 0x7abc72bd9800>(' EXPORT   [H] HTML   [M] MD   [C] CSV   [X] JSON  · [W] Write', 61)
+=========================== short test summary info ============================
+FAILED tests/test_export_audit.py::test_r_ui_006_escape_order_and_search_focus_preserved
+FAILED tests/test_export_audit.py::test_r_ui_006_teardown_dismiss_while_focused_safe
+FAILED tests/test_export_audit.py::test_r_ui_009_custom_path_dir_and_stem_preserved_across_formats
+FAILED tests/test_export_audit.py::test_r_ui_009_primary_button_only_click_dispatch
+FAILED tests/test_export_audit.py::test_r_ui_009_header_trailing_cluster_resists_filename_spoofing
+FAILED tests/test_export_audit.py::test_r_ui_009_hit_helpers_reject_invalid_and_oob_coords
+======================== 6 failed, 12 passed in 13.73s =========================
+EXIT_CODE=1

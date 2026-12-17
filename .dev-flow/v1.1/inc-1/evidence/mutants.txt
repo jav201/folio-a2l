@@ -1,0 +1,13 @@
+mutant-run: 4 mutant(s)
+R-UI-006: KILLED
+    4 failed, 56 passed in 43.17s
+
+R-UI-009/1: KILLED
+    3 failed, 57 passed in 43.09s
+
+R-UI-009/2: KILLED
+    1 failed, 59 passed in 45.56s
+
+R-UI-010: KILLED
+    2 failed, 58 passed in 46.81s
+
