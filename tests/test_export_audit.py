@@ -1228,3 +1228,68 @@ def test_r_ui_010_untrusted_status_and_path_sanitized() -> None:
     for line in lines_edit:
         _assert_no_control_chars(line.plain)
     assert "[bold red]pwn[/bold red]" in lines_edit[1].plain
+
+
+def test_e5_f8_reentrant_double_dismiss_and_post_dismiss_clicks_safe(tmp_path: Path) -> None:
+    """E5 F-8 (R-UI-006/7): Rapid queued double-click on [Esc Close] never double-dismisses or pops host screens."""
+    from textual.screen import Screen as TextualScreen
+    from textual.widgets import Static
+
+    a2l_path = _write_sample_a2l(tmp_path)
+
+    class _HostSubScreen(TextualScreen[None]):
+        pass
+
+    class _MultiScreenHostApp(App[None]):
+        def __init__(self) -> None:
+            super().__init__()
+            self.inspector: A2LInspectorScreen | None = None
+            self.dismiss_results: list[bool] = []
+
+        def on_mount(self) -> None:
+            self.push_screen(_HostSubScreen())
+            scr = A2LInspectorScreen(a2l_path)
+            self.inspector = scr
+            self.push_screen(scr, lambda res: self.dismiss_results.append(bool(res)))
+
+    async def _run() -> None:
+        app = _MultiScreenHostApp()
+        async with app.run_test(size=(120, 36)) as pilot:
+            await _settle(pilot)
+            scr = app.inspector
+            assert scr is not None
+            assert len(app.screen_stack) == 3
+
+            hdr = scr.query_one("#a2l-header", Static)
+            hdr_line = _widget_line_text(hdr, 0)
+            close_col = cell_len(hdr_line[: hdr_line.rfind("[Esc Close]")]) + 2
+            export_col = cell_len(hdr_line[: hdr_line.rfind("[E Export]")]) + 2
+
+            # Queue two primary clicks on [Esc Close] back-to-back in one tick
+            scr._handle_header_click(close_col, 0)
+            scr._handle_header_click(close_col, 0)
+            await _settle(pilot)
+
+            assert app.dismiss_results == [False]
+            assert len(app.screen_stack) == 2, f"HostSubScreen was popped: stack={app.screen_stack!r}"
+            assert isinstance(app.screen, _HostSubScreen)
+
+            # Late clicks arriving after dismiss/detach must be total no-ops (no NoMatches/ScreenStackError)
+            scr._handle_header_click(export_col, 0)
+            scr._handle_header_click(close_col, 0)
+            scr._handle_export_chrome_click(2, 0)
+            scr._set_export_open(True)
+
+    asyncio.run(_run())
+
+
+def test_e5_f9_retarget_preserves_hidden_dotfile_stems(tmp_path: Path) -> None:
+    """E5 F-9 (R-UI-009/3): Switching export formats appends extension to dotfiles whose basename equals an extension."""
+    from folio_a2l.screen import _retarget_export_path
+
+    a2l_path = _write_sample_a2l(tmp_path)
+    assert _retarget_export_path("/tmp/.html", a2l_path, None, "html", "csv") == "/tmp/.html.csv"
+    assert _retarget_export_path(".md", a2l_path, None, "md", "json") == ".md.json"
+    assert _retarget_export_path("/tmp/.hidden", a2l_path, None, "html", "csv") == "/tmp/.hidden.csv"
+    assert _retarget_export_path("/tmp/a.html", a2l_path, None, "html", "csv") == "/tmp/a.csv"
+

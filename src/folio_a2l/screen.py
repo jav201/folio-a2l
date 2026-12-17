@@ -213,14 +213,14 @@ def _retarget_export_path(
         return str(_default_export_path_for(raw_path, report, norm_new))
 
     new_ext = _EXPORT_EXT_BY_FMT[norm_new]
-    cur_low = cur.lower()
+    sep_idx = max(cur.rfind("/"), cur.rfind("\\"))
+    fname = cur[sep_idx + 1 :]
+    fname_low = fname.lower()
     for ext in _KNOWN_EXPORT_EXTS:
-        if cur_low.endswith(ext):
+        if len(fname) > len(ext) and fname_low.endswith(ext):
             return cur[: -len(ext)] + new_ext
 
     if not cur.endswith(("/", "\\", ".")):
-        sep_idx = max(cur.rfind("/"), cur.rfind("\\"))
-        fname = cur[sep_idx + 1 :]
         if fname and Path(fname).suffix == "":
             return cur + new_ext
     return cur
@@ -501,6 +501,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self._report: A2LReport | None = None
         self._load_error: str = ""
         self._exported_any: bool = False
+        self._dismissed: bool = False
         self._filename: str = _safe_display_filename(path, report)
 
         self._expanded_branches: set[str] = set()
@@ -799,8 +800,22 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self._last_export_chrome_line0 = chrome_lines[0].plain if chrome_lines else ""
         exp_chrome.update(_join_lines(chrome_lines))
 
+    def _is_interactive(self) -> bool:
+        return (
+            not self._dismissed
+            and self.is_mounted
+            and getattr(self, "is_attached", True)
+            and getattr(self, "is_current", True)
+        )
+
+    def _safe_dismiss(self) -> None:
+        if self._dismissed or not getattr(self, "is_current", True):
+            return
+        self._dismissed = True
+        self.dismiss(self._exported_any)
+
     def _handle_header_click(self, col_x: int, row_y: int) -> None:
-        if row_y != 0 or not self.is_mounted:
+        if row_y != 0 or not self._is_interactive():
             return
         line0 = getattr(self, "_last_header_line0", "")
         action = header_hit_action(line0, col_x)
@@ -810,7 +825,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
             self.action_handle_escape()
 
     def _handle_export_chrome_click(self, col_x: int, row_y: int) -> None:
-        if row_y != 0 or not self._export_open or not self.is_mounted:
+        if row_y != 0 or not self._export_open or not self._is_interactive():
             return
         line0 = getattr(self, "_last_export_chrome_line0", "")
         hit = export_bar_hit_action(line0, col_x)
@@ -822,16 +837,24 @@ class A2LInspectorScreen(ModalScreen[bool]):
         elif kind == "write":
             self.action_run_export()
         elif kind == "path":
-            self.query_one("#a2l-export-path", Input).focus()
+            try:
+                self.query_one("#a2l-export-path", Input).focus()
+            except NoMatches:
+                return
             self._refresh_export_chrome()
             self._refresh_footer()
         elif kind == "close":
             self._set_export_open(False)
 
     def _set_export_open(self, open_flag: bool) -> None:
+        if self._dismissed or not self.is_mounted or not getattr(self, "is_attached", True):
+            return
+        try:
+            exp_bar = self.query_one("#a2l-export-bar", Vertical)
+            exp_inp = self.query_one("#a2l-export-path", Input)
+        except NoMatches:
+            return
         self._export_open = bool(open_flag)
-        exp_bar = self.query_one("#a2l-export-bar", Vertical)
-        exp_inp = self.query_one("#a2l-export-path", Input)
         was_export_focused = self.focused is exp_inp
         exp_bar.display = self._export_open
         exp_inp.can_focus = self._export_open
@@ -1044,12 +1067,12 @@ class A2LInspectorScreen(ModalScreen[bool]):
         if self._export_open:
             self._set_export_open(False)
             return
-        self.dismiss(self._exported_any)
+        self._safe_dismiss()
 
     def action_dismiss_screen(self) -> None:
         if isinstance(self.focused, Input):
             return
-        self.dismiss(self._exported_any)
+        self._safe_dismiss()
 
     def action_switch_pane(self) -> None:
         if self._report is None:
