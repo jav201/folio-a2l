@@ -16,9 +16,9 @@
 ### R-UI-009 Mouse-clickable export controls and arrow format cycling
 
 - **Story:** US-9
-- **Statement:** When the slide-down export bar is open or the modal header is clicked, the system shall cycle export formats on Left and Right arrow keys outside text inputs and resolve exact terminal cell hit ranges on mouse clicks for all four format pills, write, path focus, close, and header export or close buttons, executing format selection and atomic writes including during active output path input focus and safely rejecting invalid or out-of-bounds click coordinates.
-- **Pass threshold:** 5/5 arrow-right-and-left-cycle-formats, arrow-ignored-inside-path-input, mouse-clicks-export-pills-and-write-while-input-focused, header-clicks-toggle-export-and-close, and invalid-or-out-of-bounds-hit-coords-safe cases
-- **Negative control:** a mutant that ignores Left and Right arrow format cycling or drops mouse click dispatch on format pills
+- **Statement:** When the slide-down export bar is open or the modal header is clicked, the system shall cycle export formats on Left and Right arrow keys outside text inputs, preserve custom user output directories and stems across format switches by updating only the extension, and resolve primary-button mouse clicks on the trailing header action cluster and bounded export bar controls including during active output path input focus without spoofing from untrusted header text or out-of-bounds coordinates.
+- **Pass threshold:** 7/7 arrow-right-and-left-cycle-formats, arrow-ignored-inside-path-input, custom-path-dir-and-stem-preserved-on-format-switch, mouse-clicks-export-pills-and-write-during-input-focus, primary-button-only-click-dispatch, header-trailing-cluster-resists-untrusted-filename-spoofing, and invalid-or-out-of-bounds-hit-coords-safe cases
+- **Negative control:** a mutant that ignores Left and Right arrow format cycling or matches untrusted filename text before the trailing header action cluster
 
 ### R-UI-010 Prioritized export status banner and path-edit mode display
 
