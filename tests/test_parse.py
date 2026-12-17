@@ -2019,25 +2019,15 @@ def test_malformed_parse_error_cap_200(tmp_path: Path) -> None:
 
     report = analyze_a2l(_write_a2l(tmp_path, "stray_250.a2l", a2l))
     parse_findings = [f for f in report.findings if f.code == "PARSE_ERROR"]
+    trunc_findings = [f for f in report.findings if f.code == "FINDINGS_TRUNCATED"]
 
-    assert MAX_PARSE_ERRORS <= len(parse_findings) <= MAX_PARSE_ERRORS + 1
+    assert len(parse_findings) == MAX_PARSE_ERRORS
     assert all(f.severity == "ERROR" for f in parse_findings)
     numbered = [f for f in parse_findings if isinstance(f.line, int) and f.line >= 1]
-    assert len(numbered) >= MAX_PARSE_ERRORS - 1
-
-    notice_keywords = (
-        "truncat",
-        "more",
-        "omit",
-        "suppress",
-        "additional",
-        "limit",
-        "exceed",
-        "cap",
-    )
-    assert any(
-        any(kw in f.message.lower() for kw in notice_keywords) for f in parse_findings
-    ), "Expected a truncation notice among capped PARSE_ERROR findings"
+    assert len(numbered) == MAX_PARSE_ERRORS
+    assert len(trunc_findings) == 1
+    assert trunc_findings[0].severity == "INFO"
+    assert report.total_parse_errors == stray_count
 
 
 # ---------------------------------------------------------------------------

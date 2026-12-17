@@ -1,0 +1,433 @@
+cwd: /tmp/folio-a2l-inc2-base-gg2ly4
+folio_a2l.__file__: /tmp/folio-a2l-inc2-base-gg2ly4/src/folio_a2l/__init__.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /home/javiergranados/miniforge3/envs/deskenv/bin/python
+cachedir: .pytest_cache
+rootdir: /tmp/folio-a2l-inc2-base-gg2ly4
+configfile: pyproject.toml
+plugins: anyio-4.16.0, platformdirs-4.14.9, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 73 items
+
+::test_r_a2l_009_1_disjoint_bitmask_32_flags_clean FAILED                [  1%]
+::test_r_a2l_009_2_cross_module_and_extension_isolated FAILED            [  2%]
+::test_r_a2l_009_3_adjacent_non_overlapping_clean PASSED                 [  4%]
+::test_r_a2l_009_4_unlinked_zero_exempt_vs_mapped_zero FAILED            [  5%]
+::test_r_a2l_009_5_actionable_segment_count_and_issue_codes_exclude_info FAILED [  6%]
+::test_r_a2l_009_6_duplicate_name_no_self_overlap FAILED                 [  8%]
+::test_r_a2l_009_7_finding_peer_caps_priority_and_pileup_speed FAILED    [  9%]
+::test_r_a2l_010_1_virtual_symbols_clean FAILED                          [ 10%]
+::test_r_a2l_010_2_unlinked_zero_addr_warning FAILED                     [ 12%]
+::test_r_a2l_010_3_zero_covered_by_segment_mapped PASSED                 [ 13%]
+::test_r_a2l_010_4_invalid_addr_and_cal_offset_overflow_error FAILED     [ 15%]
+::test_r_a2l_010_5_missing_addr_meas_warning_vs_char_axis_error FAILED   [ 16%]
+::test_r_a2l_010_6_no_memory_segments_single_info_nonempty_only FAILED   [ 17%]
+::test_r_a2l_010_7_unmapped_clustered_with_cal_offset FAILED             [ 19%]
+::test_r_a2l_010_8_segment_overflow_error FAILED                         [ 20%]
+::test_r_a2l_010_9_segment_overlap_warning_mirror_and_cap FAILED         [ 21%]
+::test_r_a2l_010_10_empty_and_virtual_only_module_clean FAILED           [ 23%]
+::test_r_a2l_011_1_exact_duplicate_symbol_error PASSED                   [ 24%]
+::test_r_a2l_011_2_case_collision_symbol_warning FAILED                  [ 26%]
+::test_r_a2l_011_3_cross_module_same_name_clean FAILED                   [ 27%]
+::test_r_a2l_011_4_missing_compu_and_layout_error FAILED                 [ 28%]
+::test_r_a2l_011_5_missing_compu_tab_and_status_ref_error FAILED         [ 30%]
+::test_r_a2l_011_6_missing_axis_ref_and_curve_axis_valid FAILED          [ 31%]
+::test_r_a2l_011_7_missing_typedef_error FAILED                          [ 32%]
+::test_r_a2l_011_8_instance_and_blob_group_refs_clean FAILED             [ 34%]
+::test_r_a2l_011_9_broken_subgroup_and_subfunction_warning FAILED        [ 35%]
+::test_r_a2l_011_10_broken_member_warning FAILED                         [ 36%]
+::test_r_a2l_012_1_orphan_compu_info_module_scoped FAILED                [ 38%]
+::test_r_a2l_012_2_orphan_layout_info_module_scoped PASSED               [ 39%]
+::test_r_a2l_012_3_orphan_compu_tab_info_module_scoped FAILED            [ 41%]
+::test_r_a2l_012_4_typedef_and_overwrite_refs_suppress_orphan FAILED     [ 42%]
+::test_r_a2l_012_5_s_rec_layout_suppresses_orphan FAILED                 [ 43%]
+::test_r_a2l_012_6_deterministic_5_tuple_sort PASSED                     [ 45%]
+::test_r_a2l_015_1_deep_nesting_33_plus_parse_error PASSED               [ 46%]
+::test_r_a2l_015_2_unmatched_begin_stray_end_and_malformed_header FAILED [ 47%]
+::test_r_a2l_015_3_unterminated_comment_and_string PASSED                [ 49%]
+::test_r_a2l_015_4_stray_comment_close PASSED                            [ 50%]
+::test_r_a2l_015_5_utf16_and_nul_parse_error FAILED                      [ 52%]
+::test_r_a2l_015_6_parse_error_cap_200_separate_truncation FAILED        [ 53%]
+::test_r_val_011_1_disjoint_bitmask_same_addr_clean FAILED               [ 54%]
+::test_r_val_011_2_four_endian_multibyte_masks FAILED                    [ 56%]
+::test_r_val_011_3_oversized_array_and_unknown_size_failsafe FAILED      [ 57%]
+::test_r_val_011_4_readonly_parent_plus_bitfield_info FAILED             [ 58%]
+::test_r_val_011_5_shared_bits_at_most_one_writable_info FAILED          [ 60%]
+::test_r_val_011_6_writable_parent_plus_writable_bitfield_warning FAILED [ 61%]
+::test_r_val_011_7_two_rw_overlapping_masks_warning FAILED               [ 63%]
+::test_r_val_012_1_char_plus_meas_mirror_info FAILED                     [ 64%]
+::test_r_val_012_2_shared_symbol_link_alias_info FAILED                  [ 65%]
+::test_r_val_012_3_readonly_exact_pair_info FAILED                       [ 67%]
+::test_r_val_012_4_enclosed_axis_or_struct_subview_info FAILED           [ 68%]
+::test_r_val_012_5_non_enclosed_axis_partial_error FAILED                [ 69%]
+::test_r_val_012_6_exact_unrelated_rw_cal_warning FAILED                 [ 71%]
+::test_r_val_012_7_partial_readonly_meas_warning FAILED                  [ 72%]
+::test_r_val_012_8_partial_cal_or_rw_meas_error FAILED                   [ 73%]
+::test_r_val_013_1_unresolved_include_warning FAILED                     [ 75%]
+::test_r_val_013_2_commented_include_ignored FAILED                      [ 76%]
+::test_r_val_013_3_unknown_size_warning_nonvirtual FAILED                [ 78%]
+::test_r_val_013_4_virtual_no_unknown_size PASSED                        [ 79%]
+::test_r_val_013_5_inverted_limits_and_hex_warning FAILED                [ 80%]
+::test_r_val_013_6_equal_or_nonfinite_limits_clean PASSED                [ 82%]
+::test_r_val_013_7_duplicate_definition_warning FAILED                   [ 83%]
+::test_r_val_013_8_invalid_bitmask_and_alignment_surfaced FAILED         [ 84%]
+::test_r_val_014_1_overlap_message_cites_spans_and_bytes FAILED          [ 86%]
+::test_r_val_014_2_bitfield_message_cites_hex_masks FAILED               [ 87%]
+::test_r_val_014_3_segment_overflow_cites_end_bounds FAILED              [ 89%]
+::test_r_val_014_4_duplicate_message_cites_prior_line FAILED             [ 90%]
+::test_r_val_014_5_include_message_cites_target_and_line FAILED          [ 91%]
+::test_r_val_015_1_overlap_cap_200_plus_separate_info_truncated FAILED   [ 93%]
+::test_r_val_015_2_uncapped_overlap_and_alias_pair_totals FAILED         [ 94%]
+::test_r_val_015_3_actionable_vs_alias_symbol_totals FAILED              [ 95%]
+::test_r_val_015_4_parse_error_cap_200_uncapped_total FAILED             [ 97%]
+::test_r_val_015_5_segment_overlap_cap_200_plus_truncated FAILED         [ 98%]
+::test_r_val_015_6_zero_truncation_notice_under_cap FAILED               [100%]
+
+=================================== FAILURES ===================================
+E   assert [AuditFinding...AS_RAM"), ...] == []
+      
+      Left contains 201 more items, first extra item: AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='', address=None, line=None, message='Address overlap findings truncated after 200 warnings (296 additional overlapping pairs omitted)')
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+      - []
+      + [
+      +     AuditFinding(...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:271: assert [AuditFinding...AS_RAM"), ...] == []
+E   assert 4 == 1
+     +  where 4 = len([AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='M0_Ext1_Alone', address=2147487744, line=18, message="Symbol 'M0_Ext1_Alone' [0x80001000..0x80001004) overlaps 'M0_Ext0' [0x80001000..0x80001004) in CAL_EXT0"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='M0_Ext1_PeerB', address=2147491840, line=24, message="Symbol 'M0_Ext1_PeerB' [0x80002000..0x80002004) overlaps 'M0_Ext1_PeerA' [0x80002000..0x80002004) in CAL_EXT0"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='M1_Ext0', address=2147487744, line=41, message="Symbol 'M1_Ext0' [0x80001000..0x80001004) overlaps 'M0_Ext0' [0x80001000..0x80001004) in CAL_EXT0"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='M1_Ext0', address=2147487744, line=41, message="Symbol 'M1_Ext0' [0x80001000..0x80001004) overlaps 'M0_Ext1_Alone' [0x80001000..0x80001004) in CAL_EXT0")])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:322: assert 4 == 1
+E   assert 0 == 2
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:370: assert 0 == 2
+E   AssertionError: assert 4 == 2
+     +  where 4 = MemorySegmentReport(name='CAL_FLASH', usage='DATA', kind='FLASH', base=2147483648, size=65536, end=2147549184, offset=None, tag_count=4, occupied_bytes=20, occupancy_pct=0.03, overlap_count=4, line_start=8, line_end=9, module_name='', address_extension=0, source='MEMORY_SEGMENT').overlap_count
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:417: AssertionError: assert 4 == 2
+E   assert [AuditFinding...n CAL_FLASH")] == []
+      
+      Left contains one more item: AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='DupSym', address=2147487744, line=18, message="Symbol 'DupSym' [0x80001000..0x80001004) overlaps 'DupSym' [0x80001000..0x80001004) in CAL_FLASH")
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+      - []
+      + [
+      +     AuditFinding(...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:472: assert [AuditFinding...n CAL_FLASH")] == []
+E   TypeError: audit_a2l_data() got an unexpected keyword argument 'audit_stats'
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:491: TypeError: audit_a2l_data() got an unexpected keyword argument 'audit_stats'
+E   assert [AuditFinding...ry segments")] == []
+      
+      Left contains 3 more items, first extra item: AuditFinding(severity='WARNING', code='MISSING_ADDR', symbol='VirtMeas', address=None, line=26, message="Symbol 'VirtMeas' has no ECU address defined")
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+      - []
+      + [
+      +     AuditFinding(...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:617: assert [AuditFinding...ry segments")] == []
+E   assert 0 == 2
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:636: assert 0 == 2
+E   assert 0 == 3
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:682: assert 0 == 3
+E   AssertionError: assert 'WARNING' == 'ERROR'
+      
+      - ERROR
+      + WARNING
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:746: AssertionError: assert 'WARNING' == 'ERROR'
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:771: assert 0 == 1
+E   AssertionError: assert '(unmapped)' == 'CAL_FLASH'
+      
+      - CAL_FLASH
+      + (unmapped)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:830: AssertionError: assert '(unmapped)' == 'CAL_FLASH'
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:866: assert 0 == 1
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:907: assert 0 == 1
+E   assert [AuditFinding...ry segments")] == []
+      
+      Left contains one more item: AuditFinding(severity='WARNING', code='UNMAPPED_ADDR', symbol='VOnly', address=0, line=10, message="Symbol 'VOnly' at 0x00000000 falls outside all declared memory segments")
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+      - []
+      + [
+      +     AuditFinding(...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:946: assert [AuditFinding...ry segments")] == []
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:984: assert 0 == 1
+E   assert [AuditFinding...' (line 16)")] == []
+      
+      Left contains 2 more items, first extra item: AuditFinding(severity='ERROR', code='DUPLICATE_SYMBOL', symbol='SharedSym', address=2147487744, line=32, message="Duplicate symbol 'SharedSym' conflicts with 'SharedSym' (line 16)")
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+      - []
+      + [
+      +     AuditFinding(...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1012: assert [AuditFinding...' (line 16)")] == []
+E   AssertionError: Expected missing compu CM_M0_ONLY in CurveBadAxCm Symbol 'CurveBadAxCm' axis references undefined COMPU_METHOD 'CM_MISSING_AXIS'
+      SymBadCm Symbol 'SymBadCm' references undefined COMPU_METHOD 'CM_MISSING_SYM'
+    assert 'CM_M0_ONLY' in "CurveBadAxCm Symbol 'CurveBadAxCm' axis references undefined COMPU_METHOD 'CM_MISSING_AXIS'\nSymBadCm Symbol 'SymBadCm' references undefined COMPU_METHOD 'CM_MISSING_SYM'"
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1057: AssertionError: Expected missing compu CM_M0_ONLY in CurveBadAxCm Symbol 'CurveBadAxCm' axis references undefined COMPU_METHOD 'CM_MISSING_AXIS'
+E   assert 0 == 2
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1094: assert 0 == 2
+E   assert 0 == 2
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1139: assert 0 == 2
+E   assert 0 == 2
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1167: assert 0 == 2
+E   assert [AuditFinding...l 'InstOne'")] == []
+      
+      Left contains 4 more items, first extra item: AuditFinding(severity='WARNING', code='BROKEN_REF', symbol='BlobOne', address=None, line=32, message="GROUP 'GrpAll' references undefined symbol 'BlobOne'")
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+      - []
+      + [
+      +     AuditFinding(...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1204: assert [AuditFinding...l 'InstOne'")] == []
+E   assert 0 == 2
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1224: assert 0 == 2
+E   assert 2 == 3
+     +  where 2 = len([AuditFinding(severity='WARNING', code='BROKEN_REF', symbol='GhostChar', address=None, line=18, message="GROUP 'GrpBroken' references undefined symbol 'GhostChar'"), AuditFinding(severity='WARNING', code='BROKEN_REF', symbol='GhostMeas', address=None, line=21, message="FUNCTION 'FnBroken' references undefined symbol 'GhostMeas'")])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1254: assert 2 == 3
+E   AssertionError: assert {'CM_Unused'} == {'CM_CrossOnly', 'CM_Unused'}
+      
+      Extra items in the right set:
+      'CM_CrossOnly'
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+        {
+      -     'CM_CrossOnly',
+            'CM_Unused',
+        }
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1289: AssertionError: assert {'CM_Unused'} == {'CM_CrossOnly', 'CM_Unused'}
+E   AssertionError: assert set() == {'CT_Orphan',..., 'VT_Orphan'}
+      
+      Extra items in the right set:
+      'CT_Orphan'
+      'VTR_Orphan'
+      'VT_Orphan'
+      
+      Full diff: (-: missing in left side, +: extra in left side)...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1346: AssertionError: assert set() == {'CT_Orphan',..., 'VT_Orphan'}
+E   assert [AuditFinding... any symbol")] == []
+      
+      Left contains 4 more items, first extra item: AuditFinding(severity='INFO', code='ORPHAN_COMPU', symbol='CM_ByOverwrite', address=None, line=15, message="COMPU_METHOD 'CM_ByOverwrite' is not referenced by any symbol or axis")
+      
+      Full diff: (-: missing in left side, +: extra in left side)
+      - []
+      + [
+      +     AuditFinding(...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1371: assert [AuditFinding... any symbol")] == []
+E   KeyError: ('M0', 'RL_ULONG')
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1404: KeyError: ('M0', 'RL_ULONG')
+E   AssertionError: assert 2 >= 3
+     +  where 2 = len([AuditFinding(severity='ERROR', code='PARSE_ERROR', symbol='', address=None, line=4, message='Stray /end STRAY_BLOCK (expected /end MODULE)'), AuditFinding(severity='ERROR', code='PARSE_ERROR', symbol='', address=None, line=7, message='Unclosed /begin MEASUREMENT before /end MODULE at line 8')])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1496: AssertionError: assert 2 >= 3
+E   assert False
+     +  where False = any(<generator object test_r_a2l_015_5_utf16_and_nul_parse_error.<locals>.<genexpr> at 0x7e70b0c0c860>)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1551: assert False
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1575: assert 0 == 1
+E   ImportError: cannot import name '_bitmask_byte_bits' from 'folio_a2l.audit' (/tmp/folio-a2l-inc2-base-gg2ly4/src/folio_a2l/audit.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1614: ImportError: cannot import name '_bitmask_byte_bits' from 'folio_a2l.audit' (/tmp/folio-a2l-inc2-base-gg2ly4/src/folio_a2l/audit.py)
+E   ImportError: cannot import name '_bitmask_byte_bits' from 'folio_a2l.audit' (/tmp/folio-a2l-inc2-base-gg2ly4/src/folio_a2l/audit.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1636: ImportError: cannot import name '_bitmask_byte_bits' from 'folio_a2l.audit' (/tmp/folio-a2l-inc2-base-gg2ly4/src/folio_a2l/audit.py)
+E   ImportError: cannot import name '_bitmask_byte_bits' from 'folio_a2l.audit' (/tmp/folio-a2l-inc2-base-gg2ly4/src/folio_a2l/audit.py)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1711: ImportError: cannot import name '_bitmask_byte_bits' from 'folio_a2l.audit' (/tmp/folio-a2l-inc2-base-gg2ly4/src/folio_a2l/audit.py)
+E   assert 3 == 2
+     +  where 3 = len([AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='StatusBit1RW', address=1073745920, line=20, message="Symbol 'StatusBit1RW' [0x40001000..0x40001002) overlaps 'StatusBit0' [0x40001000..0x40001002) in MEAS_RAM"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='StatusWord', address=1073745920, line=13, message="Symbol 'StatusWord' [0x40001000..0x40001002) overlaps 'StatusBit0' [0x40001000..0x40001002) in MEAS_RAM"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='StatusWord', address=1073745920, line=13, message="Symbol 'StatusWord' [0x40001000..0x40001002) overlaps 'StatusBit1RW' [0x40001000..0x40001002) in MEAS_RAM")])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1768: assert 3 == 2
+E   assert False
+     +  where False = all(<generator object test_r_val_011_5_shared_bits_at_most_one_writable_info.<locals>.<genexpr> at 0x7e70afb3be00>)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1799: assert False
+E   AssertionError: assert {('WARNING', 'ADDR_OVERLAP')} == {('ERROR', 'A...BITFIELD_RW')}
+      
+      Extra items in the left set:
+      ('WARNING', 'ADDR_OVERLAP')
+      Extra items in the right set:
+      ('ERROR', 'ADDR_OVERLAP_PARTIAL')
+      ('WARNING', 'ADDR_OVERLAP_BITFIELD_RW')
+      ...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1825: AssertionError: assert {('WARNING', 'ADDR_OVERLAP')} == {('ERROR', 'A...BITFIELD_RW')}
+E   AssertionError: assert 'ADDR_OVERLAP' == 'ADDR_OVERLAP_BITFIELD_RW'
+      
+      - ADDR_OVERLAP_BITFIELD_RW
+      + ADDR_OVERLAP
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1850: AssertionError: assert 'ADDR_OVERLAP' == 'ADDR_OVERLAP_BITFIELD_RW'
+E   assert False
+     +  where False = all(<generator object test_r_val_012_1_char_plus_meas_mirror_info.<locals>.<genexpr> at 0x7e70b0b6bc60>)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1883: assert False
+E   AssertionError: assert {('WARNING', 'ADDR_OVERLAP')} == {('INFO', 'AD...P_CAL_EXACT')}
+      
+      Extra items in the left set:
+      ('WARNING', 'ADDR_OVERLAP')
+      Extra items in the right set:
+      ('INFO', 'ADDR_OVERLAP_ALIAS')
+      ('WARNING', 'ADDR_OVERLAP_CAL_EXACT')
+      ...
+      
+      ...Full output truncated, use '-vv' to show
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1910: AssertionError: assert {('WARNING', 'ADDR_OVERLAP')} == {('INFO', 'AD...P_CAL_EXACT')}
+E   assert False
+     +  where False = all(<generator object test_r_val_012_3_readonly_exact_pair_info.<locals>.<genexpr> at 0x7e70afb3b920>)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1938: assert False
+E   assert False
+     +  where False = all(<generator object test_r_val_012_4_enclosed_axis_or_struct_subview_info.<locals>.<genexpr> at 0x7e70b0b6bb90>)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1972: assert False
+E   AssertionError: assert 'WARNING' == 'ERROR'
+      
+      - ERROR
+      + WARNING
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:1995: AssertionError: assert 'WARNING' == 'ERROR'
+E   assert False
+     +  where False = all(<generator object test_r_val_012_6_exact_unrelated_rw_cal_warning.<locals>.<genexpr> at 0x7e70afb3be00>)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2028: assert False
+E   AssertionError: assert 'ADDR_OVERLAP' == 'ADDR_OVERLAP_PARTIAL_MEAS'
+      
+      - ADDR_OVERLAP_PARTIAL_MEAS
+      + ADDR_OVERLAP
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2048: AssertionError: assert 'ADDR_OVERLAP' == 'ADDR_OVERLAP_PARTIAL_MEAS'
+E   assert False
+     +  where False = all(<generator object test_r_val_012_8_partial_cal_or_rw_meas_error.<locals>.<genexpr> at 0x7e70afd8a670>)
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2084: assert False
+E   assert 0 == 2
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2105: assert 0 == 2
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2140: assert 0 == 1
+E   assert 0 == 2
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2167: assert 0 == 2
+E   assert 0 == 2
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2212: assert 0 == 2
+E   assert 0 == 3
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2277: assert 0 == 3
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2310: assert 0 == 1
+E   AssertionError: assert 'WARNING' == 'ERROR'
+      
+      - ERROR
+      + WARNING
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2351: AssertionError: assert 'WARNING' == 'ERROR'
+E   StopIteration
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2378: StopIteration
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2404: assert 0 == 1
+E   StopIteration
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2434: StopIteration
+E   StopIteration
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2447: StopIteration
+E   assert 201 == 200
+     +  where 201 = len([AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='', address=None, line=None, message='Address overlap findings truncated after 200 warnings (100 additional overlapping pairs omitted)'), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='Pile_01', address=2147487744, line=18, message="Symbol 'Pile_01' [0x80001000..0x80001004) overlaps 'Pile_00' [0x80001000..0x80001004) in CAL_FLASH"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='Pile_02', address=2147487744, line=20, message="Symbol 'Pile_02' [0x80001000..0x80001004) overlaps 'Pile_00' [0x80001000..0x80001004) in CAL_FLASH"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='Pile_02', address=2147487744, line=20, message="Symbol 'Pile_02' [0x80001000..0x80001004) overlaps 'Pile_01' [0x80001000..0x80001004) in CAL_FLASH"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='Pile_03', address=2147487744, line=22, message="Symbol 'Pile_03' [0x80001000..0x80001004) overlaps 'Pile_00' [0x80001000..0x80001004) in CAL_FLASH"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='Pile_03', address=2147487744, line=22, message="Symbol 'Pile_03' [0x80001000..0x80001004) overlaps 'Pile_01' [0x80001000..0x80001004) in CAL_FLASH"), ...])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2470: assert 201 == 200
+E   assert 201 == 200
+     +  where 201 = len([AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='', address=None, line=None, message='Address overlap findings truncated after 200 warnings (25 additional overlapping pairs omitted)'), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='R_01', address=1073745920, line=49, message="Symbol 'R_01' [0x40001000..0x40001004) overlaps 'R_00' [0x40001000..0x40001004) in MEAS_RAM"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='R_02', address=1073745920, line=52, message="Symbol 'R_02' [0x40001000..0x40001004) overlaps 'R_00' [0x40001000..0x40001004) in MEAS_RAM"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='R_02', address=1073745920, line=52, message="Symbol 'R_02' [0x40001000..0x40001004) overlaps 'R_01' [0x40001000..0x40001004) in MEAS_RAM"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='R_03', address=1073745920, line=55, message="Symbol 'R_03' [0x40001000..0x40001004) overlaps 'R_00' [0x40001000..0x40001004) in MEAS_RAM"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='R_03', address=1073745920, line=55, message="Symbol 'R_03' [0x40001000..0x40001004) overlaps 'R_01' [0x40001000..0x40001004) in MEAS_RAM"), ...])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2496: assert 201 == 200
+E   assert 0 == 3
+     +  where 0 = A2LReport(filename='case.a2l', path='/tmp/pytest-of-javiergranados/pytest-4758/test_r_val_015_3_actionable_vs0/case.a2l', size_bytes=1402, line_count=35, parse_ms=0.5, asap2_version='1.71', project_name='TestProj', project_comment='Audit v1.2 inc-2', header_comment='', header_version='', project_no='', module_name='M0', mod_common={'BYTE_ORDER': 'MSB_LAST'}, mod_par={'system_constants': []}, section_counts={'PROJECT': 1, 'MODULE': 1, 'MOD_COMMON': 1, 'MOD_PAR': 1, 'MEMORY_SEGMENT': 2, 'RECORD_LAYOUT': 1, 'CHARACTERISTIC': 3, 'MEASUREMENT': 4}, kind_counts={'MEASUREMENT': 4, 'VALUE': 3}, region_counts={'flash': 4, 'ram': 3}, segments=[MemorySegmentReport(name='MEAS_RAM', usage='VARIABLES', kind='RAM', base=1073741824, size=65536, end=1073807360, offset=None, tag_count=3, occupied_bytes=8, occupancy_pct=0.01, overlap_count=2, line_start=10, line_end=11, module_name='', address_extension=0, source='MEMORY_SEGMENT'), MemorySegmentReport(name='CAL_FLASH', usage='DATA', kind='FLASH', base=2147483648, size=65536, end=2147549184, offset=None, tag_count=4, occupied_bytes=4, occupancy_pct=0.01, overlap_count=4, line_start=8, line_end=9, module_name='', address_extension=0, source='MEMORY_S...01004) overlaps 'SymA' [0x80001000..0x80001004) in CAL_FLASH"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='SymC', address=2147487744, line=20, message="Symbol 'SymC' [0x80001000..0x80001004) overlaps 'SymB' [0x80001000..0x80001004) in CAL_FLASH"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='SymD', address=2147487744, line=22, message="Symbol 'SymD' [0x80001000..0x80001004) overlaps 'SymA' [0x80001000..0x80001004) in CAL_FLASH"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='SymD', address=2147487744, line=22, message="Symbol 'SymD' [0x80001000..0x80001004) overlaps 'SymB' [0x80001000..0x80001004) in CAL_FLASH"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='SymD', address=2147487744, line=22, message="Symbol 'SymD' [0x80001000..0x80001004) overlaps 'SymC' [0x80001000..0x80001004) in CAL_FLASH"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='SymF', address=1073745920, line=28, message="Symbol 'SymF' [0x40001000..0x40001004) overlaps 'SymE' [0x40001000..0x40001004) in MEAS_RAM")], total_overlap_pairs=0, total_alias_pairs=0, total_parse_errors=0, actionable_overlap_symbols=0, alias_overlap_symbols=0).actionable_overlap_symbols
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2532: assert 0 == 3
+E   assert 0 == 1
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2548: assert 0 == 1
+E   assert 0 == 200
+     +  where 0 = len([])
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2568: assert 0 == 200
+E   assert 0 == 5
+     +  where 0 = A2LReport(filename='case.a2l', path='/tmp/pytest-of-javiergranados/pytest-4758/test_r_val_015_6_zero_truncati0/case.a2l', size_bytes=1799, line_count=41, parse_ms=0.7, asap2_version='1.71', project_name='TestProj', project_comment='Audit v1.2 inc-2', header_comment='', header_version='', project_no='', module_name='M0', mod_common={'BYTE_ORDER': 'MSB_LAST'}, mod_par={'system_constants': []}, section_counts={'PROJECT': 1, 'MODULE': 1, 'MOD_COMMON': 1, 'MOD_PAR': 1, 'MEMORY_SEGMENT': 3, 'RECORD_LAYOUT': 1, 'CHARACTERISTIC': 10}, kind_counts={'VALUE': 10}, region_counts={'flash': 10}, segments=[MemorySegmentReport(name='S_A', usage='DATA', kind='FLASH', base=2147483648, size=65536, end=2147549184, offset=None, tag_count=10, occupied_bytes=20, occupancy_pct=0.03, overlap_count=10, line_start=8, line_end=9, module_name='', address_extension=0, source='MEMORY_SEGMENT'), MemorySegmentReport(name='S_B', usage='DATA', kind='FLASH', base=2147483648, size=65536, end=2147549184, offset=None, tag_count=0, occupied_bytes=0, occupancy_pct=0.0, overlap_count=0, line_start=10, line_end=11, module_name='', address_extension=0, source='MEMORY_SEGMENT'), MemorySegmentReport(name='S_C', usage='DATA',...="Stray closing block comment delimiter '*/'"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='PairB_0', address=2147487744, line=20, message="Symbol 'PairB_0' [0x80001000..0x80001004) overlaps 'PairA_0' [0x80001000..0x80001004) in S_A"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='PairB_1', address=2147487760, line=24, message="Symbol 'PairB_1' [0x80001010..0x80001014) overlaps 'PairA_1' [0x80001010..0x80001014) in S_A"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='PairB_2', address=2147487776, line=28, message="Symbol 'PairB_2' [0x80001020..0x80001024) overlaps 'PairA_2' [0x80001020..0x80001024) in S_A"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='PairB_3', address=2147487792, line=32, message="Symbol 'PairB_3' [0x80001030..0x80001034) overlaps 'PairA_3' [0x80001030..0x80001034) in S_A"), AuditFinding(severity='WARNING', code='ADDR_OVERLAP', symbol='PairB_4', address=2147487808, line=36, message="Symbol 'PairB_4' [0x80001040..0x80001044) overlaps 'PairA_4' [0x80001040..0x80001044) in S_A")], total_overlap_pairs=0, total_alias_pairs=0, total_parse_errors=0, actionable_overlap_symbols=0, alias_overlap_symbols=0).total_overlap_pairs
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc2_audit.py:2600: assert 0 == 5
+=========================== short test summary info ============================
+FAILED ::test_r_a2l_009_1_disjoint_bitmask_32_flags_clean - assert [AuditFind...
+FAILED ::test_r_a2l_009_2_cross_module_and_extension_isolated - assert 4 == 1
+FAILED ::test_r_a2l_009_4_unlinked_zero_exempt_vs_mapped_zero - assert 0 == 2
+FAILED ::test_r_a2l_009_5_actionable_segment_count_and_issue_codes_exclude_info
+FAILED ::test_r_a2l_009_6_duplicate_name_no_self_overlap - assert [AuditFindi...
+FAILED ::test_r_a2l_009_7_finding_peer_caps_priority_and_pileup_speed - TypeE...
+FAILED ::test_r_a2l_010_1_virtual_symbols_clean - assert [AuditFinding...ry s...
+FAILED ::test_r_a2l_010_2_unlinked_zero_addr_warning - assert 0 == 2
+FAILED ::test_r_a2l_010_4_invalid_addr_and_cal_offset_overflow_error - assert...
+FAILED ::test_r_a2l_010_5_missing_addr_meas_warning_vs_char_axis_error - Asse...
+FAILED ::test_r_a2l_010_6_no_memory_segments_single_info_nonempty_only - asse...
+FAILED ::test_r_a2l_010_7_unmapped_clustered_with_cal_offset - AssertionError...
+FAILED ::test_r_a2l_010_8_segment_overflow_error - assert 0 == 1
+FAILED ::test_r_a2l_010_9_segment_overlap_warning_mirror_and_cap - assert 0 == 1
+FAILED ::test_r_a2l_010_10_empty_and_virtual_only_module_clean - assert [Audi...
+FAILED ::test_r_a2l_011_2_case_collision_symbol_warning - assert 0 == 1
+FAILED ::test_r_a2l_011_3_cross_module_same_name_clean - assert [AuditFinding...
+FAILED ::test_r_a2l_011_4_missing_compu_and_layout_error - AssertionError: Ex...
+FAILED ::test_r_a2l_011_5_missing_compu_tab_and_status_ref_error - assert 0 == 2
+FAILED ::test_r_a2l_011_6_missing_axis_ref_and_curve_axis_valid - assert 0 == 2
+FAILED ::test_r_a2l_011_7_missing_typedef_error - assert 0 == 2
+FAILED ::test_r_a2l_011_8_instance_and_blob_group_refs_clean - assert [AuditF...
+FAILED ::test_r_a2l_011_9_broken_subgroup_and_subfunction_warning - assert 0 ...
+FAILED ::test_r_a2l_011_10_broken_member_warning - assert 2 == 3
+FAILED ::test_r_a2l_012_1_orphan_compu_info_module_scoped - AssertionError: a...
+FAILED ::test_r_a2l_012_3_orphan_compu_tab_info_module_scoped - AssertionErro...
+FAILED ::test_r_a2l_012_4_typedef_and_overwrite_refs_suppress_orphan - assert...
+FAILED ::test_r_a2l_012_5_s_rec_layout_suppresses_orphan - KeyError: ('M0', '...
+FAILED ::test_r_a2l_015_2_unmatched_begin_stray_end_and_malformed_header - As...
+FAILED ::test_r_a2l_015_5_utf16_and_nul_parse_error - assert False
+FAILED ::test_r_a2l_015_6_parse_error_cap_200_separate_truncation - assert 0 ...
+FAILED ::test_r_val_011_1_disjoint_bitmask_same_addr_clean - ImportError: can...
+FAILED ::test_r_val_011_2_four_endian_multibyte_masks - ImportError: cannot i...
+FAILED ::test_r_val_011_3_oversized_array_and_unknown_size_failsafe - ImportE...
+FAILED ::test_r_val_011_4_readonly_parent_plus_bitfield_info - assert 3 == 2
+FAILED ::test_r_val_011_5_shared_bits_at_most_one_writable_info - assert False
+FAILED ::test_r_val_011_6_writable_parent_plus_writable_bitfield_warning - As...
+FAILED ::test_r_val_011_7_two_rw_overlapping_masks_warning - AssertionError: ...
+FAILED ::test_r_val_012_1_char_plus_meas_mirror_info - assert False
+FAILED ::test_r_val_012_2_shared_symbol_link_alias_info - AssertionError: ass...
+FAILED ::test_r_val_012_3_readonly_exact_pair_info - assert False
+FAILED ::test_r_val_012_4_enclosed_axis_or_struct_subview_info - assert False
+FAILED ::test_r_val_012_5_non_enclosed_axis_partial_error - AssertionError: a...
+FAILED ::test_r_val_012_6_exact_unrelated_rw_cal_warning - assert False
+FAILED ::test_r_val_012_7_partial_readonly_meas_warning - AssertionError: ass...
+FAILED ::test_r_val_012_8_partial_cal_or_rw_meas_error - assert False
+FAILED ::test_r_val_013_1_unresolved_include_warning - assert 0 == 2
+FAILED ::test_r_val_013_2_commented_include_ignored - assert 0 == 1
+FAILED ::test_r_val_013_3_unknown_size_warning_nonvirtual - assert 0 == 2
+FAILED ::test_r_val_013_5_inverted_limits_and_hex_warning - assert 0 == 2
+FAILED ::test_r_val_013_7_duplicate_definition_warning - assert 0 == 3
+FAILED ::test_r_val_013_8_invalid_bitmask_and_alignment_surfaced - assert 0 == 1
+FAILED ::test_r_val_014_1_overlap_message_cites_spans_and_bytes - AssertionEr...
+FAILED ::test_r_val_014_2_bitfield_message_cites_hex_masks - StopIteration
+FAILED ::test_r_val_014_3_segment_overflow_cites_end_bounds - assert 0 == 1
+FAILED ::test_r_val_014_4_duplicate_message_cites_prior_line - StopIteration
+FAILED ::test_r_val_014_5_include_message_cites_target_and_line - StopIteration
+FAILED ::test_r_val_015_1_overlap_cap_200_plus_separate_info_truncated - asse...
+FAILED ::test_r_val_015_2_uncapped_overlap_and_alias_pair_totals - assert 201...
+FAILED ::test_r_val_015_3_actionable_vs_alias_symbol_totals - assert 0 == 3
+FAILED ::test_r_val_015_4_parse_error_cap_200_uncapped_total - assert 0 == 1
+FAILED ::test_r_val_015_5_segment_overlap_cap_200_plus_truncated - assert 0 =...
+FAILED ::test_r_val_015_6_zero_truncation_notice_under_cap - assert 0 == 5
+======================== 63 failed, 10 passed in 0.56s =========================
