@@ -1,0 +1,66 @@
+{
+ "form": 2,
+ "skill": "dev-flow",
+ "stage": "E5",
+ "unit": "inc-4",
+ "title": "Validate",
+ "result": "PASS",
+ "summary": "dev-flow E5 inc-4 Validate \u00b7 checks 5 ran \u00b7 5 pass \u00b7 0 fail \u00b7 tests 360 \u00b7 skipped 0 \u00b7 expected 0 \u00b7 us 1 \u00b7 req 2 \u00b7 ears 2 \u00b7 slice 5 \u00b7 warnings 0 \u00b7 links 5 \u00b7 gaps 0 \u00b7 sections 5 \u00b7 evidence 3 \u00b7 cases 12 \u00b7 after E4 \u00b7 PASS",
+ "time": "2026-12-17T18:02:12Z",
+ "checks_sha256": "1493e0ea52e273b86aad291516e5bcfb6dedf395f48f0b01915ed951d7f844c4",
+ "inputs_sha256": "86c030ac60a1e50de92a2f263ea3122529de99ba1cb811580da772b1209412bd",
+ "requires": [
+  "E4"
+ ],
+ "results": [
+  {
+   "id": "E5-suite",
+   "exit": 0,
+   "passed": true,
+   "counts": {
+    "tests": 360,
+    "skipped": 0,
+    "expected": 0
+   }
+  },
+  {
+   "id": "E5-req-lint",
+   "exit": 0,
+   "passed": true,
+   "counts": {
+    "us": 1,
+    "req": 2,
+    "ears": 2,
+    "slice": 5,
+    "warnings": 0
+   }
+  },
+  {
+   "id": "E5-trace",
+   "exit": 0,
+   "passed": true,
+   "counts": {
+    "links": 5,
+    "gaps": 0
+   }
+  },
+  {
+   "id": "E5-valid",
+   "exit": 0,
+   "passed": true,
+   "counts": {
+    "sections": 5,
+    "evidence": 3
+   }
+  },
+  {
+   "id": "E5-cases",
+   "exit": 0,
+   "passed": true,
+   "counts": {
+    "cases": 12
+   }
+  }
+ ],
+ "seal": "cd52e4b648e1f3113bc32d7f9f957aed2ca3a0fdc9660e1bb933c09e3080753e"
+}
