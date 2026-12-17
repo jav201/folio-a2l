@@ -8,7 +8,7 @@ status footer builders without importing ``textual`` or host packages.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import math
 import re
@@ -16,6 +16,7 @@ import re
 from rich.cells import cell_len
 from rich.text import Text
 
+from .export_text import ALIAS_OVERLAP_CODES, summarize_audit_metrics
 from .model import (
     A2LReport,
     AuditFinding,
@@ -79,6 +80,24 @@ _MAX_TREE_SEGMENTS = 24
 _MAX_TREE_HIERARCHY = 32
 _MAX_CROSSREF_ITEMS = 6
 _MAX_CROSSREF_LINES = 48
+_ERROR_ISSUE_CODES: frozenset[str] = frozenset(
+    {
+        "PARSE_ERROR",
+        "INVALID_ADDR",
+        "INVALID_BIT_MASK",
+        "INVALID_ALIGNMENT",
+        "SEGMENT_OVERFLOW",
+        "DUPLICATE_SYMBOL",
+        "MISSING_COMPU",
+        "MISSING_LAYOUT",
+        "MISSING_COMPU_TAB",
+        "MISSING_AXIS_REF",
+        "MISSING_TYPEDEF",
+        "ADDR_OVERLAP_PARTIAL",
+        "ADDR_OVERLAP",
+    }
+)
+_SEVERITY_RANK: dict[str, int] = {"ERROR": 0, "WARNING": 1, "INFO": 2}
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +162,45 @@ def _safe_finite_float(val: object, default: float = 0.0) -> float:
     except (OverflowError, TypeError, ValueError):
         return default
     return fval if math.isfinite(fval) else default
+
+
+def _safe_seq(value: object) -> tuple[object, ...]:
+    """Return a read-only tuple for iterable collections, excluding strings, bytes, and mappings."""
+    if value is None or isinstance(value, (str, bytes, bytearray, memoryview, Mapping)):
+        return ()
+    if isinstance(value, tuple):
+        return value
+    if not isinstance(value, Iterable):
+        return ()
+    try:
+        return tuple(value)
+    except TypeError:
+        return ()
+
+
+def _is_valid_finding(item: object) -> bool:
+    """Return True iff ``item`` is a non-None finding-like object with severity or code."""
+    return item is not None and (hasattr(item, "severity") or hasattr(item, "code"))
+
+
+def _is_error_issue_code(code: str, sym: SymbolReport | None = None) -> bool:
+    """Return True iff ``code`` represents ERROR severity (accounting for dual-severity MISSING_ADDR)."""
+    norm = _clean(code).strip().upper()
+    if norm == "MISSING_ADDR":
+        if sym is not None and _clean(getattr(sym, "section", "")).strip().upper() == "MEASUREMENT":
+            return False
+        return True
+    return norm in _ERROR_ISSUE_CODES
+
+
+def _actionable_issue_codes(sym: SymbolReport) -> tuple[str, ...]:
+    """Return cleaned non-empty actionable issue codes, excluding informational alias codes."""
+    out: list[str] = []
+    for raw in _safe_seq(getattr(sym, "issue_codes", None)):
+        tok = _clean(raw).strip()
+        if tok and tok.upper() not in ALIAS_OVERLAP_CODES:
+            out.append(tok)
+    return tuple(out)
 
 
 class _Line:
@@ -453,14 +511,16 @@ def build_kpi_strip(
                 break
     byte_order_str = clip_text(byte_order or "—", 14)
 
-    segments = list(getattr(report, "segments", ()) or ())
-    symbols = list(getattr(report, "symbols", ()) or ())
-    groups = list(getattr(report, "groups", ()) or ())
-    functions = list(getattr(report, "functions", ()) or ())
-    compu_methods = list(getattr(report, "compu_methods", ()) or ())
-    record_layouts = list(getattr(report, "record_layouts", ()) or ())
-    findings = list(getattr(report, "findings", ()) or ())
-    unmapped_ranges = list(getattr(report, "unmapped_ranges", ()) or ())
+    segments = [seg for seg in _safe_seq(getattr(report, "segments", None)) if seg is not None]
+    symbols = [sym for sym in _safe_seq(getattr(report, "symbols", None)) if sym is not None]
+    groups = [grp for grp in _safe_seq(getattr(report, "groups", None)) if grp is not None]
+    functions = [fn for fn in _safe_seq(getattr(report, "functions", None)) if fn is not None]
+    compu_methods = [
+        cm for cm in _safe_seq(getattr(report, "compu_methods", None)) if cm is not None
+    ]
+    record_layouts = [
+        rl for rl in _safe_seq(getattr(report, "record_layouts", None)) if rl is not None
+    ]
 
     # Row 1: version, project/module, byte order, structural counters
     row1 = _Line(w, base_style=f"{p['ink']}{on_bg}")
@@ -480,25 +540,14 @@ def build_kpi_strip(
     row1.pad(on_bg.strip())
 
     # Row 2: health badges, XCP summary, finite parse duration
-    ovl_findings = sum(1 for f in findings if "OVERLAP" in _clean(f.code).upper())
-    if ovl_findings > 0:
-        ovl_count = ovl_findings
-    else:
-        sym_ovls = sum(1 for s in symbols if _safe_nonneg_int(s.overlap_count) > 0)
-        seg_ovls = sum(_safe_nonneg_int(seg.overlap_count) for seg in segments)
-        ovl_count = sym_ovls if sym_ovls > 0 else seg_ovls
-
-    unm_clusters_syms = sum(
-        _safe_nonneg_int(c.get("count", 0))
-        for c in unmapped_ranges
-        if isinstance(c, Mapping)
-    )
-    unm_findings = sum(1 for f in findings if "UNMAPPED" in _clean(f.code).upper())
-    unm_count = unm_clusters_syms or len(unmapped_ranges) or unm_findings
-
-    orphan_count = sum(1 for cm in compu_methods if getattr(cm, "unused", False)) + sum(
-        1 for rl in record_layouts if getattr(rl, "unused", False)
-    )
+    metrics = summarize_audit_metrics(report)
+    ovl_count = _safe_nonneg_int(metrics.get("total_overlap_pairs", 0))
+    actionable_syms = _safe_nonneg_int(metrics.get("actionable_overlap_symbols", 0))
+    if ovl_count == 0 and actionable_syms > 0:
+        ovl_count = actionable_syms
+    alias_count = _safe_nonneg_int(metrics.get("total_alias_pairs", 0))
+    unm_count = _safe_nonneg_int(metrics.get("unmapped_count", 0))
+    orphan_count = _safe_nonneg_int(metrics.get("orphan_count", 0))
 
     xcp_label, has_xcp = _extract_xcp_summary(report)
     parse_ms = _safe_finite_float(getattr(report, "parse_ms", 0.0), default=0.0)
@@ -511,6 +560,9 @@ def build_kpi_strip(
     unm_style = f"bold {p['warn']}{on_bg}" if unm_count > 0 else f"{p['ready']}{on_bg}"
     orp_style = f"{p['warn']}{on_bg}" if orphan_count > 0 else f"{p['dim']}{on_bg}"
     row2.add(f"▲{ovl_count} OVL", ovl_style)
+    if alias_count > 0:
+        row2.add("  ", on_bg.strip())
+        row2.add(f"≈{alias_count} alias", f"{p['dim']}{on_bg}")
     row2.add("  ", on_bg.strip())
     row2.add(f"?{unm_count} UNMAP", unm_style)
     row2.add("  ", on_bg.strip())
@@ -537,13 +589,16 @@ def build_tree_entries(
 
     proj = _clean(getattr(report, "project_name", "")).strip() or "(unnamed)"
     mod = _clean(getattr(report, "module_name", "")).strip() or "(unnamed)"
-    segments = list(getattr(report, "segments", ()) or ())
-    symbols = list(getattr(report, "symbols", ()) or ())
-    groups = list(getattr(report, "groups", ()) or ())
-    functions = list(getattr(report, "functions", ()) or ())
-    compu_methods = list(getattr(report, "compu_methods", ()) or ())
-    record_layouts = list(getattr(report, "record_layouts", ()) or ())
-    findings = list(getattr(report, "findings", ()) or ())
+    segments = [seg for seg in _safe_seq(getattr(report, "segments", None)) if seg is not None]
+    symbols = [sym for sym in _safe_seq(getattr(report, "symbols", None)) if sym is not None]
+    groups = [grp for grp in _safe_seq(getattr(report, "groups", None)) if grp is not None]
+    functions = [fn for fn in _safe_seq(getattr(report, "functions", None)) if fn is not None]
+    compu_methods = [
+        cm for cm in _safe_seq(getattr(report, "compu_methods", None)) if cm is not None
+    ]
+    record_layouts = [
+        rl for rl in _safe_seq(getattr(report, "record_layouts", None)) if rl is not None
+    ]
     proto = getattr(report, "protocol", None)
 
     entries: list[TreeEntry] = [
@@ -582,8 +637,9 @@ def build_tree_entries(
     )
     if seg_expanded:
         for idx, seg in enumerate(segments[:_MAX_TREE_SEGMENTS]):
-            seg_clean = _clean(seg.name).strip() or f"SEG_{idx}"
-            tag_cnt = _safe_nonneg_int(seg.tag_count)
+            seg_name_raw = getattr(seg, "name", "")
+            seg_clean = _clean(seg_name_raw).strip() or f"SEG_{idx}"
+            tag_cnt = _safe_nonneg_int(getattr(seg, "tag_count", 0))
             entries.append(
                 TreeEntry(
                     key=f"seg:{idx}:{seg_clean}",
@@ -594,7 +650,7 @@ def build_tree_entries(
                     expanded=False,
                     color_token=_segment_color_token(seg),
                     scope_kind="segment",
-                    scope_name=seg.name,
+                    scope_name=seg_name_raw if isinstance(seg_name_raw, str) else seg_clean,
                 )
             )
 
@@ -625,7 +681,8 @@ def build_tree_entries(
     )
     if grp_expanded:
         for idx, grp in enumerate(groups[:_MAX_TREE_HIERARCHY]):
-            g_clean = _clean(grp.name).strip() or f"GRP_{idx}"
+            grp_name_raw = getattr(grp, "name", "")
+            g_clean = _clean(grp_name_raw).strip() or f"GRP_{idx}"
             entries.append(
                 TreeEntry(
                     key=f"grp:{idx}:{g_clean}",
@@ -636,7 +693,7 @@ def build_tree_entries(
                     expanded=False,
                     color_token="ready",
                     scope_kind="group",
-                    scope_name=grp.name,
+                    scope_name=grp_name_raw if isinstance(grp_name_raw, str) else g_clean,
                 )
             )
 
@@ -655,7 +712,8 @@ def build_tree_entries(
     )
     if fn_expanded:
         for idx, fn in enumerate(functions[:_MAX_TREE_HIERARCHY]):
-            f_clean = _clean(fn.name).strip() or f"FN_{idx}"
+            fn_name_raw = getattr(fn, "name", "")
+            f_clean = _clean(fn_name_raw).strip() or f"FN_{idx}"
             entries.append(
                 TreeEntry(
                     key=f"fn:{idx}:{f_clean}",
@@ -666,7 +724,7 @@ def build_tree_entries(
                     expanded=False,
                     color_token="warn",
                     scope_kind="function",
-                    scope_name=fn.name,
+                    scope_name=fn_name_raw if isinstance(fn_name_raw, str) else f_clean,
                 )
             )
 
@@ -702,8 +760,10 @@ def build_tree_entries(
             + _safe_nonneg_int(getattr(proto, "blob_count", 0))
             + _safe_nonneg_int(getattr(proto, "transformer_count", 0))
         )
-        if adv_count == 0 and getattr(proto, "advanced_items", ()):
-            adv_count = len(proto.advanced_items)
+        if adv_count == 0:
+            adv_items = _safe_seq(getattr(proto, "advanced_items", None))
+            if adv_items:
+                adv_count = len(adv_items)
 
     entries.append(
         TreeEntry(
@@ -717,13 +777,19 @@ def build_tree_entries(
         )
     )
 
-    has_err = any(_clean(f.severity).upper() == "ERROR" for f in findings)
-    audit_token = "alert" if has_err else ("warn" if findings else "ready")
+    metrics = summarize_audit_metrics(report)
+    sev_counts = metrics.get("severity_counts", {})
+    finding_count = _safe_nonneg_int(metrics.get("finding_count", 0))
+    has_err = _safe_nonneg_int(sev_counts.get("ERROR", 0)) > 0
+    has_warn = _safe_nonneg_int(sev_counts.get("WARNING", 0)) > 0
+    audit_token = (
+        "alert" if has_err else ("warn" if has_warn else ("dim" if finding_count > 0 else "ready"))
+    )
     entries.append(
         TreeEntry(
             key="sec:audit",
             section="audit",
-            label=f"! AUDIT ({len(findings)})",
+            label=f"! AUDIT ({finding_count})",
             depth=2,
             expandable=False,
             expanded=False,
@@ -809,7 +875,7 @@ def filter_symbols(
     scope_name: str = "",
 ) -> list[SymbolReport]:
     """Deterministically filter symbols by optional scope, category, and substring query."""
-    symbols = list(getattr(report, "symbols", ()) or ())
+    symbols = [sym for sym in _safe_seq(getattr(report, "symbols", None)) if sym is not None]
     if not symbols:
         return []
 
@@ -823,15 +889,19 @@ def filter_symbols(
 
     scoped_names: set[str] | None = None
     if use_scope and sk in ("group", "function"):
-        nodes = getattr(report, "groups" if sk == "group" else "functions", ()) or ()
+        nodes = [
+            n
+            for n in _safe_seq(getattr(report, "groups" if sk == "group" else "functions", None))
+            if n is not None
+        ]
         names: set[str] = set()
         for node in nodes:
-            if node.name == sn:
-                names.update(node.def_chars)
-                names.update(node.ref_chars)
-                names.update(node.in_meas)
-                names.update(node.out_meas)
-                names.update(node.ref_meas)
+            if getattr(node, "name", None) == sn:
+                names.update(_safe_seq(getattr(node, "def_chars", None)))
+                names.update(_safe_seq(getattr(node, "ref_chars", None)))
+                names.update(_safe_seq(getattr(node, "in_meas", None)))
+                names.update(_safe_seq(getattr(node, "out_meas", None)))
+                names.update(_safe_seq(getattr(node, "ref_meas", None)))
         scoped_names = names
 
     q = query.strip().lower() if isinstance(query, str) else ""
@@ -840,18 +910,26 @@ def filter_symbols(
     for sym in symbols:
         if use_scope:
             if sk == "segment":
-                if sym.segment_name != sn:
+                if getattr(sym, "segment_name", "") != sn:
                     continue
             elif sk == "group":
-                if sn not in sym.groups and (scoped_names is None or sym.name not in scoped_names):
+                sym_grps = _safe_seq(getattr(sym, "groups", None))
+                if sn not in sym_grps and (
+                    scoped_names is None or getattr(sym, "name", "") not in scoped_names
+                ):
                     continue
             elif sk == "function":
-                if sn not in sym.functions and (scoped_names is None or sym.name not in scoped_names):
+                sym_fns = _safe_seq(getattr(sym, "functions", None))
+                if sn not in sym_fns and (
+                    scoped_names is None or getattr(sym, "name", "") not in scoped_names
+                ):
                     continue
 
         if cat != "ALL":
-            k_up = sym.kind.strip().upper() if isinstance(sym.kind, str) else ""
-            s_up = sym.section.strip().upper() if isinstance(sym.section, str) else ""
+            k_up = sym.kind.strip().upper() if isinstance(getattr(sym, "kind", None), str) else ""
+            s_up = (
+                sym.section.strip().upper() if isinstance(getattr(sym, "section", None), str) else ""
+            )
             if cat == "CURVE/MAP":
                 if k_up not in _CURVE_MAP_KINDS:
                     continue
@@ -862,25 +940,29 @@ def filter_symbols(
                 if k_up != "AXIS_PTS" and s_up != "AXIS_PTS":
                     continue
             elif cat == "ISSUES":
-                if not sym.issue_codes and _safe_nonneg_int(sym.overlap_count) <= 0:
+                if (
+                    _safe_nonneg_int(getattr(sym, "overlap_count", 0)) <= 0
+                    and not _actionable_issue_codes(sym)
+                ):
                     continue
 
         if q:
             addr_hex = ""
+            raw_addr = getattr(sym, "address", None)
             if (
-                not isinstance(sym.address, bool)
-                and isinstance(sym.address, int)
-                and sym.address >= 0
+                not isinstance(raw_addr, bool)
+                and isinstance(raw_addr, int)
+                and raw_addr >= 0
             ):
-                addr_hex = f"0x{sym.address:08x} 0x{sym.address:x}"
+                addr_hex = f"0x{raw_addr:08x} 0x{raw_addr:x}"
             haystack = (
-                sym.name,
-                sym.description,
-                sym.unit,
-                sym.kind,
-                sym.compu_method,
-                sym.record_layout,
-                sym.segment_name,
+                getattr(sym, "name", ""),
+                getattr(sym, "description", ""),
+                getattr(sym, "unit", ""),
+                getattr(sym, "kind", ""),
+                getattr(sym, "compu_method", ""),
+                getattr(sym, "record_layout", ""),
+                getattr(sym, "segment_name", ""),
                 addr_hex,
             )
             if not any(q in part.lower() for part in haystack if isinstance(part, str) and part):
@@ -969,15 +1051,16 @@ def render_param_card(
 
     # Optional Axes / Symbol Link / Display ID
     extra_parts: list[tuple[str, str]] = []
-    if sym.axes:
-        axes_txt = ", ".join(_clean(a) for a in sym.axes[:4])
-        if len(sym.axes) > 4:
-            axes_txt += f" +{len(sym.axes) - 4}"
+    axes = _safe_seq(getattr(sym, "axes", None))
+    if axes:
+        axes_txt = ", ".join(_clean(a) for a in axes[:4])
+        if len(axes) > 4:
+            axes_txt += f" +{len(axes) - 4}"
         extra_parts.append(("Axes: ", axes_txt))
-    sym_link = _clean(sym.symbol_link).strip()
+    sym_link = _clean(getattr(sym, "symbol_link", "")).strip()
     if sym_link:
         extra_parts.append(("Link: ", sym_link))
-    disp_id = _clean(sym.display_identifier).strip()
+    disp_id = _clean(getattr(sym, "display_identifier", "")).strip()
     if disp_id:
         extra_parts.append(("Disp: ", disp_id))
     if extra_parts:
@@ -990,18 +1073,72 @@ def render_param_card(
             re_line.add(val, p["ink"])
         lines.append(re_line.build())
 
-    # Optional Issues / Overlaps
-    ovl_n = _safe_nonneg_int(sym.overlap_count)
-    if sym.issue_codes or ovl_n > 0:
+    # Optional dedicated v1.2 metadata row (Mod, Mask, Ext, AddrType, Size unknown)
+    meta_parts: list[tuple[str, str, str]] = []
+    mod_name = _clean(getattr(sym, "module_name", "")).strip()
+    if mod_name:
+        meta_parts.append(("Mod: ", mod_name, p["source"]))
+    raw_bm = getattr(sym, "bit_mask", None)
+    if isinstance(raw_bm, int) and not isinstance(raw_bm, bool) and raw_bm > 0:
+        meta_parts.append(("Mask: ", f"0x{raw_bm:04X}", p["accent"]))
+    raw_ext = getattr(sym, "address_extension", 0)
+    if isinstance(raw_ext, int) and not isinstance(raw_ext, bool) and raw_ext > 0:
+        meta_parts.append(("Ext: ", f"0x{raw_ext:02X}", p["source"]))
+    addr_type = _clean(getattr(sym, "address_type", "")).strip()
+    if addr_type and addr_type.upper() != "DIRECT":
+        meta_parts.append(("AddrType: ", addr_type, p["warn"]))
+    if bool(getattr(sym, "size_unknown", False)):
+        sz_reason = _clean(getattr(sym, "size_reason", "")).strip()
+        sz_val = f"unknown ({sz_reason})" if sz_reason else "unknown"
+        meta_parts.append(("Size: ", sz_val, p["warn"]))
+    if meta_parts:
+        rm = _Line(w)
+        rm.add(" ")
+        for i, (lbl, val, val_style) in enumerate(meta_parts):
+            if i > 0:
+                rm.add(" · ", p["track"])
+            rm.add(lbl, p["dim"])
+            rm.add(val, val_style)
+        lines.append(rm.build())
+
+    # Optional Issues / Overlaps / Informational Alias
+    actionable_codes = _actionable_issue_codes(sym)
+    ovl_n = _safe_nonneg_int(getattr(sym, "overlap_count", 0))
+    ovl_sev = _clean(getattr(sym, "overlap_severity", "")).strip().upper()
+    peers = tuple(
+        tok
+        for raw in _safe_seq(getattr(sym, "overlap_with", None))
+        if (tok := _clean(raw).strip())
+    )
+    if actionable_codes or ovl_n > 0:
         ri = _Line(w)
         ri.add(" Issues: ", p["dim"])
-        if sym.issue_codes:
-            ri.add(", ".join(_clean(c) for c in sym.issue_codes[:6]), f"bold {p['alert']}")
+        if actionable_codes:
+            for idx, code in enumerate(actionable_codes[:6]):
+                if idx > 0:
+                    ri.add(", ", p["dim"])
+                c_style = (
+                    f"bold {p['alert']}"
+                    if _is_error_issue_code(code, sym)
+                    else f"bold {p['warn']}"
+                )
+                ri.add(code, c_style)
         if ovl_n > 0:
-            if sym.issue_codes:
+            if actionable_codes:
                 ri.add(" · ", p["track"])
-            ri.add(f"▲{ovl_n} overlap(s)", f"bold {p['alert']}")
+            ovl_style = f"bold {p['warn']}" if ovl_sev == "WARNING" else f"bold {p['alert']}"
+            ri.add(f"▲{ovl_n} overlap(s)", ovl_style)
+        elif ovl_sev == "INFO":
+            ri.add(" · ", p["track"])
+            ri.add(f"≈{len(peers)} alias (INFO)", p["dim"])
         lines.append(ri.build())
+    elif ovl_sev == "INFO":
+        ra = _Line(w)
+        if peers:
+            ra.add(f" Alias: ≈ {len(peers)} peer(s) (INFO)", p["dim"])
+        else:
+            ra.add(" Alias: INFO dual view", p["dim"])
+        lines.append(ra.build())
 
     # Sanitized Raw A2L Snippet
     _append_snippet_block(
@@ -1025,7 +1162,7 @@ def _render_overview_view(
     active_sym: SymbolReport | None,
     focused: bool,
 ) -> tuple[list[Text], int]:
-    segments = list(getattr(report, "segments", ()) or ())
+    segments = [s for s in _safe_seq(getattr(report, "segments", None)) if s is not None]
     sel = _clamp_index(cursor_idx, len(segments))
 
     active_addr: int | None = None
@@ -1090,7 +1227,7 @@ def _render_overview_view(
                 row.pad(on_sel.strip())
             lines.append(row.build())
 
-        unmapped = list(getattr(report, "unmapped_ranges", ()) or ())
+        unmapped = [c for c in _safe_seq(getattr(report, "unmapped_ranges", None)) if isinstance(c, Mapping)]
         if unmapped and len(lines) < h - 3:
             u_line = _Line(w)
             u_syms = sum(_safe_nonneg_int(c.get("count", 0)) for c in unmapped if isinstance(c, Mapping))
@@ -1108,7 +1245,7 @@ def _render_overview_view(
         return (lines[:h], len(segments))
 
     # §2 SYMBOL COMPOSITION with Braille dot-matrix bars
-    symbols = list(getattr(report, "symbols", ()) or ())
+    symbols = [s for s in _safe_seq(getattr(report, "symbols", None)) if s is not None]
     raw_kind_counts = getattr(report, "kind_counts", None) or {}
     kind_items: list[tuple[str, int]] = []
     if isinstance(raw_kind_counts, Mapping) and raw_kind_counts:
@@ -1119,7 +1256,7 @@ def _render_overview_view(
     elif symbols:
         counts_map: dict[str, int] = {}
         for sym in symbols:
-            k = _clean(sym.kind).strip() or "UNKNOWN"
+            k = _clean(getattr(sym, "kind", "")).strip() or "UNKNOWN"
             counts_map[k] = counts_map.get(k, 0) + 1
         kind_items = list(counts_map.items())
     kind_items.sort(key=lambda kv: (-kv[1], kv[0]))
@@ -1227,7 +1364,8 @@ def _render_symbols_view(
     if scope_kind in _VALID_SCOPES and scope_name:
         title = f"{title} · {scope_kind}:{_clean(scope_name)}"
     q_clean = _clean(search_query).strip()
-    right_lbl = f'"{clip_text(q_clean, 14)}" · {total}' if q_clean else f"{total}/{len(report.symbols)}"
+    all_sym_count = len([s for s in _safe_seq(getattr(report, "symbols", None)) if s is not None])
+    right_lbl = f'"{clip_text(q_clean, 14)}" · {total}' if q_clean else f"{total}/{all_sym_count}"
     if focused:
         right_lbl = f"{right_lbl} · FOCUSED"
 
@@ -1319,10 +1457,17 @@ def _render_symbols_view(
         if unit_w:
             row.add(" ", on_sel.strip())
             row.add_padded(_clean(sym.unit) or "-", unit_w, f"{p['ready']}{on_sel}")
-        if _safe_nonneg_int(sym.overlap_count) > 0:
-            row.add(" ▲", f"bold {p['alert']}{on_sel}")
-        elif sym.issue_codes:
-            row.add(" !", f"bold {p['warn']}{on_sel}")
+        ovl_n = _safe_nonneg_int(getattr(sym, "overlap_count", 0))
+        ovl_sev = _clean(getattr(sym, "overlap_severity", "")).strip().upper()
+        actionable = _actionable_issue_codes(sym)
+        if ovl_n > 0:
+            ovl_tok = p["warn"] if ovl_sev == "WARNING" else p["alert"]
+            row.add(" ▲", f"bold {ovl_tok}{on_sel}")
+        elif actionable:
+            iss_tok = p["alert"] if any(_is_error_issue_code(c, sym) for c in actionable) else p["warn"]
+            row.add(" !", f"bold {iss_tok}{on_sel}")
+        elif ovl_sev == "INFO":
+            row.add(" ≈", f"{p['dim']}{on_sel}")
         if is_sel:
             row.pad(on_sel.strip())
         lines.append(row.build())
@@ -1601,8 +1746,11 @@ def _render_audit_view(
     cursor_idx: int,
     focused: bool,
 ) -> tuple[list[Text], int]:
-    findings: list[AuditFinding] = list(getattr(report, "findings", ()) or ())
-    total = len(findings)
+    metrics = summarize_audit_metrics(report)
+    valid_findings: list[AuditFinding] = [
+        f for f in _safe_seq(getattr(report, "findings", None)) if _is_valid_finding(f)
+    ]
+    total = len(valid_findings)
     sel = _clamp_index(cursor_idx, total)
 
     right_lbl = f"{total} findings" + (" · FOCUSED" if focused else "")
@@ -1610,19 +1758,25 @@ def _render_audit_view(
     if len(lines) >= h:
         return (lines[:h], total)
 
-    sev_counts = {"ERROR": 0, "WARNING": 0, "INFO": 0}
+    raw_sev_counts = metrics.get("severity_counts", {})
+    sev_counts = {
+        "ERROR": _safe_nonneg_int(raw_sev_counts.get("ERROR", 0)),
+        "WARNING": _safe_nonneg_int(raw_sev_counts.get("WARNING", 0)),
+        "INFO": _safe_nonneg_int(raw_sev_counts.get("INFO", 0)),
+    }
     code_counts: dict[str, int] = {}
     code_sev: dict[str, str] = {}
-    for f in findings:
-        s_up = _clean(f.severity).strip().upper()
-        if s_up in sev_counts:
-            sev_counts[s_up] += 1
-        code = _clean(f.code).strip() or "UNKNOWN"
+    code_rank: dict[str, int] = {}
+    for f in valid_findings:
+        s_up = _clean(getattr(f, "severity", "")).strip().upper()
+        rank = _SEVERITY_RANK.get(s_up, 2)
+        code = _clean(getattr(f, "code", "")).strip() or "UNKNOWN"
         code_counts[code] = code_counts.get(code, 0) + 1
-        if code not in code_sev:
-            code_sev[code] = s_up
+        if code not in code_rank or rank < code_rank[code]:
+            code_rank[code] = rank
+            code_sev[code] = s_up if s_up in _SEVERITY_RANK else "INFO"
 
-    bar_w = max(8, min(18, w // 4))
+    sev_bar_w = max(8, min(18, w // 4))
     max_sev = max(1, max(sev_counts.values()))
     for sev_name in ("ERROR", "WARNING", "INFO"):
         if len(lines) >= h:
@@ -1633,11 +1787,13 @@ def _render_audit_view(
         row.add(" ")
         row.add_padded(sev_name, 9, f"bold {sc}")
         row.add(" ")
-        row.add_text(render_braille_bar(float(cnt), float(max_sev), bar_w, sc, p["track"]))
+        row.add_text(render_braille_bar(float(cnt), float(max_sev), sev_bar_w, sc, p["track"]))
         row.add(f" {cnt:>4d}", p["ink"])
         lines.append(row.build())
 
     if code_counts and len(lines) < h - 3:
+        code_w = 26 if w >= 64 else (20 if w >= 50 else 12)
+        code_bar_w = max(6, min(18, w - code_w - 8))
         top_codes = sorted(code_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
         max_code = max(1, top_codes[0][1])
         for code, cnt in top_codes:
@@ -1646,16 +1802,58 @@ def _render_audit_view(
             sc = _severity_color(code_sev.get(code, "INFO"), p)
             row = _Line(w)
             row.add(" ")
-            row.add_padded(code, 18 if w >= 60 else 12, sc)
+            row.add_padded(code, code_w, sc)
             row.add(" ")
-            row.add_text(render_braille_bar(float(cnt), float(max_code), bar_w, sc, p["track"]))
+            row.add_text(render_braille_bar(float(cnt), float(max_code), code_bar_w, sc, p["track"]))
             row.add(f" {cnt:>4d}", p["ink"])
             lines.append(row.build())
+
+    ovl_p = _safe_nonneg_int(metrics.get("total_overlap_pairs", 0))
+    ovl_s = _safe_nonneg_int(metrics.get("actionable_overlap_symbols", 0))
+    alias_p = _safe_nonneg_int(metrics.get("total_alias_pairs", 0))
+    alias_s = _safe_nonneg_int(metrics.get("alias_overlap_symbols", 0))
+    parse_e = _safe_nonneg_int(metrics.get("total_parse_errors", 0))
+    has_trunc = bool(metrics.get("has_truncation", False))
+    has_totals = ovl_p > 0 or ovl_s > 0 or alias_p > 0 or alias_s > 0 or parse_e > 0
+
+    if (has_totals or has_trunc) and (
+        len(lines) < h - 2 or (total == 0 and len(lines) < h - 1)
+    ):
+        cap_suffix = " · capped" if has_trunc else ""
+        full_totals = (
+            f" Totals: {ovl_p} ovl ({ovl_s} sym) · {alias_p} alias ({alias_s} sym) · {parse_e} parse"
+            f"{cap_suffix}"
+        )
+        use_compact = cell_len(full_totals) > w
+
+        tot_row = _Line(w)
+        tot_row.add(" Totals: ", p["dim"])
+        ovl_tot_style = f"bold {p['alert']}" if (ovl_p > 0 or ovl_s > 0) else p["dim"]
+        parse_tot_style = f"bold {p['alert']}" if parse_e > 0 else p["dim"]
+        if not use_compact:
+            tot_row.add(f"{ovl_p} ovl ({ovl_s} sym)", ovl_tot_style)
+            tot_row.add(" · ", p["track"])
+            tot_row.add(f"{alias_p} alias ({alias_s} sym)", p["dim"])
+            tot_row.add(" · ", p["track"])
+            tot_row.add(f"{parse_e} parse", parse_tot_style)
+        else:
+            tot_row.add(f"{ovl_p} ovl", ovl_tot_style)
+            tot_row.add(" · ", p["track"])
+            tot_row.add(f"{alias_p} alias", p["dim"])
+            tot_row.add(" · ", p["track"])
+            tot_row.add(f"{parse_e} parse", parse_tot_style)
+        if has_trunc:
+            tot_row.add(" · ", p["track"])
+            tot_row.add("capped", f"bold {p['warn']}")
+        lines.append(tot_row.build())
 
     if total == 0:
         if len(lines) < h:
             ok_row = _Line(w)
-            ok_row.add(" Clean A2L — zero integrity audit findings.", p["ready"])
+            if has_totals or has_trunc:
+                ok_row.add(" No individual audit finding rows recorded.", p["dim"])
+            else:
+                ok_row.add(" Clean A2L — zero integrity audit findings.", p["ready"])
             lines.append(ok_row.build())
         return (lines[:h], 0)
 
@@ -1666,38 +1864,46 @@ def _render_audit_view(
     show_detail = rem_rows >= 4
     list_cap = rem_rows - 1 if show_detail else rem_rows
 
+    row_code_w = 26 if w >= 64 else (20 if w >= 52 else 12)
     start, end = _window_bounds(total, sel, list_cap)
     for idx in range(start, end):
         if len(lines) >= h:
             break
-        f = findings[idx]
+        f = valid_findings[idx]
         is_sel = idx == sel
         on_sel = f" on {p['selected']}" if is_sel else ""
-        sc = _severity_color(f.severity, p)
+        f_sev = getattr(f, "severity", "")
+        f_code = getattr(f, "code", "")
+        f_sym = getattr(f, "symbol", "")
+        f_msg = getattr(f, "message", "")
+        sc = _severity_color(f_sev, p)
         row = _Line(w, base_style=on_sel.strip())
         row.add("▸ " if is_sel else "  ", f"bold {p['accent']}{on_sel}" if is_sel else "")
-        row.add(_severity_tag(f.severity), f"bold {sc}{on_sel}")
+        row.add(_severity_tag(f_sev), f"bold {sc}{on_sel}")
         row.add(" ", on_sel.strip())
-        row.add_padded(_clean(f.code) or "-", 14 if w >= 64 else 10, f"{sc}{on_sel}")
+        row.add_padded(_clean(f_code) or "-", row_code_w, f"{sc}{on_sel}")
         row.add(" ", on_sel.strip())
-        sym_s = _clean(f.symbol).strip()
+        sym_s = _clean(f_sym).strip()
         if sym_s:
             row.add(clip_text(sym_s, 18), f"bold {p['ink']}{on_sel}" if is_sel else f"{p['ink']}{on_sel}")
             row.add(" · ", f"{p['track']}{on_sel}")
-        row.add(_clean(f.message), f"{p['dim']}{on_sel}")
+        row.add(_clean(f_msg), f"{p['dim']}{on_sel}")
         if is_sel:
             row.pad(on_sel.strip())
         lines.append(row.build())
 
     if show_detail and len(lines) < h:
-        cur = findings[sel]
+        cur = valid_findings[sel]
+        cur_line = getattr(cur, "line", None)
+        cur_addr = getattr(cur, "address", None)
+        cur_msg = getattr(cur, "message", "")
         det = _Line(w)
         det.add(" Detail: ", p["dim"])
-        if cur.line is not None and not isinstance(cur.line, bool) and isinstance(cur.line, int):
-            det.add(f"L{cur.line} ", p["accent"])
-        if cur.address is not None and not isinstance(cur.address, bool) and isinstance(cur.address, int):
-            det.add(f"{format_addr(cur.address).strip()} ", p["source"])
-        det.add(_clean(cur.message), p["ink"])
+        if cur_line is not None and not isinstance(cur_line, bool) and isinstance(cur_line, int):
+            det.add(f"L{cur_line} ", p["accent"])
+        if cur_addr is not None and not isinstance(cur_addr, bool) and isinstance(cur_addr, int):
+            det.add(f"{format_addr(cur_addr).strip()} ", p["source"])
+        det.add(_clean(cur_msg), p["ink"])
         lines.append(det.build())
 
     return (lines[:h], total)
@@ -1781,14 +1987,14 @@ def render_right_crossrefs(
         r0.add(" Select a symbol to inspect.", p["dim"])
         lines.append(r0.build())
 
-        segments = list(getattr(report, "segments", ()) or ())
+        segments = [s for s in _safe_seq(getattr(report, "segments", None)) if s is not None]
         if segments:
             seg = segments[0]
-            occ = max(0.0, min(100.0, _safe_finite_float(seg.occupancy_pct, 0.0)))
+            occ = max(0.0, min(100.0, _safe_finite_float(getattr(seg, "occupancy_pct", 0.0), 0.0)))
             s_tok = _segment_color_token(seg)
             lines.append(panel_rule("TOP SEGMENT", w, p))
             s1 = _Line(w)
-            s1.add(" " + (_clean(seg.name) or "SEG"), f"bold {p[s_tok]}")
+            s1.add(" " + (_clean(getattr(seg, "name", "")) or "SEG"), f"bold {p[s_tok]}")
             lines.append(s1.build())
             s2 = _Line(w)
             s2.add(" ")
@@ -1800,24 +2006,40 @@ def render_right_crossrefs(
         lines.extend(footer_lines)
         return lines[:_MAX_CROSSREF_LINES]
 
+    sym_mod = _clean(getattr(active_sym, "module_name", "")).strip()
+    sym_ext = _safe_nonneg_int(getattr(active_sym, "address_extension", 0))
+
     # Active symbol header
-    k_col = kind_color(active_sym.kind, p)
+    k_col = kind_color(getattr(active_sym, "kind", ""), p)
     sh1 = _Line(w)
-    sh1.add(" " + _clean(active_sym.name), f"bold {k_col}")
+    sh1.add(" " + _clean(getattr(active_sym, "name", "")), f"bold {k_col}")
     lines.append(sh1.build())
     sh2 = _Line(w)
-    sh2.add(" " + format_addr(active_sym.address).strip(), p["accent"])
+    sh2.add(" " + format_addr(getattr(active_sym, "address", None)).strip(), p["accent"])
     sh2.add(" · ", p["track"])
-    sh2.add(_clean(active_sym.kind) or "-", p["dim"])
+    sh2.add(_clean(getattr(active_sym, "kind", "")) or "-", p["dim"])
     lines.append(sh2.build())
 
-    # COMPU_METHOD cross-reference
+    # COMPU_METHOD cross-reference (same-module preferred, name-only fallback)
     lines.append(panel_rule("COMPU_METHOD", w, p))
-    cm_name = _clean(active_sym.compu_method).strip()
-    cm_match = next(
-        (cm for cm in (getattr(report, "compu_methods", ()) or ()) if cm.name == active_sym.compu_method),
-        None,
-    )
+    raw_cm_ref = getattr(active_sym, "compu_method", "")
+    cm_name = _clean(raw_cm_ref).strip()
+    compu_list = [
+        cm for cm in _safe_seq(getattr(report, "compu_methods", None)) if cm is not None
+    ]
+    cm_match: CompuMethodReport | None = None
+    if raw_cm_ref:
+        cm_fallback: CompuMethodReport | None = None
+        for cm in compu_list:
+            if getattr(cm, "name", None) != raw_cm_ref:
+                continue
+            if cm_fallback is None:
+                cm_fallback = cm
+            if _clean(getattr(cm, "module_name", "")).strip() == sym_mod:
+                cm_match = cm
+                break
+        if cm_match is None:
+            cm_match = cm_fallback
     cm_row = _Line(w)
     cm_row.add(" " + (cm_name or "(none)"), f"bold {p['source']}" if cm_match else p["dim"])
     if cm_name and cm_name.upper() != "NO_COMPU_METHOD" and cm_match is None:
@@ -1825,55 +2047,117 @@ def render_right_crossrefs(
     lines.append(cm_row.build())
     if cm_match is not None:
         f_row = _Line(w)
-        f_row.add(" " + (_clean(cm_match.formula_summary) or _clean(cm_match.conversion_type) or "-"), p["ink"])
+        f_row.add(
+            " " + (_clean(getattr(cm_match, "formula_summary", "")) or _clean(getattr(cm_match, "conversion_type", "")) or "-"),
+            p["ink"],
+        )
         lines.append(f_row.build())
         u_row = _Line(w)
         u_row.add(" Unit: ", p["dim"])
-        u_row.add(_clean(cm_match.unit) or "-", p["ready"])
-        if cm_match.format_str:
+        u_row.add(_clean(getattr(cm_match, "unit", "")) or "-", p["ready"])
+        fmt_s = getattr(cm_match, "format_str", "")
+        if fmt_s:
             u_row.add(" · ", p["track"])
-            u_row.add(_clean(cm_match.format_str), p["dim"])
+            u_row.add(_clean(fmt_s), p["dim"])
         lines.append(u_row.build())
 
-    # RECORD_LAYOUT cross-reference
+    # RECORD_LAYOUT cross-reference (same-module preferred, name-only fallback)
     lines.append(panel_rule("RECORD_LAYOUT", w, p))
-    rl_name = _clean(active_sym.record_layout).strip()
-    rl_match = next(
-        (rl for rl in (getattr(report, "record_layouts", ()) or ()) if rl.name == active_sym.record_layout),
-        None,
-    )
+    raw_rl_ref = getattr(active_sym, "record_layout", "")
+    rl_name = _clean(raw_rl_ref).strip()
+    layout_list = [
+        rl for rl in _safe_seq(getattr(report, "record_layouts", None)) if rl is not None
+    ]
+    rl_match: RecordLayoutReport | None = None
+    if raw_rl_ref:
+        rl_fallback: RecordLayoutReport | None = None
+        for rl in layout_list:
+            if getattr(rl, "name", None) != raw_rl_ref:
+                continue
+            if rl_fallback is None:
+                rl_fallback = rl
+            if _clean(getattr(rl, "module_name", "")).strip() == sym_mod:
+                rl_match = rl
+                break
+        if rl_match is None:
+            rl_match = rl_fallback
     rl_row = _Line(w)
     rl_row.add(" " + (rl_name or "(none)"), f"bold {p['ink']}" if rl_match else p["dim"])
     lines.append(rl_row.build())
     if rl_match is not None:
         d_row = _Line(w)
-        d_row.add(" " + (_clean(rl_match.deposit_summary) or "-"), p["dim"])
+        d_row.add(" " + (_clean(getattr(rl_match, "deposit_summary", "")) or "-"), p["dim"])
         lines.append(d_row.build())
-        if rl_match.byte_order:
+        bo_s = getattr(rl_match, "byte_order", "")
+        if bo_s:
             b_row = _Line(w)
             b_row.add(" Order: ", p["dim"])
-            b_row.add(_clean(rl_match.byte_order), p["source"])
+            b_row.add(_clean(bo_s), p["source"])
             lines.append(b_row.build())
 
-    # MEMORY_SEGMENT occupancy with Braille bar
+    # MEMORY_SEGMENT occupancy with Braille bar (same-module + extension preferred)
     lines.append(panel_rule("MEMORY_SEGMENT", w, p))
+    seg_list = [seg for seg in _safe_seq(getattr(report, "segments", None)) if seg is not None]
     seg_match: MemorySegmentReport | None = None
-    for seg in getattr(report, "segments", ()) or ():
-        if active_sym.segment_name and seg.name == active_sym.segment_name:
-            seg_match = seg
-            break
-    if seg_match is None and isinstance(active_sym.address, int) and not isinstance(active_sym.address, bool):
-        for seg in getattr(report, "segments", ()) or ():
-            if seg.base <= active_sym.address < max(seg.base + 1, seg.end):
-                seg_match = seg
+    raw_seg_ref = getattr(active_sym, "segment_name", "")
+    seg_ref_norm = _clean(raw_seg_ref).strip().lower() if raw_seg_ref is not None else ""
+    if raw_seg_ref and seg_ref_norm != "(unmapped)":
+        same_mod_ext: MemorySegmentReport | None = None
+        same_mod: MemorySegmentReport | None = None
+        same_ext: MemorySegmentReport | None = None
+        name_any: MemorySegmentReport | None = None
+        for seg in seg_list:
+            if getattr(seg, "name", None) != raw_seg_ref:
+                continue
+            s_mod = _clean(getattr(seg, "module_name", "")).strip()
+            s_ext = _safe_nonneg_int(getattr(seg, "address_extension", 0))
+            if s_mod == sym_mod and s_ext == sym_ext and same_mod_ext is None:
+                same_mod_ext = seg
                 break
+            if s_mod == sym_mod and same_mod is None:
+                same_mod = seg
+            if s_ext == sym_ext and same_ext is None:
+                same_ext = seg
+            if name_any is None:
+                name_any = seg
+        seg_match = same_mod_ext or same_mod or same_ext or name_any
+
+    raw_sym_addr = getattr(active_sym, "address", None)
+    if (
+        seg_match is None
+        and seg_ref_norm != "(unmapped)"
+        and isinstance(raw_sym_addr, int)
+        and not isinstance(raw_sym_addr, bool)
+    ):
+        addr_mod_ext: MemorySegmentReport | None = None
+        addr_mod: MemorySegmentReport | None = None
+        addr_any: MemorySegmentReport | None = None
+        for seg in seg_list:
+            s_base = getattr(seg, "base", None)
+            s_end = getattr(seg, "end", None)
+            if isinstance(s_base, bool) or not isinstance(s_base, int):
+                continue
+            if isinstance(s_end, bool) or not isinstance(s_end, int):
+                s_end = s_base + _safe_nonneg_int(getattr(seg, "size", 0))
+            if not (s_base <= raw_sym_addr < max(s_base + 1, s_end)):
+                continue
+            s_mod = _clean(getattr(seg, "module_name", "")).strip()
+            s_ext = _safe_nonneg_int(getattr(seg, "address_extension", 0))
+            if s_mod == sym_mod and s_ext == sym_ext and addr_mod_ext is None:
+                addr_mod_ext = seg
+                break
+            if s_mod == sym_mod and addr_mod is None:
+                addr_mod = seg
+            if addr_any is None:
+                addr_any = seg
+        seg_match = addr_mod_ext or addr_mod or addr_any
 
     if seg_match is not None:
         s_tok = _segment_color_token(seg_match)
-        occ = max(0.0, min(100.0, _safe_finite_float(seg_match.occupancy_pct, 0.0)))
+        occ = max(0.0, min(100.0, _safe_finite_float(getattr(seg_match, "occupancy_pct", 0.0), 0.0)))
         sg1 = _Line(w)
-        sg1.add(" " + (_clean(seg_match.name) or "SEG"), f"bold {p[s_tok]}")
-        sg1.add(f" ({format_bytes(seg_match.size)})", p["dim"])
+        sg1.add(" " + (_clean(getattr(seg_match, "name", "")) or "SEG"), f"bold {p[s_tok]}")
+        sg1.add(f" ({format_bytes(getattr(seg_match, 'size', 0))})", p["dim"])
         lines.append(sg1.build())
         sg2 = _Line(w)
         sg2.add(" ")
@@ -1891,7 +2175,7 @@ def render_right_crossrefs(
         lines.append(sg2.build())
 
     # Capped parent groups (<= 6 + "+N more")
-    groups = tuple(active_sym.groups or ())
+    groups = _safe_seq(getattr(active_sym, "groups", None))
     if groups and len(lines) < body_limit - 1:
         lines.append(panel_rule(f"GROUPS ({len(groups)})", w, p))
         for g_name in groups[:_MAX_CROSSREF_ITEMS]:
@@ -1907,7 +2191,7 @@ def render_right_crossrefs(
             lines.append(rem_g.build())
 
     # Capped parent functions (<= 6 + "+N more")
-    funcs = tuple(active_sym.functions or ())
+    funcs = _safe_seq(getattr(active_sym, "functions", None))
     if funcs and len(lines) < body_limit - 1:
         lines.append(panel_rule(f"FUNCTIONS ({len(funcs)})", w, p))
         for fn_name in funcs[:_MAX_CROSSREF_ITEMS]:
@@ -1922,29 +2206,64 @@ def render_right_crossrefs(
             rem_f.add(f" +{len(funcs) - _MAX_CROSSREF_ITEMS} more", p["dim"])
             lines.append(rem_f.build())
 
-    # Capped overlap peers & audit codes (<= 6 + "+N more")
-    peers = tuple(active_sym.overlap_with or ())
-    issues = tuple(active_sym.issue_codes or ())
+    # Capped overlap peers & actionable audit codes (<= 6 + "+N more")
+    actionable_issues = _actionable_issue_codes(active_sym)
+    peers = tuple(
+        tok
+        for raw in _safe_seq(getattr(active_sym, "overlap_with", None))
+        if (tok := _clean(raw).strip())
+    )
+    ovl_cnt = _safe_nonneg_int(getattr(active_sym, "overlap_count", 0))
+    ovl_sev = _clean(getattr(active_sym, "overlap_severity", "")).strip().upper()
     if len(lines) < body_limit - 1:
         lines.append(panel_rule("AUDIT & OVERLAPS", w, p))
-        if not peers and not issues:
+        if not actionable_issues and not peers and ovl_cnt == 0 and ovl_sev != "INFO":
             cl = _Line(w)
             cl.add(" Clean (0 issues)", p["ready"])
             lines.append(cl.build())
         else:
-            if issues and len(lines) < body_limit:
+            if (
+                not actionable_issues
+                and ovl_cnt == 0
+                and ovl_sev == "INFO"
+                and len(lines) < body_limit
+            ):
+                al = _Line(w)
+                if w >= 32:
+                    al.add(" Alias view (INFO · 0 conflicts)", p["dim"])
+                elif w == 31:
+                    al.add("Alias view (INFO · 0 conflicts)", p["dim"])
+                else:
+                    al.add(" Alias view (INFO · 0 ovl)", p["dim"])
+                lines.append(al.build())
+            if actionable_issues and len(lines) < body_limit:
                 il = _Line(w)
                 il.add(" Tags: ", p["dim"])
-                il.add(", ".join(_clean(c) for c in issues[:_MAX_CROSSREF_ITEMS]), f"bold {p['alert']}")
-                if len(issues) > _MAX_CROSSREF_ITEMS:
-                    il.add(f" +{len(issues) - _MAX_CROSSREF_ITEMS} more", p["dim"])
+                tag_style = (
+                    f"bold {p['alert']}"
+                    if any(_is_error_issue_code(c, active_sym) for c in actionable_issues)
+                    else f"bold {p['warn']}"
+                )
+                il.add(", ".join(actionable_issues[:_MAX_CROSSREF_ITEMS]), tag_style)
+                if len(actionable_issues) > _MAX_CROSSREF_ITEMS:
+                    il.add(f" +{len(actionable_issues) - _MAX_CROSSREF_ITEMS} more", p["dim"])
                 lines.append(il.build())
-            for peer in peers[:_MAX_CROSSREF_ITEMS]:
+            if ovl_cnt > 0 and not peers and not actionable_issues and len(lines) < body_limit:
+                zl = _Line(w)
+                z_style = f"bold {p['warn']}" if ovl_sev == "WARNING" else f"bold {p['alert']}"
+                zl.add(f" ▲ {ovl_cnt} overlap(s)", z_style)
+                lines.append(zl.build())
+            peer_act_style = f"bold {p['warn']}" if ovl_sev == "WARNING" else f"bold {p['alert']}"
+            for idx, peer in enumerate(peers[:_MAX_CROSSREF_ITEMS]):
                 if len(lines) >= body_limit:
                     break
                 pl = _Line(w)
-                pl.add(" ▲ ", f"bold {p['alert']}")
-                pl.add(_clean(peer), p["ink"])
+                if idx < ovl_cnt:
+                    pl.add(" ▲ ", peer_act_style)
+                    pl.add(peer, p["ink"])
+                else:
+                    pl.add(" ≈ ", p["dim"])
+                    pl.add(peer, p["dim"])
                 lines.append(pl.build())
             if len(peers) > _MAX_CROSSREF_ITEMS and len(lines) < body_limit:
                 rem_p = _Line(w)
