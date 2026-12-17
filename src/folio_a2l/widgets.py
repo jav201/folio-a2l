@@ -10,12 +10,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import islice
 import math
+import os
+from pathlib import Path
 import re
+import stat
+from typing import Any
 
 from rich.cells import cell_len
 from rich.text import Text
 
+from .firmware import SUPPORTED_FIRMWARE_EXTENSIONS
 from .model import (
     A2LReport,
     AuditFinding,
@@ -42,24 +48,29 @@ from .render import (
 
 __all__ = [
     "EXPORT_FORMAT_SPECS",
+    "MAX_SIBLING_SCAN_ENTRIES",
     "RIGHT_DOCK_MIN_WIDTH",
     "SECTION_IDS",
     "SYMBOL_FILTERS",
     "TreeEntry",
     "build_kpi_strip",
     "build_tree_entries",
+    "discover_sibling_firmware",
     "export_bar_hit_action",
     "filter_symbols",
     "header_hit_action",
+    "pair_bar_hit_action",
     "render_asap2_tree",
     "render_center_view",
     "render_export_bar",
     "render_modal_header",
+    "render_pair_bar",
     "render_param_card",
     "render_right_crossrefs",
     "render_status_footer",
 ]
 
+MAX_SIBLING_SCAN_ENTRIES: int = 512
 RIGHT_DOCK_MIN_WIDTH: int = 132
 SYMBOL_FILTERS: tuple[str, ...] = ("ALL", "CURVE/MAP", "MEASUREMENT", "AXIS_PTS", "ISSUES")
 SECTION_IDS: tuple[str, ...] = ("overview", "symbols", "compu", "layouts", "protocol", "audit")
@@ -71,6 +82,16 @@ EXPORT_FORMAT_SPECS: tuple[tuple[str, str, str, str], ...] = (
 )
 
 _LINE_SEP_RE = re.compile(r"[\r\n\u2028\u2029]")
+_FW_PATH_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_FW_EXT_RANK: dict[str, int] = {
+    ".s19": 0,
+    ".hex": 1,
+    ".srec": 2,
+    ".s28": 3,
+    ".s37": 4,
+    ".mot": 5,
+    ".ihex": 6,
+}
 _CURVE_MAP_KINDS = frozenset({"CURVE", "MAP", "CUBOID", "CUBE_4", "CUBE_5"})
 _VALID_SCOPES = frozenset({"group", "function", "segment"})
 _VALID_EXPORT_FMTS = frozenset({"html", "md", "csv", "json"})
@@ -340,6 +361,144 @@ def _append_snippet_block(
         lines.append(more.build())
 
 
+def _fw_fmt_label(fmt_raw: object) -> str:
+    """Normalize a firmware format tag strictly to fixed safe literals."""
+    if isinstance(fmt_raw, str):
+        norm = fmt_raw.strip().lower()
+        if norm == "srec":
+            return "S19"
+        if norm == "ihex":
+            return "HEX"
+    return "FW"
+
+
+def _resolve_symbol_value(
+    report: A2LReport,
+    sym: SymbolReport | None,
+    active_sym_index: int | None = None,
+) -> Any | None:
+    """Resolve a symbol's firmware value via 4-tier identity-safe lookup."""
+    if sym is None:
+        return None
+    fw = getattr(report, "firmware", None)
+    if fw is None:
+        return None
+    value_for = getattr(fw, "value_for", None)
+    if not callable(value_for):
+        return None
+
+    symbols = getattr(report, "symbols", ()) or ()
+    has_valid_idx = (
+        active_sym_index is not None
+        and not isinstance(active_sym_index, bool)
+        and isinstance(active_sym_index, int)
+        and active_sym_index >= 0
+    )
+
+    # Tier 1: valid index whose entry is the exact symbol object
+    if has_valid_idx and active_sym_index < len(symbols) and symbols[active_sym_index] is sym:
+        return value_for(active_sym_index, sym.name)
+
+    # Tier 2: identity scan (avoids frozen dataclass equality collision in list.index)
+    for idx, candidate in enumerate(symbols):
+        if candidate is sym:
+            return value_for(idx, sym.name)
+
+    # Tier 3: valid index matching symbol name (or synthetic report with empty symbols)
+    if has_valid_idx:
+        if not symbols:
+            return value_for(active_sym_index, sym.name)
+        if active_sym_index < len(symbols) and symbols[active_sym_index].name == sym.name:
+            return value_for(active_sym_index, sym.name)
+
+    # Tier 4: name-only fallback
+    return value_for(-1, sym.name)
+
+
+def discover_sibling_firmware(a2l_path: object) -> Path | None:
+    """Discover the highest-priority regular non-symlink sibling firmware file."""
+    if isinstance(a2l_path, (bytes, bytearray, memoryview)):
+        return None
+
+    raw_str: str
+    if isinstance(a2l_path, os.PathLike):
+        try:
+            fsp = os.fspath(a2l_path)
+        except Exception:
+            return None
+        if not isinstance(fsp, str):
+            return None
+        raw_str = fsp
+    elif isinstance(a2l_path, str):
+        raw_str = a2l_path
+    else:
+        return None
+
+    if not raw_str or not raw_str.strip():
+        return None
+    try:
+        raw_str.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        return None
+    if _FW_PATH_CTRL_RE.search(raw_str):
+        return None
+
+    try:
+        p = Path(raw_str)
+        a2l_st = p.stat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(a2l_st.st_mode):
+        return None
+
+    parent = p.parent
+    a2l_name = p.name
+    a2l_stem_lower = p.stem.lower()
+    scan_cap = max(0, _safe_nonneg_int(MAX_SIBLING_SCAN_ENTRIES))
+
+    candidates: list[tuple[bool, int, str, str, Path]] = []
+    try:
+        with os.scandir(parent) as it:
+            for entry in islice(it, scan_cap):
+                name = entry.name
+                if not isinstance(name, str) or name == a2l_name:
+                    continue
+                try:
+                    name.encode("utf-8", errors="strict")
+                except UnicodeEncodeError:
+                    continue
+                if _FW_PATH_CTRL_RE.search(name):
+                    continue
+                try:
+                    is_reg = entry.is_file(follow_symlinks=False)
+                except OSError:
+                    continue
+                if not is_reg:
+                    continue
+                try:
+                    est = entry.stat(follow_symlinks=False)
+                    if os.path.samestat(a2l_st, est):
+                        continue
+                except OSError:
+                    continue
+                entry_path = Path(entry.path)
+                suffix_low = entry_path.suffix.lower()
+                if suffix_low not in SUPPORTED_FIRMWARE_EXTENSIONS:
+                    continue
+                stem_low = entry_path.stem.lower()
+                ext_rank = _FW_EXT_RANK.get(suffix_low, 99)
+                candidates.append(
+                    (stem_low != a2l_stem_lower, ext_rank, name.lower(), name, entry_path)
+                )
+    except OSError:
+        return None
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+    return candidates[0][4]
+
+
 def render_modal_header(
     report: A2LReport | None,
     filename: str,
@@ -347,6 +506,8 @@ def render_modal_header(
     pal: Mapping[str, str] | None,
     *,
     export_open: bool = False,
+    pair_open: bool = False,
+    paired: bool = False,
 ) -> Text:
     """Render the single-line modal header reserving right-side budget for action hints."""
     w = _clamp_width(width)
@@ -388,9 +549,14 @@ def render_modal_header(
         line.pad(on_bg.strip())
         return line.build()
 
+    show_pair_btn = w >= 64
+    hint_pair = "[B Pair]"
     hint_export = "[E Export]"
     hint_close = "[Esc Close]"
-    right_budget = 1 + cell_len(hint_export) + 1 + cell_len(hint_close) + 1
+    if show_pair_btn:
+        right_budget = 1 + cell_len(hint_pair) + 1 + cell_len(hint_export) + 1 + cell_len(hint_close) + 1
+    else:
+        right_budget = 1 + cell_len(hint_export) + 1 + cell_len(hint_close) + 1
     mid_budget = max(0, w - pill_w - right_budget)
 
     line.add(pill_text, f"bold {p['ground']} on {p['accent']}")
@@ -415,6 +581,14 @@ def render_modal_header(
         line.add(" " * pad_needed, on_bg.strip())
 
     line.add(" ", on_bg.strip())
+    if show_pair_btn:
+        if pair_open:
+            line.add(hint_pair, f"bold {p['ground']} on {p['accent']}")
+        elif paired:
+            line.add(hint_pair, f"bold {p['ready']}{on_bg}")
+        else:
+            line.add(hint_pair, f"bold {p['source']}{on_bg}")
+        line.add(" ", on_bg.strip())
     if export_open:
         line.add(hint_export, f"bold {p['ground']} on {p['accent']}")
     else:
@@ -515,6 +689,17 @@ def build_kpi_strip(
     row2.add(f"?{unm_count} UNMAP", unm_style)
     row2.add("  ", on_bg.strip())
     row2.add(f"○{orphan_count} orphans", orp_style)
+    fw = getattr(report, "firmware", None)
+    if fw is not None:
+        fw_fmt = _fw_fmt_label(getattr(fw, "firmware_format", None))
+        fw_mapped = _safe_nonneg_int(getattr(fw, "mapped_symbols", 0))
+        fw_partial = _safe_nonneg_int(getattr(fw, "partial_symbols", 0))
+        fw_missing = _safe_nonneg_int(getattr(fw, "missing_symbols", 0))
+        fw_addr = fw_mapped + fw_partial + fw_missing
+        fw_cov = max(0.0, min(100.0, _safe_finite_float(getattr(fw, "coverage_pct", 0.0), 0.0)))
+        fw_col = p["ready"] if fw_cov >= 80.0 else (p["warn"] if fw_cov > 0.0 else p["alert"])
+        row2.add(" · ", sep_style)
+        row2.add(f"{fw_fmt} {fw_mapped}/{fw_addr} ({fw_cov:.1f}%)", f"bold {fw_col}{on_bg}")
     row2.add(" · ", sep_style)
     row2.add(xcp_label, f"{p['ready'] if has_xcp else p['dim']}{on_bg}")
     row2.add(" · ", sep_style)
@@ -897,6 +1082,7 @@ def render_param_card(
     pal: Mapping[str, str] | None,
     *,
     max_snippet_lines: int = 8,
+    sym_value: Any | None = None,
 ) -> list[Text]:
     """Render an expanded parameter record and sanitized raw A2L snippet."""
     w = _clamp_width(width)
@@ -926,6 +1112,56 @@ def render_param_card(
     r1.add("Seg: ", p["dim"])
     r1.add(_clean(sym.segment_name) or _clean(sym.memory_region) or "UNMAPPED", p["source"])
     lines.append(r1.build())
+
+    # Optional Live Firmware Value row directly below Row 1 (strictly budget-capped)
+    if sym_value is not None:
+        st_up = _clean(getattr(sym_value, "status", "")).strip().upper() or "UNKNOWN"
+        erased_ff = bool(getattr(sym_value, "erased_ff", False))
+        present_b = _safe_nonneg_int(getattr(sym_value, "present_bytes", 0))
+        expected_b = _safe_nonneg_int(getattr(sym_value, "expected_bytes", 0))
+        disp_clean = _clean(getattr(sym_value, "display_value", "")).strip() or "—"
+        raw_clean = _clean(getattr(sym_value, "raw_hex", "")).strip()
+
+        if st_up == "MAPPED":
+            st_col = p["warn"] if erased_ff else p["ready"]
+            val_style = f"bold {p['warn']}" if erased_ff else f"bold {p['ready']}"
+        elif st_up == "PARTIAL":
+            st_col = p["warn"]
+            val_style = p["warn"]
+        elif st_up == "MISSING":
+            st_col = p["alert"]
+            val_style = p["dim"]
+        else:
+            st_col = p["dim"]
+            val_style = p["dim"]
+
+        fw_val_txt = f"{st_up} ({present_b}/{expected_b}B)"
+        prefix_w = cell_len(" Value: ")
+        fw_total_w = cell_len(" · ") + cell_len("FW: ") + cell_len(fw_val_txt)
+        raw_prefix_w = cell_len(" · ") + cell_len("Raw: ")
+        avail_after_fw = w - prefix_w - fw_total_w
+
+        rv = _Line(w)
+        rv.add(" Value: ", p["dim"])
+        if raw_clean and avail_after_fw >= raw_prefix_w + 10:
+            raw_min_cap = min(cell_len(raw_clean), max(6, min(24, avail_after_fw // 3)))
+            val_cap = max(4, avail_after_fw - raw_prefix_w - raw_min_cap)
+            rv.add(clip_text(disp_clean, val_cap), val_style)
+            rv.add(" · ", p["track"])
+            rv.add("FW: ", p["dim"])
+            rv.add(fw_val_txt, f"bold {st_col}")
+            rem_for_raw = rv.remaining - raw_prefix_w
+            if rem_for_raw >= 4:
+                rv.add(" · ", p["track"])
+                rv.add("Raw: ", p["dim"])
+                rv.add(clip_text(raw_clean, rem_for_raw), p["ink"])
+        else:
+            val_cap = max(1, avail_after_fw)
+            rv.add(clip_text(disp_clean, val_cap), val_style)
+            rv.add(" · ", p["track"])
+            rv.add("FW: ", p["dim"])
+            rv.add(fw_val_txt, f"bold {st_col}")
+        lines.append(rv.build())
 
     # Row 2: COMPU_METHOD, RECORD_LAYOUT, Unit
     r2 = _Line(w)
@@ -1208,6 +1444,7 @@ def _render_symbols_view(
     cursor_idx: int,
     active_sym: SymbolReport | None,
     focused: bool,
+    active_sym_index: int | None = None,
 ) -> tuple[list[Text], int]:
     norm_filter = sym_filter.strip().upper() if isinstance(sym_filter, str) else "ALL"
     if norm_filter not in SYMBOL_FILTERS:
@@ -1259,8 +1496,17 @@ def _render_symbols_view(
             lines.append(empty2.build())
         if active_sym is not None and len(lines) < h:
             rem_card = h - len(lines)
-            snip_cap = max(0, min(8, rem_card - 6))
-            lines.extend(render_param_card(active_sym, w, p, max_snippet_lines=snip_cap))
+            sv = _resolve_symbol_value(report, active_sym, active_sym_index)
+            snip_cap = max(0, min(8, rem_card - (7 if sv is not None else 6)))
+            lines.extend(
+                render_param_card(
+                    active_sym,
+                    w,
+                    p,
+                    max_snippet_lines=snip_cap,
+                    sym_value=sv,
+                )
+            )
         return (lines[:h], 0)
 
     chosen_sym = active_sym if active_sym is not None else matched[sel]
@@ -1329,8 +1575,15 @@ def _render_symbols_view(
 
     if card_budget > 0 and len(lines) < h:
         avail_card = h - len(lines)
-        snip_lines = max(0, min(8, avail_card - 6))
-        card = render_param_card(chosen_sym, w, p, max_snippet_lines=snip_lines)
+        sv = _resolve_symbol_value(report, chosen_sym, active_sym_index)
+        snip_lines = max(0, min(8, avail_card - (7 if sv is not None else 6)))
+        card = render_param_card(
+            chosen_sym,
+            w,
+            p,
+            max_snippet_lines=snip_lines,
+            sym_value=sv,
+        )
         lines.extend(card[:avail_card])
 
     return (lines[:h], total)
@@ -1717,6 +1970,7 @@ def render_center_view(
     cursor_idx: int = 0,
     active_sym: SymbolReport | None = None,
     focused: bool = False,
+    active_sym_index: int | None = None,
 ) -> tuple[list[Text], int]:
     """Render the O(height) viewport-windowed center view for the selected section."""
     w = _clamp_width(width)
@@ -1742,6 +1996,7 @@ def render_center_view(
             cursor_idx,
             active_sym,
             focused,
+            active_sym_index=active_sym_index,
         )
     if sec == "compu":
         return _render_compu_view(report, w, h, p, cursor_idx, focused)
@@ -1757,6 +2012,8 @@ def render_right_crossrefs(
     active_sym: SymbolReport | None,
     width: int,
     pal: Mapping[str, str] | None,
+    *,
+    active_sym_index: int | None = None,
 ) -> list[Text]:
     """Render the right Cross-Refs dock bounded to ``width`` cells and ``<= 48`` lines."""
     w = _clamp_width(width)
@@ -1810,6 +2067,56 @@ def render_right_crossrefs(
     sh2.add(" · ", p["track"])
     sh2.add(_clean(active_sym.kind) or "-", p["dim"])
     lines.append(sh2.build())
+
+    # Compact FIRMWARE VALUE section directly under active symbol header when paired
+    fw = getattr(report, "firmware", None)
+    if fw is not None and len(lines) < body_limit - 1:
+        fw_fmt = _fw_fmt_label(getattr(fw, "firmware_format", None))
+        lines.append(panel_rule("FIRMWARE VALUE", w, p, right=fw_fmt))
+        sv = _resolve_symbol_value(report, active_sym, active_sym_index)
+        if sv is None:
+            if len(lines) < body_limit:
+                fv0 = _Line(w)
+                fv0.add(" (no firmware entry)", p["dim"])
+                lines.append(fv0.build())
+        else:
+            st_up = _clean(getattr(sv, "status", "")).strip().upper() or "UNKNOWN"
+            erased_ff = bool(getattr(sv, "erased_ff", False))
+            present_b = _safe_nonneg_int(getattr(sv, "present_bytes", 0))
+            expected_b = _safe_nonneg_int(getattr(sv, "expected_bytes", 0))
+            disp_clean = _clean(getattr(sv, "display_value", "")).strip() or "—"
+            raw_clean = _clean(getattr(sv, "raw_hex", "")).strip()
+
+            if st_up == "MAPPED":
+                st_col = p["warn"] if erased_ff else p["ready"]
+                val_style = f"bold {p['warn']}" if erased_ff else f"bold {p['ready']}"
+            elif st_up == "PARTIAL":
+                st_col = p["warn"]
+                val_style = p["warn"]
+            elif st_up == "MISSING":
+                st_col = p["alert"]
+                val_style = p["dim"]
+            else:
+                st_col = p["dim"]
+                val_style = p["dim"]
+
+            if len(lines) < body_limit:
+                fv1 = _Line(w)
+                fv1.add(" " + st_up, f"bold {st_col}")
+                fv1.add(f" ({present_b}/{expected_b}B)", p["dim"])
+                if erased_ff and fv1.remaining >= 6:
+                    fv1.add(" 0xFF", f"bold {p['warn']}")
+                lines.append(fv1.build())
+            if len(lines) < body_limit:
+                fv2 = _Line(w)
+                fv2.add(" Val: ", p["dim"])
+                fv2.add(disp_clean, val_style)
+                lines.append(fv2.build())
+            if raw_clean and len(lines) < body_limit:
+                fv3 = _Line(w)
+                fv3.add(" Raw: ", p["dim"])
+                fv3.add(raw_clean, p["ink"])
+                lines.append(fv3.build())
 
     # COMPU_METHOD cross-reference
     lines.append(panel_rule("COMPU_METHOD", w, p))
@@ -1964,8 +2271,28 @@ def header_hit_action(line_plain: str, col_x: int) -> str | None:
     if line_cells < 54 or col_x >= line_cells:
         return None
     trimmed = line_plain.rstrip(" ")
+    pair_tok = "[B Pair]"
     export_tok = "[E Export]"
     close_tok = "[Esc Close]"
+
+    if line_cells >= 64:
+        full_cluster = f"{pair_tok} {export_tok} {close_tok}"
+        if trimmed.endswith(" " + full_cluster):
+            cluster_pos = len(trimmed) - len(full_cluster)
+            pair_start = cell_len(trimmed[:cluster_pos])
+            pair_end = pair_start + cell_len(pair_tok)
+            if pair_start <= col_x < pair_end:
+                return "pair"
+            export_start = pair_end + 1
+            export_end = export_start + cell_len(export_tok)
+            if export_start <= col_x < export_end:
+                return "export"
+            close_start = export_end + 1
+            close_end = close_start + cell_len(close_tok)
+            if close_start <= col_x < close_end:
+                return "close"
+            return None
+
     cluster = f"{export_tok} {close_tok}"
     if not trimmed.endswith(" " + cluster):
         return None
@@ -1979,6 +2306,133 @@ def header_hit_action(line_plain: str, col_x: int) -> str | None:
     if close_start <= col_x < close_end:
         return "close"
     return None
+
+
+def pair_bar_hit_action(line_plain: str, col_x: int) -> tuple[str, str] | None:
+    """Resolve a mouse click column on line 0 of the Pair Bar to ``(kind, arg)``."""
+    if not isinstance(line_plain, str) or isinstance(col_x, bool) or not isinstance(col_x, int) or col_x < 0:
+        return None
+    line_cells = cell_len(line_plain)
+    if col_x >= line_cells:
+        return None
+    targets: tuple[tuple[str, tuple[str, str]], ...] = (
+        ("[A] Apply", ("apply", "")),
+        ("[P] Path", ("path", "")),
+        ("[U] Unpair", ("unpair", "")),
+        ("[Esc] Close", ("close", "")),
+    )
+    for token, action in targets:
+        pos = line_plain.find(token)
+        if pos < 0:
+            continue
+        tok_start = cell_len(line_plain[:pos])
+        start = max(0, tok_start - 1)
+        end = min(line_cells, tok_start + cell_len(token) + 1)
+        if start <= col_x < end:
+            return action
+    return None
+
+
+def render_pair_bar(
+    target_path: str,
+    paired_summary: Any | None,
+    status_msg: str,
+    status_kind: str,
+    width: int,
+    pal: Mapping[str, str] | None,
+    *,
+    path_editing: bool = False,
+) -> list[Text]:
+    """Render the 2-line Option-B non-blocking slide-down firmware pair bar chrome."""
+    w = _clamp_width(width)
+    p = resolve_palette(pal)
+    bg = p["elevated"]
+    on_bg = f" on {bg}"
+
+    sk = status_kind.strip().lower() if isinstance(status_kind, str) else "idle"
+    if sk not in _VALID_STATUS_KINDS:
+        sk = "idle"
+
+    is_paired = paired_summary is not None
+    fmt_lbl = "FW"
+    mapped = 0
+    addr = 0
+    cov = 0.0
+    if is_paired:
+        fmt_lbl = _fw_fmt_label(getattr(paired_summary, "firmware_format", None))
+        mapped = _safe_nonneg_int(getattr(paired_summary, "mapped_symbols", 0))
+        partial = _safe_nonneg_int(getattr(paired_summary, "partial_symbols", 0))
+        missing = _safe_nonneg_int(getattr(paired_summary, "missing_symbols", 0))
+        addr = mapped + partial + missing
+        cov = max(0.0, min(100.0, _safe_finite_float(getattr(paired_summary, "coverage_pct", 0.0), 0.0)))
+
+    # Line 1: PAIR badge + 2-space-separated disjoint clickable pills + optional paired summary
+    l1 = _Line(w, base_style=f"{p['ink']}{on_bg}")
+    badge_bg = p["ready"] if is_paired else p["source"]
+    l1.add(" PAIR ", f"bold {p['ground']} on {badge_bg}")
+    l1.add(" ", on_bg.strip())
+    l1.add("[A] Apply", f"bold {p['ready']}{on_bg}")
+    l1.add("  ", on_bg.strip())
+    l1.add("[P] Path", f"bold {p['source']}{on_bg}")
+    l1.add("  ", on_bg.strip())
+    l1.add("[U] Unpair", f"bold {p['warn']}{on_bg}" if is_paired else f"{p['dim']}{on_bg}")
+    l1.add("  ", on_bg.strip())
+    l1.add("[Esc] Close", f"{p['dim']}{on_bg}")
+
+    if is_paired:
+        cov_col = p["ready"] if cov >= 80.0 else (p["warn"] if cov > 0.0 else p["alert"])
+        paired_badge = f"{fmt_lbl} {mapped}/{addr}"
+        if l1.remaining >= 3 + cell_len(paired_badge):
+            l1.add(" · ", f"{p['track']}{on_bg}")
+            l1.add(paired_badge, f"bold {cov_col}{on_bg}")
+    l1.pad(on_bg.strip())
+
+    # Line 2: prioritize OK/ERR feedback, then EDIT PATH cue, then paired stats, then idle path hint
+    l2 = _Line(w, base_style=f"{p['ink']}{on_bg}")
+    status_clean = _clean(status_msg).strip()
+    path_clean = _clean(target_path).strip() or "(none)"
+
+    if status_clean:
+        if sk == "ok":
+            l2.add(" OK ", f"bold {p['ground']} on {p['ready']}")
+            l2.add(" ", on_bg.strip())
+            st_style = f"bold {p['ready']}{on_bg}"
+        elif sk == "error":
+            l2.add(" ERR ", f"bold {p['ground']} on {p['alert']}")
+            l2.add(" ", on_bg.strip())
+            st_style = f"bold {p['alert']}{on_bg}"
+        else:
+            l2.add(" ", on_bg.strip())
+            st_style = f"{p['dim']}{on_bg}"
+        l2.add(status_clean, st_style)
+        if l2.remaining >= 10:
+            l2.add(" · ", f"{p['track']}{on_bg}")
+            l2.add(path_clean, f"{p['dim']}{on_bg}")
+    elif path_editing:
+        l2.add(" EDIT PATH ", f"bold {p['ground']} on {p['source']}")
+        l2.add(" Enter=Apply · click pills above · Esc=Close · ", f"{p['dim']}{on_bg}")
+        l2.add(path_clean, f"{p['ink']}{on_bg}")
+    elif is_paired:
+        cov_col = p["ready"] if cov >= 80.0 else (p["warn"] if cov > 0.0 else p["alert"])
+        fw_fname = _clean(getattr(paired_summary, "firmware_filename", "")).strip() or path_clean
+        l2.add(" Paired: ", f"{p['dim']}{on_bg}")
+        l2.add(f"{fmt_lbl} {mapped}/{addr} ({cov:.1f}%)", f"bold {cov_col}{on_bg}")
+        if l2.remaining >= 6:
+            l2.add(" · ", f"{p['track']}{on_bg}")
+            l2.add(fw_fname, f"{p['ink']}{on_bg}")
+    else:
+        l2.add(" Firmware: ", f"{p['dim']}{on_bg}")
+        hint = " · [A] Apply · [P] Path · S19/HEX"
+        hint_w = cell_len(hint)
+        if l2.remaining > hint_w + 14:
+            path_cap = l2.remaining - hint_w
+            l2.add(clip_text(path_clean, path_cap), f"{p['ink']}{on_bg}")
+            l2.add(hint, f"{p['dim']}{on_bg}")
+        else:
+            l2.add(path_clean, f"{p['ink']}{on_bg}")
+    l2.pad(on_bg.strip())
+
+    return [l1.build(), l2.build()]
 
 
 def export_bar_hit_action(line_plain: str, col_x: int) -> tuple[str, str] | None:
@@ -2105,6 +2559,9 @@ def render_status_footer(
     export_open: bool,
     width: int,
     pal: Mapping[str, str] | None,
+    *,
+    pair_open: bool = False,
+    paired_label: str = "",
 ) -> Text:
     """Render the single non-wrapping status footer line with unshifted lowercase hints."""
     w = _clamp_width(width)
@@ -2120,8 +2577,13 @@ def render_status_footer(
     if flt not in SYMBOL_FILTERS:
         flt = "ALL"
     q_clean = _clean(search_query).strip()
+    paired_clean = (
+        clip_text(_clean(paired_label).strip(), 8)
+        if isinstance(paired_label, str) and paired_label.strip()
+        else ""
+    )
 
-    hints = "[Tab] Pane [j/k] Move [f] Filter [/] Search [e] Export [Esc] Close"
+    hints = "[Tab] Pane [j/k] Move [f] Filter [/] Search [b] Pair [e] Export [Esc] Close"
     hints_w = cell_len(hints)
 
     line = _Line(w, base_style=f"{p['ink']}{on_bg}")
@@ -2141,12 +2603,22 @@ def render_status_footer(
         line.add(" · ", f"{p['track']}{on_bg}")
         line.add("EXPORT", f"bold {p['accent']}{on_bg}")
 
+    if pair_open:
+        line.add(" · ", f"{p['track']}{on_bg}")
+        line.add("PAIR", f"bold {p['accent']}{on_bg}")
+    elif paired_clean:
+        line.add(" · ", f"{p['track']}{on_bg}")
+        line.add(paired_clean, f"bold {p['ready']}{on_bg}")
+
     if line.remaining >= hints_w + 2:
         gap = line.remaining - hints_w - 1
         if gap > 0:
             line.add(" " * gap, on_bg.strip())
         line.add(hints, f"{p['dim']}{on_bg}")
         line.add(" ", on_bg.strip())
+    elif line.remaining >= 28:
+        line.add(" · ", f"{p['track']}{on_bg}")
+        line.add("[b] Pair [e] Export [Esc]", f"{p['dim']}{on_bg}")
     elif line.remaining >= 14:
         line.add(" · ", f"{p['track']}{on_bg}")
         line.add("[e] Export [Esc]", f"{p['dim']}{on_bg}")
