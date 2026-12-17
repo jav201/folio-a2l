@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import csv
 import io
 import json
@@ -26,6 +27,7 @@ from .model import (
 
 __all__ = [
     "CSV_HEADERS",
+    "CSV_PAIRED_HEADERS",
     "FORMULA_TRIGGER_PREFIXES",
     "SUPPORTED_EXPORT_FORMATS",
     "atomic_write_text",
@@ -58,6 +60,7 @@ CSV_HEADERS: tuple[str, ...] = (
     "functions",
     "issues",
 )
+CSV_PAIRED_HEADERS: tuple[str, ...] = CSV_HEADERS + ("fw_status", "raw_hex", "physical_value")
 FORMULA_TRIGGER_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@", "\t", "\r", "\n")
 
 _FORMULA_AFTER_WS_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@")
@@ -237,7 +240,13 @@ def _md_inline(raw: object, *, max_len: int | None = None) -> str:
         text = raw
     else:
         text = str(raw)
-    text = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    text = (
+        text.replace("\r\n", " ")
+        .replace("\r", " ")
+        .replace("\n", " ")
+        .replace("\u2028", " ")
+        .replace("\u2029", " ")
+    )
     return sanitize_text(text, max_len=max_len, multiline=False)
 
 
@@ -245,6 +254,99 @@ def _md_cell(raw: object, *, max_len: int | None = None) -> str:
     """Sanitize and escape arbitrary text for placement in a GFM table cell."""
     text = _md_inline(raw, max_len=max_len)
     return text.replace("\\", "\\\\").replace("|", "\\|")
+
+
+def _fw_get(obj: Any, key: str, default: Any = None) -> Any:
+    """Read a field from a firmware dataclass/object or Mapping without mutating it."""
+    if isinstance(obj, Mapping):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+def _fw_str(obj: Any, key: str) -> str:
+    """Extract a string field from a firmware object or Mapping, mapping None to ''."""
+    if obj is None:
+        return ""
+    val = _fw_get(obj, key, None)
+    if val is None:
+        return ""
+    if isinstance(val, str):
+        return val
+    return str(val)
+
+
+def _safe_nonneg_int(val: Any) -> int:
+    """Coerce a non-negative integer (or finite non-negative float), else 0."""
+    if isinstance(val, bool):
+        return 0
+    if isinstance(val, int):
+        return val if val >= 0 else 0
+    if isinstance(val, float):
+        if math.isfinite(val) and val >= 0.0:
+            return int(val)
+        return 0
+    return 0
+
+
+def _safe_hex(val: Any) -> str:
+    """Format a non-negative integer address as 8-digit uppercase hex, or '-' otherwise."""
+    if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+        return f"0x{val:08X}"
+    return "-"
+
+
+def _safe_pct(val: Any) -> float:
+    """Coerce a finite percentage value clamped to [0.0, 100.0], defaulting to 0.0."""
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return 0.0
+    try:
+        fval = float(val)
+    except OverflowError:
+        return 0.0
+    if not math.isfinite(fval):
+        return 0.0
+    if fval <= 0.0:
+        return 0.0
+    if fval >= 100.0:
+        return 100.0
+    return fval
+
+
+def _fw_fmt_label(fmt: Any) -> str:
+    """Normalize firmware format token to S19, HEX, or a short uppercase label."""
+    if not isinstance(fmt, str):
+        return "FW"
+    cleaned = _md_inline(fmt).strip()
+    if not cleaned:
+        return "FW"
+    lowered = cleaned.lower()
+    if lowered == "srec":
+        return "S19"
+    if lowered == "ihex":
+        return "HEX"
+    short = cleaned.upper()[:16].strip()
+    return short or "FW"
+
+
+def _lookup_fw_value(fw: Any, idx: int, name: str) -> Any | None:
+    """Resolve the paired firmware value entry for symbol ``(idx, name)`` safely."""
+    if fw is None:
+        return None
+    value_for = getattr(fw, "value_for", None)
+    if callable(value_for):
+        try:
+            return value_for(idx, name)
+        except (TypeError, ValueError):
+            pass
+    dup_map = _fw_get(fw, "duplicate_symbol_values", None)
+    if isinstance(dup_map, Mapping):
+        dup = dup_map.get(str(idx))
+        if dup is not None and _fw_get(dup, "name", None) == name:
+            return dup
+    sym_map = _fw_get(fw, "symbol_values", None)
+    if isinstance(sym_map, Mapping):
+        return sym_map.get(name)
+    return None
 
 
 def _fmt_hex(value: int | None, *, empty: str = "-") -> str:
@@ -321,6 +423,65 @@ def _append_ecu_identity(lines: list[str], report: A2LReport) -> None:
         ("Audit Findings", str(len(report.findings))),
     ]
     lines.extend(_md_table(("Field", "Value"), identity_rows))
+    lines.append("")
+
+
+def _append_firmware_summary(lines: list[str], fw: Any) -> None:
+    lines.append("## Paired Firmware Summary")
+    lines.append("")
+
+    fw_filename = _md_cell(_fw_str(fw, "firmware_filename")) or "-"
+    fw_format = _md_cell(_fw_fmt_label(_fw_get(fw, "firmware_format", "")))
+    size_bytes = _safe_nonneg_int(_fw_get(fw, "size_bytes", 0))
+    total_data_bytes = _safe_nonneg_int(_fw_get(fw, "total_data_bytes", 0))
+    segment_count = _safe_nonneg_int(_fw_get(fw, "segment_count", 0))
+
+    min_hex = _safe_hex(_fw_get(fw, "min_address", None))
+    max_hex = _safe_hex(_fw_get(fw, "max_address", None))
+    addr_range = f"{min_hex} .. {max_hex}" if (min_hex != "-" and max_hex != "-") else "-"
+    start_addr = _safe_hex(_fw_get(fw, "start_address", None))
+
+    header_cell = _md_cell(_fw_str(fw, "header"))
+
+    mapped = _safe_nonneg_int(_fw_get(fw, "mapped_symbols", 0))
+    partial = _safe_nonneg_int(_fw_get(fw, "partial_symbols", 0))
+    missing = _safe_nonneg_int(_fw_get(fw, "missing_symbols", 0))
+    no_addr = _safe_nonneg_int(_fw_get(fw, "no_addr_symbols", 0))
+    addr = mapped + partial + missing
+    cov = _safe_pct(_fw_get(fw, "coverage_pct", 0.0))
+
+    erased = _safe_nonneg_int(_fw_get(fw, "erased_ff_symbols", 0))
+    decoded = _safe_nonneg_int(_fw_get(fw, "decoded_symbols", 0))
+    overlaps = _safe_nonneg_int(_fw_get(fw, "overlap_count", 0))
+    cs_errs = _safe_nonneg_int(_fw_get(fw, "checksum_errors", 0))
+    warnings_raw = _fw_get(fw, "warnings", ())
+    warn_count = len(warnings_raw) if isinstance(warnings_raw, (list, tuple)) else 0
+
+    fw_rows: list[tuple[str, str]] = [
+        ("Firmware File", fw_filename),
+        ("Format", fw_format),
+        ("File Size", f"{size_bytes:,} bytes"),
+        ("Data Bytes", f"{total_data_bytes:,} bytes"),
+        ("Segments", str(segment_count)),
+        ("Address Range", addr_range),
+        ("Start Address", start_addr),
+    ]
+    if header_cell.strip():
+        fw_rows.append(("S0 Header", header_cell))
+    fw_rows.extend(
+        [
+            (
+                "Symbol Coverage",
+                f"{mapped}/{addr} mapped ({cov:.1f}%), {partial} partial, {missing} missing, {no_addr} no-addr",
+            ),
+            ("Erased (0xFF)", str(erased)),
+            ("Decoded Values", str(decoded)),
+            ("Overlaps", str(overlaps)),
+            ("Checksum Errors", str(cs_errs)),
+            ("Warnings", str(warn_count)),
+        ]
+    )
+    lines.extend(_md_table(("Property", "Value"), fw_rows))
     lines.append("")
 
 
@@ -489,57 +650,66 @@ def _append_symbols_table(lines: list[str], report: A2LReport) -> None:
         lines.append("")
         return
 
+    fw = getattr(report, "firmware", None)
     sym_rows: list[tuple[str, ...]] = []
     sym: SymbolReport
-    for sym in report.symbols:
+    for idx, sym in enumerate(report.symbols):
         if sym.lower_limit or sym.upper_limit:
             limits = f"[{sym.lower_limit}, {sym.upper_limit}]"
         else:
             limits = "-"
-        sym_rows.append(
-            (
-                _md_cell(sym.name),
-                _md_cell(sym.section),
-                _md_cell(sym.kind),
-                _fmt_hex(sym.address),
-                _fmt_int(sym.length),
-                _md_cell(sym.datatype),
-                _md_cell(sym.segment_name or "-"),
-                _md_cell(sym.memory_region or "-"),
-                _md_cell(sym.compu_method or "-"),
-                _md_cell(sym.record_layout or "-"),
-                _md_cell(sym.unit or "-"),
-                _md_cell(limits),
-                _md_cell(", ".join(sym.groups) or "-"),
-                _md_cell(", ".join(sym.functions) or "-"),
-                _md_cell(", ".join(sym.issue_codes) or "-"),
-                _md_cell(sym.description or "-"),
+        row: tuple[str, ...] = (
+            _md_cell(sym.name),
+            _md_cell(sym.section),
+            _md_cell(sym.kind),
+            _fmt_hex(sym.address),
+            _fmt_int(sym.length),
+            _md_cell(sym.datatype),
+            _md_cell(sym.segment_name or "-"),
+            _md_cell(sym.memory_region or "-"),
+            _md_cell(sym.compu_method or "-"),
+            _md_cell(sym.record_layout or "-"),
+            _md_cell(sym.unit or "-"),
+            _md_cell(limits),
+            _md_cell(", ".join(sym.groups) or "-"),
+            _md_cell(", ".join(sym.functions) or "-"),
+            _md_cell(", ".join(sym.issue_codes) or "-"),
+            _md_cell(sym.description or "-"),
+        )
+        if fw is not None:
+            sv = _lookup_fw_value(fw, idx, sym.name)
+            status = _fw_str(sv, "status")
+            display_val = _fw_str(sv, "display_value")
+            raw_hex = _fw_str(sv, "raw_hex")
+            row = row + (
+                _md_cell(status) or "-",
+                _md_cell(display_val) or "-",
+                _md_cell(raw_hex) or "-",
             )
-        )
+        sym_rows.append(row)
 
-    lines.extend(
-        _md_table(
-            (
-                "Name",
-                "Section",
-                "Kind",
-                "Address",
-                "Length",
-                "Datatype",
-                "Segment",
-                "Region",
-                "Compu Method",
-                "Record Layout",
-                "Unit",
-                "Limits",
-                "Groups",
-                "Functions",
-                "Issues",
-                "Description",
-            ),
-            sym_rows,
-        )
+    headers: tuple[str, ...] = (
+        "Name",
+        "Section",
+        "Kind",
+        "Address",
+        "Length",
+        "Datatype",
+        "Segment",
+        "Region",
+        "Compu Method",
+        "Record Layout",
+        "Unit",
+        "Limits",
+        "Groups",
+        "Functions",
+        "Issues",
+        "Description",
     )
+    if fw is not None:
+        headers = headers + ("FW Status", "Value", "Raw Hex")
+
+    lines.extend(_md_table(headers, sym_rows))
     lines.append("")
 
 
@@ -755,11 +925,15 @@ def _append_audit_findings(lines: list[str], report: A2LReport) -> None:
 def render_markdown_report(report: A2LReport) -> str:
     """Render an ``A2LReport`` into a structured UTF-8 Markdown document.
 
-    Treats ``report`` as strictly read-only and escapes backslashes and pipes
-    in all table cells so no A2L-sourced text can break GFM tables.
+    Treats ``report`` as strictly read-only and escapes backslashes, pipes,
+    and Unicode line separators in all table cells so no A2L- or firmware-sourced
+    text can break GFM tables.
     """
     lines: list[str] = []
     _append_ecu_identity(lines, report)
+    fw = getattr(report, "firmware", None)
+    if fw is not None:
+        _append_firmware_summary(lines, fw)
     _append_mod_common_and_par(lines, report)
     _append_memory_segments(lines, report)
     _append_symbol_breakdown(lines, report)
@@ -802,41 +976,54 @@ def _neutralize_csv_cell(raw: object, *, allow_numeric_limit: bool = False) -> s
 def render_csv_symbols(report: A2LReport) -> str:
     """Render symbols from ``report`` into RFC 4180 CRLF-terminated UTF-8 CSV.
 
-    Emits the exact 16-column ``CSV_HEADERS`` row and neutralizes spreadsheet
-    formula triggers across all cells while preserving finite signed numeric
-    strings in ``lower_limit`` and ``upper_limit``.
+    Emits the exact 16-column ``CSV_HEADERS`` row when unpaired and the
+    19-column ``CSV_PAIRED_HEADERS`` row when ``report.firmware`` is set,
+    neutralizing spreadsheet formula triggers across all cells while preserving
+    finite signed numeric strings in ``lower_limit``, ``upper_limit``, and
+    paired ``physical_value``.
     """
+    fw = getattr(report, "firmware", None)
     buf = io.StringIO(newline="")
     writer = csv.writer(buf, dialect="excel", lineterminator="\r\n")
-    writer.writerow(CSV_HEADERS)
+    writer.writerow(CSV_PAIRED_HEADERS if fw is not None else CSV_HEADERS)
 
-    for sym in report.symbols:
+    for idx, sym in enumerate(report.symbols):
         address_str = f"0x{sym.address:08X}" if sym.address is not None else ""
         length_str = str(sym.length) if sym.length is not None else ""
         groups_str = ";".join(sym.groups)
         functions_str = ";".join(sym.functions)
         issues_str = ";".join(sym.issue_codes)
 
-        writer.writerow(
-            (
-                _neutralize_csv_cell(sym.name),
-                _neutralize_csv_cell(sym.section),
-                _neutralize_csv_cell(sym.kind),
-                _neutralize_csv_cell(address_str),
-                _neutralize_csv_cell(length_str),
-                _neutralize_csv_cell(sym.datatype),
-                _neutralize_csv_cell(sym.segment_name),
-                _neutralize_csv_cell(sym.memory_region),
-                _neutralize_csv_cell(sym.compu_method),
-                _neutralize_csv_cell(sym.record_layout),
-                _neutralize_csv_cell(sym.unit),
-                _neutralize_csv_cell(sym.lower_limit, allow_numeric_limit=True),
-                _neutralize_csv_cell(sym.upper_limit, allow_numeric_limit=True),
-                _neutralize_csv_cell(groups_str),
-                _neutralize_csv_cell(functions_str),
-                _neutralize_csv_cell(issues_str),
-            )
+        row: tuple[str, ...] = (
+            _neutralize_csv_cell(sym.name),
+            _neutralize_csv_cell(sym.section),
+            _neutralize_csv_cell(sym.kind),
+            _neutralize_csv_cell(address_str),
+            _neutralize_csv_cell(length_str),
+            _neutralize_csv_cell(sym.datatype),
+            _neutralize_csv_cell(sym.segment_name),
+            _neutralize_csv_cell(sym.memory_region),
+            _neutralize_csv_cell(sym.compu_method),
+            _neutralize_csv_cell(sym.record_layout),
+            _neutralize_csv_cell(sym.unit),
+            _neutralize_csv_cell(sym.lower_limit, allow_numeric_limit=True),
+            _neutralize_csv_cell(sym.upper_limit, allow_numeric_limit=True),
+            _neutralize_csv_cell(groups_str),
+            _neutralize_csv_cell(functions_str),
+            _neutralize_csv_cell(issues_str),
         )
+        if fw is not None:
+            sv = _lookup_fw_value(fw, idx, sym.name)
+            sv_status = _fw_str(sv, "status")
+            sv_raw_hex = _fw_str(sv, "raw_hex")
+            sv_display_value = _fw_str(sv, "display_value")
+            row = row + (
+                _neutralize_csv_cell(sv_status),
+                _neutralize_csv_cell(sv_raw_hex),
+                _neutralize_csv_cell(sv_display_value, allow_numeric_limit=True),
+            )
+
+        writer.writerow(row)
 
     return buf.getvalue()
 
