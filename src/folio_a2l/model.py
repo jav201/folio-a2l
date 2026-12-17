@@ -267,6 +267,7 @@ class CompuMethodReport:
     line_end: int
     raw_snippet: str
     module_name: str = ""
+    coeffs: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -374,6 +375,7 @@ class A2LReport:
     total_parse_errors: int = 0
     actionable_overlap_symbols: int = 0
     alias_overlap_symbols: int = 0
+    firmware: Any | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize report into strict RFC 8259 JSON-compatible dicts and lists."""

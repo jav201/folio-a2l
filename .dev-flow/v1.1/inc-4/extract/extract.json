@@ -1,0 +1,2559 @@
+{
+  "marks": [
+    {
+      "name": "audit_a2l_data",
+      "reqs": [
+        "R-FW-006"
+      ],
+      "file": "src/folio_a2l/audit.py",
+      "line": 282,
+      "def": {
+        "qualname": "audit_a2l_data",
+        "line": 283,
+        "params": [
+          {
+            "name": "raw_symbols",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "seg_defs",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "groups",
+            "type": "list[HierarchyNode]",
+            "default": null
+          },
+          {
+            "name": "functions",
+            "type": "list[HierarchyNode]",
+            "default": null
+          },
+          {
+            "name": "sym_groups",
+            "type": "dict[str, list[str]]",
+            "default": null
+          },
+          {
+            "name": "sym_funcs",
+            "type": "dict[str, list[str]]",
+            "default": null
+          },
+          {
+            "name": "compu_methods_raw",
+            "type": "dict[str, dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "record_layouts_raw",
+            "type": "dict[str, dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "parse_errors",
+            "type": "list[tuple[int | None, str]]",
+            "default": null
+          }
+        ],
+        "returns": "tuple[list[MemorySegmentReport], list[dict[str, Any]], list[SymbolReport], list[CompuMethodReport], list[RecordLayoutReport], list[AuditFinding]]"
+      }
+    },
+    {
+      "name": "format_cli_summary",
+      "reqs": [
+        "R-CLI-006"
+      ],
+      "file": "src/folio_a2l/cli.py",
+      "line": 376,
+      "def": {
+        "qualname": "format_cli_summary",
+        "line": 377,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "build_json_summary",
+      "reqs": [
+        "R-CLI-006"
+      ],
+      "file": "src/folio_a2l/cli.py",
+      "line": 461,
+      "def": {
+        "qualname": "build_json_summary",
+        "line": 462,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "dict[str, Any]"
+      }
+    },
+    {
+      "name": "main",
+      "reqs": [
+        "R-CLI-006"
+      ],
+      "file": "src/folio_a2l/cli.py",
+      "line": 657,
+      "def": {
+        "qualname": "main",
+        "line": 658,
+        "params": [
+          {
+            "name": "argv",
+            "type": "Sequence[str] | None",
+            "default": "None"
+          }
+        ],
+        "returns": "int"
+      }
+    },
+    {
+      "name": "parse_firmware_file",
+      "reqs": [
+        "R-FW-001",
+        "R-FW-002",
+        "R-FW-003",
+        "R-FW-004"
+      ],
+      "file": "src/folio_a2l/firmware.py",
+      "line": 929,
+      "def": {
+        "qualname": "parse_firmware_file",
+        "line": 930,
+        "params": [
+          {
+            "name": "path",
+            "type": "object",
+            "default": null
+          },
+          {
+            "name": "max_bytes",
+            "type": "int",
+            "default": "DEFAULT_MAX_FIRMWARE_BYTES"
+          },
+          {
+            "name": "strict_checksum",
+            "type": "bool",
+            "default": "True"
+          }
+        ],
+        "returns": "FirmwareImage"
+      }
+    },
+    {
+      "name": "pair_report_with_firmware",
+      "reqs": [
+        "R-FW-005",
+        "R-FW-006",
+        "R-FW-007"
+      ],
+      "file": "src/folio_a2l/firmware.py",
+      "line": 1860,
+      "def": {
+        "qualname": "pair_report_with_firmware",
+        "line": 1861,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "image",
+            "type": "FirmwareImage",
+            "default": null
+          }
+        ],
+        "returns": "FirmwarePairingSummary"
+      }
+    },
+    {
+      "name": "attach_firmware",
+      "reqs": [
+        "R-FW-008"
+      ],
+      "file": "src/folio_a2l/firmware.py",
+      "line": 1948,
+      "def": {
+        "qualname": "attach_firmware",
+        "line": 1949,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "image",
+            "type": "FirmwareImage",
+            "default": null
+          }
+        ],
+        "returns": "A2LReport"
+      }
+    },
+    {
+      "name": "extract_compu_and_layouts",
+      "reqs": [
+        "R-FW-006"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 933,
+      "def": {
+        "qualname": "extract_compu_and_layouts",
+        "line": 934,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "file_lines",
+            "type": "list[str]",
+            "default": null
+          }
+        ],
+        "returns": "tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]"
+      }
+    },
+    {
+      "name": "discover_sibling_firmware",
+      "reqs": [
+        "R-UI-011"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 418,
+      "def": {
+        "qualname": "discover_sibling_firmware",
+        "line": 419,
+        "params": [
+          {
+            "name": "a2l_path",
+            "type": "object",
+            "default": null
+          }
+        ],
+        "returns": "Path | None"
+      }
+    },
+    {
+      "name": "render_modal_header",
+      "reqs": [
+        "R-UI-011"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 503,
+      "def": {
+        "qualname": "render_modal_header",
+        "line": 504,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport | None",
+            "default": null
+          },
+          {
+            "name": "filename",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "export_open",
+            "type": "bool",
+            "default": "False"
+          },
+          {
+            "name": "pair_open",
+            "type": "bool",
+            "default": "False"
+          },
+          {
+            "name": "paired",
+            "type": "bool",
+            "default": "False"
+          }
+        ],
+        "returns": "Text"
+      }
+    },
+    {
+      "name": "build_kpi_strip",
+      "reqs": [
+        "R-UI-012"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 604,
+      "def": {
+        "qualname": "build_kpi_strip",
+        "line": 605,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          }
+        ],
+        "returns": "list[Text]"
+      }
+    },
+    {
+      "name": "render_param_card",
+      "reqs": [
+        "R-UI-012"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 1082,
+      "def": {
+        "qualname": "render_param_card",
+        "line": 1083,
+        "params": [
+          {
+            "name": "sym",
+            "type": "SymbolReport",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "max_snippet_lines",
+            "type": "int",
+            "default": "8"
+          },
+          {
+            "name": "sym_value",
+            "type": "Any | None",
+            "default": "None"
+          }
+        ],
+        "returns": "list[Text]"
+      }
+    },
+    {
+      "name": "render_center_view",
+      "reqs": [
+        "R-UI-012"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 1963,
+      "def": {
+        "qualname": "render_center_view",
+        "line": 1964,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "section",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "height",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "sym_filter",
+            "type": "str",
+            "default": "'ALL'"
+          },
+          {
+            "name": "search_query",
+            "type": "str",
+            "default": "''"
+          },
+          {
+            "name": "scope_kind",
+            "type": "str",
+            "default": "''"
+          },
+          {
+            "name": "scope_name",
+            "type": "str",
+            "default": "''"
+          },
+          {
+            "name": "cursor_idx",
+            "type": "int",
+            "default": "0"
+          },
+          {
+            "name": "active_sym",
+            "type": "SymbolReport | None",
+            "default": "None"
+          },
+          {
+            "name": "focused",
+            "type": "bool",
+            "default": "False"
+          },
+          {
+            "name": "active_sym_index",
+            "type": "int | None",
+            "default": "None"
+          }
+        ],
+        "returns": "tuple[list[Text], int]"
+      }
+    },
+    {
+      "name": "render_right_crossrefs",
+      "reqs": [
+        "R-UI-012"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 2015,
+      "def": {
+        "qualname": "render_right_crossrefs",
+        "line": 2016,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "active_sym",
+            "type": "SymbolReport | None",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "active_sym_index",
+            "type": "int | None",
+            "default": "None"
+          }
+        ],
+        "returns": "list[Text]"
+      }
+    },
+    {
+      "name": "header_hit_action",
+      "reqs": [
+        "R-UI-011"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 2272,
+      "def": {
+        "qualname": "header_hit_action",
+        "line": 2273,
+        "params": [
+          {
+            "name": "line_plain",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "col_x",
+            "type": "int",
+            "default": null
+          }
+        ],
+        "returns": "str | None"
+      }
+    },
+    {
+      "name": "pair_bar_hit_action",
+      "reqs": [
+        "R-UI-011"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 2318,
+      "def": {
+        "qualname": "pair_bar_hit_action",
+        "line": 2319,
+        "params": [
+          {
+            "name": "line_plain",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "col_x",
+            "type": "int",
+            "default": null
+          }
+        ],
+        "returns": "tuple[str, str] | None"
+      }
+    },
+    {
+      "name": "render_pair_bar",
+      "reqs": [
+        "R-UI-011"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 2344,
+      "def": {
+        "qualname": "render_pair_bar",
+        "line": 2345,
+        "params": [
+          {
+            "name": "target_path",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "paired_summary",
+            "type": "Any | None",
+            "default": null
+          },
+          {
+            "name": "status_msg",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "status_kind",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "path_editing",
+            "type": "bool",
+            "default": "False"
+          }
+        ],
+        "returns": "list[Text]"
+      }
+    },
+    {
+      "name": "export_bar_hit_action",
+      "reqs": [
+        "R-UI-009"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 2447,
+      "def": {
+        "qualname": "export_bar_hit_action",
+        "line": 2448,
+        "params": [
+          {
+            "name": "line_plain",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "col_x",
+            "type": "int",
+            "default": null
+          }
+        ],
+        "returns": "tuple[str, str] | None"
+      }
+    },
+    {
+      "name": "render_export_bar",
+      "reqs": [
+        "R-UI-006",
+        "R-UI-010"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 2476,
+      "def": {
+        "qualname": "render_export_bar",
+        "line": 2477,
+        "params": [
+          {
+            "name": "selected_fmt",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "target_path",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "status_msg",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "status_kind",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "path_editing",
+            "type": "bool",
+            "default": "False"
+          }
+        ],
+        "returns": "list[Text]"
+      }
+    },
+    {
+      "name": "render_status_footer",
+      "reqs": [
+        "R-UI-011",
+        "R-UI-012"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 2565,
+      "def": {
+        "qualname": "render_status_footer",
+        "line": 2566,
+        "params": [
+          {
+            "name": "section",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "focused_pane",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "sym_filter",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "search_query",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "export_open",
+            "type": "bool",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "pair_open",
+            "type": "bool",
+            "default": "False"
+          },
+          {
+            "name": "paired_label",
+            "type": "str",
+            "default": "''"
+          }
+        ],
+        "returns": "Text"
+      }
+    }
+  ],
+  "graph_nodes": [
+    {
+      "name": "header_hit_action",
+      "reqs": [
+        "R-UI-011"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "line_plain",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "col_x",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str | None",
+        "names": [
+          "action"
+        ],
+        "raw": "str | None action"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-603) `header_hit_action(hdr90, cell_len(hdr90[:hdr90.rfind(\"[B Pair]\")]) + 1)` -> `\"pair\"`; spoofed filename `[B Pair].a2l` click on filename cells -> `None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "resolves primary click columns strictly on the rightmost trailing `[B Pair] [E Export] [Esc Close]` (>= 64) or `[E Export] [Esc Close]` (>= 54) cluster, rejecting spoofed filenames and invalid or out-of-bounds coordinates",
+      "volatile": [],
+      "oracle": [],
+      "key": "header_hit_action"
+    },
+    {
+      "name": "export_bar_hit_action",
+      "reqs": [
+        "R-UI-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "line_plain",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "col_x",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[str, str] | None",
+        "names": [
+          "action"
+        ],
+        "raw": "tuple[str, str] | None action"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-402) `export_bar_hit_action(line0, cell_len(line0[:line0.index(\"[M] MD\")]) + 2)` -> `(\"fmt\", \"md\")`; `export_bar_hit_action(line0, cell_len(line0))` -> `None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "resolves a mouse click column on line 0 of the Export Bar using cell_len offsets clamped strictly within `0 <= col_x < cell_len(line_plain)` to `(\"fmt\", \"html\"|\"md\"|\"csv\"|\"json\")`, `(\"write\", \"\")`, `(\"path\", \"\")`, `(\"close\", \"\")`, or None on invalid or out-of-bounds coordinates",
+      "volatile": [],
+      "oracle": [],
+      "key": "export_bar_hit_action"
+    },
+    {
+      "name": "render_export_bar",
+      "reqs": [
+        "R-UI-006",
+        "R-UI-010"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "selected_fmt",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "target_path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "status_msg",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "status_kind",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "path_editing",
+          "default": "False"
+        }
+      ],
+      "out": {
+        "type": "list[Text]",
+        "names": [
+          "lines"
+        ],
+        "raw": "list[Text] lines"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-403) `render_export_bar(\"html\", \"C:\\\\long\\\\\" + \"x\"*90 + \".html\", \"Exported HTML (349.7K) -> out.html\", \"ok\", 90, pal)` -> 2 lines each `cell_len <= 90` with `\"OK\"` and `\"Exported HTML (349.7K) -> out.html\"` intact"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "clamps width, normalizes format/status_kind, renders 2 non-wrapping lines with clickable format/action pills on line 1 and prioritized OK/ERR status badge ahead of long target paths (or EDIT PATH cue when path_editing=True) on line 2",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_export_bar"
+    },
+    {
+      "name": "A2LInspectorScreen",
+      "reqs": [
+        "R-UI-011",
+        "R-UI-012"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_bytes",
+          "default": "67108864"
+        },
+        {
+          "kind": "value",
+          "type": "A2LReport | None",
+          "name": "report",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "firmware_path",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "A2LInspectorScreen",
+        "names": [
+          "screen"
+        ],
+        "raw": "A2LInspectorScreen screen"
+      },
+      "module": "src/folio_a2l/screen.py",
+      "examples": [
+        "(T-611) Pilot pressing `b`, `a` pairs auto-discovered sibling `.hex` showing decoded RPM value in Parameter Card; pressing `u` unpairs preserving selection; dismiss returns `False`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "integrates non-blocking slide-down Pair Bar mutually exclusive with Export Bar without stranding hidden focus, sibling auto-suggest, preloaded paired report unpairing, shared single p/P focus_bar_path binding, keyboard/Enter/primary-click Apply and Unpair, mount error visibility, Escape priority search->pair->export->dismiss, and live decoded values across KPI, Parameter Card, and Cross-Refs",
+      "volatile": [],
+      "oracle": [],
+      "key": "A2LInspectorScreen"
+    },
+    {
+      "name": "FirmwareSegment",
+      "reqs": [
+        "R-FW-001",
+        "R-FW-002",
+        "R-FW-004",
+        "R-FW-005"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "start",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "bytes",
+          "name": "data",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "FirmwareSegment",
+        "names": [
+          "segment"
+        ],
+        "raw": "FirmwareSegment segment"
+      },
+      "module": "src/folio_a2l/firmware.py",
+      "examples": [
+        "(T-501) `FirmwareSegment(start=0x8000, data=b\"\\x01\\x02\\x03\\x04\")` -> `size == 4`, `end == 0x8004`; `FirmwareSegment(start=0xFFFFFFFF, data=b\"\\x01\\x02\")` raises `ValueError`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "immutable validated contiguous firmware address segment rejecting bool/negative start, empty data, or 32-bit overflow and exposing start, data, size, and exclusive end address",
+      "volatile": [],
+      "oracle": [],
+      "key": "FirmwareSegment"
+    },
+    {
+      "name": "FirmwareImage",
+      "reqs": [
+        "R-FW-001",
+        "R-FW-002",
+        "R-FW-005"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "filename",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "fmt",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "size_bytes",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "tuple[FirmwareSegment, ...]",
+          "name": "segments",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "header",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "start_address",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "record_count",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "overlap_count",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "checksum_errors",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "tuple[str, ...]",
+          "name": "warnings",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "FirmwareImage",
+        "names": [
+          "image"
+        ],
+        "raw": "FirmwareImage image"
+      },
+      "module": "src/folio_a2l/firmware.py",
+      "examples": [
+        "(T-502) `img.read_bytes(0x8000, 4)` -> `(b\"\\x01\\x02\\x03\\x04\", 4)`; `img.read_bytes(0x8002, 4)` across gap -> `(None, 2)`; `img.is_erased_ff(0x8100, 4)` -> `True` for `b\"\\xff\"*4`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "immutable parsed firmware image with precomputed O(log S) bisect/prefix tables supporting read_bytes(address, length) and zero-copy is_erased_ff(address, length)",
+      "volatile": [],
+      "oracle": [],
+      "key": "FirmwareImage"
+    },
+    {
+      "name": "SymbolValueReport",
+      "reqs": [
+        "R-FW-005",
+        "R-FW-006",
+        "R-FW-007"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "name",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "status",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "address",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "expected_bytes",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "present_bytes",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "erased_ff",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "raw_hex",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int | float | str | None",
+          "name": "raw_value",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "float | None",
+          "name": "physical_value",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "physical_text",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "unit",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "display_value",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "tuple[str, ...]",
+          "name": "sample_values",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "SymbolValueReport",
+        "names": [
+          "value"
+        ],
+        "raw": "SymbolValueReport value"
+      },
+      "module": "src/folio_a2l/firmware.py",
+      "examples": [
+        "(T-503) `SymbolValueReport` for UWORD raw `4000` with RAT_FUNC `COEFFS 0 4 0 0 0 1` -> `status == \"MAPPED\"`, `raw_value == 4000`, `physical_value == 1000.0`, `display_value == \"1000 rpm\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "immutable per-symbol firmware coverage and finite decoded raw/physical value record with bounded hex preview and U+2028/U+2029-safe display string",
+      "volatile": [],
+      "oracle": [],
+      "key": "SymbolValueReport"
+    },
+    {
+      "name": "FirmwarePairingSummary",
+      "reqs": [
+        "R-FW-005",
+        "R-FW-008"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "firmware_path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "firmware_filename",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "firmware_format",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "size_bytes",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "total_data_bytes",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "segment_count",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "min_address",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "max_address",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "start_address",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "header",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "record_count",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "overlap_count",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "checksum_errors",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "tuple[str, ...]",
+          "name": "warnings",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "mapped_symbols",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "partial_symbols",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "missing_symbols",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "no_addr_symbols",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "erased_ff_symbols",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "decoded_symbols",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "float",
+          "name": "coverage_pct",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, SymbolValueReport]",
+          "name": "symbol_values",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, SymbolValueReport]",
+          "name": "duplicate_symbol_values",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "FirmwarePairingSummary",
+        "names": [
+          "summary"
+        ],
+        "raw": "FirmwarePairingSummary summary"
+      },
+      "module": "src/folio_a2l/firmware.py",
+      "examples": [
+        "(T-504) 2 mapped + 1 missing + 1 no-addr symbols -> `mapped_symbols == 2`, `missing_symbols == 1`, `no_addr_symbols == 1`, `coverage_pct == 66.67`; duplicate symbol at index 3 retrieved via `summary.value_for(3, \"DupSym\")`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "immutable aggregate firmware pairing coverage metrics and per-symbol decoded value mapping with duplicate-symbol index fallback via value_for(index, name)",
+      "volatile": [],
+      "oracle": [],
+      "key": "FirmwarePairingSummary"
+    },
+    {
+      "name": "parse_firmware_file",
+      "reqs": [
+        "R-FW-001",
+        "R-FW-002",
+        "R-FW-003",
+        "R-FW-004"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_bytes",
+          "default": "67108864"
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "strict_checksum",
+          "default": "True"
+        }
+      ],
+      "out": {
+        "type": "FirmwareImage",
+        "names": [
+          "image"
+        ],
+        "raw": "FirmwareImage image"
+      },
+      "module": "src/folio_a2l/firmware.py",
+      "examples": [
+        "(T-505) S3 at `0x00810000` + S0 header + S7 start -> `fmt == \"srec\"`, `segments[0].start == 0x00810000`; IHEX `04` `0081` + `00` `0000` + `01` -> `fmt == \"ihex\"`, `segments[0].start == 0x00810000`; embedded whitespace hex or bad checksum raises `ValueError`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "validates path, strict_checksum, and regular-file bounds pre- and post-open via Path.open(\"rb\") + fstat + bounded read, strips optional UTF-8 BOM, auto-detects S-record or Intel HEX, enforces strict ASCII hex without whitespace, exact byte counts, checksums, decoded payload/segment/32-bit caps, and O(N log N + B) merging with capped warnings",
+      "volatile": [],
+      "oracle": [],
+      "key": "parse_firmware_file"
+    },
+    {
+      "name": "pair_report_with_firmware",
+      "reqs": [
+        "R-FW-005",
+        "R-FW-006",
+        "R-FW-007"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "FirmwareImage",
+          "name": "image",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "FirmwarePairingSummary",
+        "names": [
+          "summary"
+        ],
+        "raw": "FirmwarePairingSummary summary"
+      },
+      "module": "src/folio_a2l/firmware.py",
+      "examples": [
+        "(T-506) `pair_report_with_firmware(report, img)` decodes MSB_FIRST UWORD `0x0FA0` via `RAT_FUNC` to `1000.0`, sets `raw_value=None` on erased `0xFFFFFFFF` `FLOAT32_IEEE`, skips `STD_AXIS` prefix bytes on `CURVE`, caps 32-element `MAP` to 8 samples, and keeps `report.firmware is None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "computes O(log S) byte coverage, zero-copy erased 0xFF detection, bounded hex preview, record-layout inline axis offset resolution, endian-aware scalar/ASCII/bounded-8-element array decoding, and exact COMPU_METHOD physical conversion with finite-only raw/physical outputs and zero FORM eval without mutating report",
+      "volatile": [],
+      "oracle": [],
+      "key": "pair_report_with_firmware"
+    },
+    {
+      "name": "attach_firmware",
+      "reqs": [
+        "R-FW-008"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "FirmwareImage",
+          "name": "image",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "A2LReport",
+        "names": [
+          "paired_report"
+        ],
+        "raw": "A2LReport paired_report"
+      },
+      "module": "src/folio_a2l/firmware.py",
+      "examples": [
+        "(T-507) `paired = attach_firmware(report, img)` -> `paired is not report`, `report.firmware is None`, `paired.firmware.firmware_format in (\"srec\", \"ihex\")`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "pairs report with image via pair_report_with_firmware and returns a shallow copy of report with firmware populated while leaving original report unchanged",
+      "volatile": [],
+      "oracle": [],
+      "key": "attach_firmware"
+    },
+    {
+      "name": "CompuMethodReport",
+      "reqs": [
+        "R-FW-006"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "name",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "conversion_type",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "format_str",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "unit",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "formula_summary",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "tab_ref",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "tuple[str, ...]",
+          "name": "tab_entries",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "ref_count",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "unused",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "line_start",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "line_end",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "raw_snippet",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "tuple[float, ...]",
+          "name": "coeffs",
+          "default": "()"
+        }
+      ],
+      "out": {
+        "type": "CompuMethodReport",
+        "names": [
+          "compu"
+        ],
+        "raw": "CompuMethodReport compu"
+      },
+      "module": "src/folio_a2l/model.py",
+      "examples": [
+        "(T-508) `CompuMethodReport(..., coeffs=(0.0, 3.0, 0.0, 0.0, 0.0, 1.0)).coeffs == (0.0, 3.0, 0.0, 0.0, 0.0, 1.0)`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extends CompuMethodReport with optional exact numeric coeffs tuple preserving full float precision for LINEAR (2 floats) and RAT_FUNC (6 floats)",
+      "volatile": [],
+      "oracle": [],
+      "key": "CompuMethodReport"
+    },
+    {
+      "name": "A2LReport",
+      "reqs": [
+        "R-FW-008"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "filename",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Any | None",
+          "name": "firmware",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "dict[str, Any]",
+        "names": [
+          "payload"
+        ],
+        "raw": "dict[str, Any] payload"
+      },
+      "module": "src/folio_a2l/model.py",
+      "examples": [
+        "(T-509) `A2LReport().to_dict()[\"firmware\"] is None`; `attach_firmware(report, img).to_dict()[\"firmware\"]` serializes with `json.dumps(..., allow_nan=False)`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extends A2LReport with optional firmware field serialized uniformly via to_dict() as null when unpaired and strict RFC 8259 JSON-safe object when paired",
+      "volatile": [],
+      "oracle": [],
+      "key": "A2LReport"
+    },
+    {
+      "name": "extract_compu_and_layouts",
+      "reqs": [
+        "R-FW-006"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[str]",
+          "name": "file_lines",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]",
+        "names": [
+          "extracted"
+        ],
+        "raw": "tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]] extracted"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-510) `COMPU_METHOD` with commented fake `/* COEFFS 0 99 ... */` and real `COEFFS 0 3 0 0 0 1` after 25 comment lines yields `coeffs == (0.0, 3.0, 0.0, 0.0, 0.0, 1.0)`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "populates exact parsed numeric coeffs tuple (from COEFFS_LINEAR or COEFFS after comment stripping and independent of 24-line snippet cap) in each COMPU_METHOD raw dict",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_compu_and_layouts"
+    },
+    {
+      "name": "audit_a2l_data",
+      "reqs": [
+        "R-FW-006"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "dict[str, Any]",
+          "name": "parsed",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "A2LReport",
+        "names": [
+          "report"
+        ],
+        "raw": "A2LReport report"
+      },
+      "module": "src/folio_a2l/audit.py",
+      "examples": [
+        "(T-511) `analyze_a2l(path)` preserves exact `cm.coeffs` tuple on every LINEAR and RAT_FUNC CompuMethodReport"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "forwards exact parsed coeffs tuple from extracted COMPU_METHOD raw dicts onto CompuMethodReport instances",
+      "volatile": [],
+      "oracle": [],
+      "key": "audit_a2l_data"
+    },
+    {
+      "name": "discover_sibling_firmware",
+      "reqs": [
+        "R-UI-011"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "a2l_path",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "Path | None",
+        "names": [
+          "candidate"
+        ],
+        "raw": "Path | None candidate"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-601) directory with `ecu.a2l`, `other.s19`, `ecu.hex` -> `discover_sibling_firmware(dir / \"ecu.a2l\") == dir / \"ecu.hex\"`; missing path or symlink-only dir -> `None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "rejects invalid/missing/non-regular a2l_path, scans its parent directory with bounded scandir (<= 512 entries, non-symlink regular files only, valid UTF-8 names free of control chars), and returns the highest-priority sibling firmware Path (matching stem then extension order) or None safely",
+      "volatile": [],
+      "oracle": [],
+      "key": "discover_sibling_firmware"
+    },
+    {
+      "name": "render_modal_header",
+      "reqs": [
+        "R-UI-011"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport | None",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "filename",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "export_open",
+          "default": "False"
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "pair_open",
+          "default": "False"
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "paired",
+          "default": "False"
+        }
+      ],
+      "out": {
+        "type": "Text",
+        "names": [
+          "header"
+        ],
+        "raw": "Text header"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-602) `render_modal_header(None, \"ecu.a2l\", 90, None, pair_open=True).plain` ends with `\" [B Pair] [E Export] [Esc Close] \"` and `cell_len == 90`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders single-line modal header with trailing `[B Pair] [E Export] [Esc Close]` at width >= 64, `[E Export] [Esc Close]` at 54 <= width < 64, and no action buttons below 54",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_modal_header"
+    },
+    {
+      "name": "render_pair_bar",
+      "reqs": [
+        "R-UI-011"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "target_path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Any | None",
+          "name": "paired_summary",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "status_msg",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "status_kind",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "path_editing",
+          "default": "False"
+        }
+      ],
+      "out": {
+        "type": "list[Text]",
+        "names": [
+          "lines"
+        ],
+        "raw": "list[Text] lines"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-604) `render_pair_bar(\"C:\\\\long\\\\\" + \"x\"*90 + \".hex\", None, \"Paired HEX (10/10 mapped) -> ecu.hex\", \"ok\", 90, None)` -> 2 lines `cell_len <= 90` with `\"OK\"` and `\"Paired HEX (10/10 mapped) -> ecu.hex\"` intact"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders 2 bounded non-wrapping lines for the Option-B slide-down Pair Bar with 2-space-separated clickable Apply/Path/Unpair/Close pills + normalized fixed format badge on line 1 and prioritized OK/ERR status, EDIT PATH cue, or stats-first paired summary on line 2",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_pair_bar"
+    },
+    {
+      "name": "pair_bar_hit_action",
+      "reqs": [
+        "R-UI-011"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "line_plain",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "col_x",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[str, str] | None",
+        "names": [
+          "action"
+        ],
+        "raw": "tuple[str, str] | None action"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-605) `pair_bar_hit_action(line0, cell_len(line0[:line0.index(\"[A] Apply\")]) + 1)` -> `(\"apply\", \"\")`; `pair_bar_hit_action(line0, cell_len(line0))` -> `None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "resolves a mouse click column on line 0 of the Pair Bar clamped within `0 <= col_x < cell_len(line_plain)` to disjoint `(\"apply\", \"\")`, `(\"path\", \"\")`, `(\"unpair\", \"\")`, `(\"close\", \"\")`, or None on invalid or out-of-bounds coordinates",
+      "volatile": [],
+      "oracle": [],
+      "key": "pair_bar_hit_action"
+    },
+    {
+      "name": "build_kpi_strip",
+      "reqs": [
+        "R-UI-012"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "list[Text]",
+        "names": [
+          "rows"
+        ],
+        "raw": "list[Text] rows"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-606) `build_kpi_strip(paired_report, 80, None)[1].plain` includes `\"S19\"` or `\"HEX\"` and coverage ratio within `cell_len <= 80`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders compact 2-row KPI strip placing paired firmware format and coverage pill right after orphans on row 2 (visible even at width 80) when report.firmware is set while keeping unpaired output identical",
+      "volatile": [],
+      "oracle": [],
+      "key": "build_kpi_strip"
+    },
+    {
+      "name": "render_param_card",
+      "reqs": [
+        "R-UI-012"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "SymbolReport",
+          "name": "sym",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_snippet_lines",
+          "default": "8"
+        },
+        {
+          "kind": "value",
+          "type": "Any | None",
+          "name": "sym_value",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "list[Text]",
+        "names": [
+          "lines"
+        ],
+        "raw": "list[Text] lines"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-607) `render_param_card(sym, 100, None, sym_value=sv)` contains `\"Value:\"`, `\"1000 rpm\"`, `\"MAPPED\"`, and `\"Raw:\"` with every line `cell_len <= 100`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders expanded parameter record including budget-capped decoded Value, FW status/coverage, and bounded Raw hex line (omitting empty Raw on MISSING/NO_ADDR) when sym_value is provided while keeping unpaired layout unchanged",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_param_card"
+    },
+    {
+      "name": "render_center_view",
+      "reqs": [
+        "R-UI-012"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "section",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "height",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "sym_filter",
+          "default": "\"ALL\""
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "search_query",
+          "default": "\"\""
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "scope_kind",
+          "default": "\"\""
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "scope_name",
+          "default": "\"\""
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "cursor_idx",
+          "default": "0"
+        },
+        {
+          "kind": "value",
+          "type": "SymbolReport | None",
+          "name": "active_sym",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "focused",
+          "default": "False"
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "active_sym_index",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "tuple[list[Text], int]",
+        "names": [
+          "view"
+        ],
+        "raw": "tuple[list[Text], int] view"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-608) paired report with field-identical duplicate symbol names renders second occurrence's exact value when active_sym_index points to occurrence 2"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders center section view resolving duplicate-safe active symbol firmware values via 4-tier identity-safe lookup into both render_param_card call sites",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_center_view"
+    },
+    {
+      "name": "render_right_crossrefs",
+      "reqs": [
+        "R-UI-012"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "SymbolReport | None",
+          "name": "active_sym",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "active_sym_index",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "list[Text]",
+        "names": [
+          "lines"
+        ],
+        "raw": "list[Text] lines"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-609) `render_right_crossrefs(paired_report, sym, 34, None, active_sym_index=0)` includes `\"FIRMWARE VALUE\"` and decoded value with `len(lines) <= 48`; unpaired output omits `\"S19\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders right Cross-Refs dock placing a compact FIRMWARE VALUE section directly under the active symbol header when paired while keeping unpaired output unchanged and strictly within width and 48-line cap",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_right_crossrefs"
+    },
+    {
+      "name": "render_status_footer",
+      "reqs": [
+        "R-UI-011",
+        "R-UI-012"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "section",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "focused_pane",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "sym_filter",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "search_query",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "export_open",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "pair_open",
+          "default": "False"
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "paired_label",
+          "default": "\"\""
+        }
+      ],
+      "out": {
+        "type": "Text",
+        "names": [
+          "footer"
+        ],
+        "raw": "Text footer"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-610) `render_status_footer(\"symbols\", \"center\", \"ALL\", \"\", False, 120, None, pair_open=True, paired_label=\"HEX\").plain` includes `\"PAIR\"` and `\"[b] Pair\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders single-line status footer indicating PAIR state or sanitized/clipped paired format badge and unshifted lowercase `[b] Pair` hint when space permits",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_status_footer"
+    },
+    {
+      "name": "A2LStandaloneApp",
+      "reqs": [
+        "R-UI-011",
+        "R-CLI-006"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_bytes",
+          "default": "67108864"
+        },
+        {
+          "kind": "value",
+          "type": "A2LReport | None",
+          "name": "report",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "firmware_path",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "A2LStandaloneApp",
+        "names": [
+          "app"
+        ],
+        "raw": "A2LStandaloneApp app"
+      },
+      "module": "src/folio_a2l/screen.py",
+      "examples": [
+        "(T-612) `A2LStandaloneApp(a2l_path, firmware_path=hex_path)` mounts with `screen._report.firmware.firmware_format == \"ihex\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "preserves v1.0 report parameter and forwards optional firmware_path to mounted A2LInspectorScreen for CLI `--tui --pair` launch",
+      "volatile": [],
+      "oracle": [],
+      "key": "A2LStandaloneApp"
+    },
+    {
+      "name": "format_cli_summary",
+      "reqs": [
+        "R-CLI-006"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "summary"
+        ],
+        "raw": "str summary"
+      },
+      "module": "src/folio_a2l/cli.py",
+      "examples": [
+        "(T-613) `format_cli_summary(paired_report)` contains `\"Firmware:\"`, `\"HEX\"`, and coverage percentage; `format_cli_summary(unpaired_report)` has no `\"Firmware:\"` line"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "appends a sanitized `Firmware: <filename> (<FMT>, <size>, <mapped>/<addr> mapped <cov>%, <erased> erased)` line (FMT S19/HEX) when report.firmware is populated while keeping unpaired summary unchanged",
+      "volatile": [],
+      "oracle": [],
+      "key": "format_cli_summary"
+    },
+    {
+      "name": "build_json_summary",
+      "reqs": [
+        "R-CLI-006"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "dict[str, Any]",
+        "names": [
+          "summary"
+        ],
+        "raw": "dict[str, Any] summary"
+      },
+      "module": "src/folio_a2l/cli.py",
+      "examples": [
+        "(T-614) `\"firmware\" not in build_json_summary(unpaired_report)`; `build_json_summary(paired_report)[\"firmware\"][\"format\"] == \"ihex\"` with all 15 pinned keys"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "preserves exact 17 v1.0 keys when report.firmware is None and adds strict RFC 8259 JSON-safe pinned 15-key firmware metrics dict when paired",
+      "volatile": [],
+      "oracle": [],
+      "key": "build_json_summary"
+    },
+    {
+      "name": "main",
+      "reqs": [
+        "R-CLI-006"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "Sequence[str] | None",
+          "name": "argv",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "int",
+        "names": [
+          "exit_code"
+        ],
+        "raw": "int exit_code"
+      },
+      "module": "src/folio_a2l/cli.py",
+      "examples": [
+        "(T-615) `main([str(a2l), \"--pair\", str(hex_file), \"--json-summary\"]) == 0` emits paired JSON without importing textual; `main([str(a2l), \"--tui\", \"--pair\", \"missing.hex\"]) == 1` without importing textual"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "accepts `--pair <PATH>` across summary, `--json-summary`, `--format`, and `--tui` modes, validates/parses firmware before lazily importing Textual in `--tui` mode, forwards `firmware_path` to A2LStandaloneApp ONLY when `--pair` is supplied, and exits 1 with sanitized stderr on missing/oversize/corrupt firmware",
+      "volatile": [],
+      "oracle": [],
+      "key": "main"
+    }
+  ],
+  "calls": [
+    {
+      "caller": "attach_firmware",
+      "callee": "pair_report_with_firmware",
+      "sites": [
+        "src/folio_a2l/firmware.py:1951"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "attach_firmware",
+      "sites": [
+        "src/folio_a2l/cli.py:728"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "audit_a2l_data",
+      "sites": [
+        "src/folio_a2l/audit.py:905"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "build_json_summary",
+      "sites": [
+        "src/folio_a2l/cli.py:731"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "extract_compu_and_layouts",
+      "sites": [
+        "src/folio_a2l/audit.py:884"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "format_cli_summary",
+      "sites": [
+        "src/folio_a2l/cli.py:750"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "parse_firmware_file",
+      "sites": [
+        "src/folio_a2l/cli.py:690",
+        "src/folio_a2l/cli.py:727"
+      ]
+    },
+    {
+      "caller": "render_center_view",
+      "callee": "render_param_card",
+      "sites": [
+        "src/folio_a2l/widgets.py:1506",
+        "src/folio_a2l/widgets.py:1584"
+      ]
+    }
+  ],
+  "top_level_sites": {
+    "render_export_bar": [
+      "src/folio_a2l/screen.py:949"
+    ],
+    "render_pair_bar": [
+      "src/folio_a2l/screen.py:973"
+    ],
+    "header_hit_action": [
+      "src/folio_a2l/screen.py:1003"
+    ],
+    "export_bar_hit_action": [
+      "src/folio_a2l/screen.py:1015"
+    ],
+    "pair_bar_hit_action": [
+      "src/folio_a2l/screen.py:1037"
+    ],
+    "discover_sibling_firmware": [
+      "src/folio_a2l/screen.py:1111"
+    ],
+    "render_status_footer": [
+      "src/folio_a2l/screen.py:1149"
+    ],
+    "render_right_crossrefs": [
+      "src/folio_a2l/screen.py:1319"
+    ],
+    "render_center_view": [
+      "src/folio_a2l/screen.py:1296"
+    ],
+    "build_kpi_strip": [
+      "src/folio_a2l/screen.py:1246"
+    ],
+    "render_modal_header": [
+      "src/folio_a2l/screen.py:1173"
+    ],
+    "attach_firmware": [
+      "src/folio_a2l/screen.py:1570"
+    ],
+    "parse_firmware_file": [
+      "src/folio_a2l/screen.py:1569"
+    ]
+  },
+  "findings": [
+    {
+      "kind": "info_nodes_replaced",
+      "where": "graphs",
+      "msg": "2 replaced by a later graph: `header_hit_action`, `A2LInspectorScreen`"
+    },
+    {
+      "kind": "graph_node_without_mark",
+      "where": "src/folio_a2l/screen.py",
+      "msg": "`A2LInspectorScreen`"
+    },
+    {
+      "kind": "graph_node_without_mark",
+      "where": "src/folio_a2l/firmware.py",
+      "msg": "`FirmwareSegment`"
+    },
+    {
+      "kind": "graph_node_without_mark",
+      "where": "src/folio_a2l/firmware.py",
+      "msg": "`FirmwareImage`"
+    },
+    {
+      "kind": "graph_node_without_mark",
+      "where": "src/folio_a2l/firmware.py",
+      "msg": "`SymbolValueReport`"
+    },
+    {
+      "kind": "graph_node_without_mark",
+      "where": "src/folio_a2l/firmware.py",
+      "msg": "`FirmwarePairingSummary`"
+    },
+    {
+      "kind": "default_mismatch",
+      "where": "src/folio_a2l/firmware.py:929",
+      "msg": "`max_bytes`: graph default `67108864` vs code default `DEFAULT_MAX_FIRMWARE_BYTES`"
+    },
+    {
+      "kind": "graph_node_without_mark",
+      "where": "src/folio_a2l/model.py",
+      "msg": "`CompuMethodReport`"
+    },
+    {
+      "kind": "graph_node_without_mark",
+      "where": "src/folio_a2l/model.py",
+      "msg": "`A2LReport`"
+    },
+    {
+      "kind": "input_missing_in_code",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "graph input `parsed` not a parameter of `audit_a2l_data`"
+    },
+    {
+      "kind": "input_missing_in_graph",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "parameter `raw_symbols: list[dict[str, Any]]` not in graph"
+    },
+    {
+      "kind": "input_missing_in_graph",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "parameter `seg_defs: list[dict[str, Any]]` not in graph"
+    },
+    {
+      "kind": "input_missing_in_graph",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "parameter `groups: list[HierarchyNode]` not in graph"
+    },
+    {
+      "kind": "input_missing_in_graph",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "parameter `functions: list[HierarchyNode]` not in graph"
+    },
+    {
+      "kind": "input_missing_in_graph",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "parameter `sym_groups: dict[str, list[str]]` not in graph"
+    },
+    {
+      "kind": "input_missing_in_graph",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "parameter `sym_funcs: dict[str, list[str]]` not in graph"
+    },
+    {
+      "kind": "input_missing_in_graph",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "parameter `compu_methods_raw: dict[str, dict[str, Any]]` not in graph"
+    },
+    {
+      "kind": "input_missing_in_graph",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "parameter `record_layouts_raw: dict[str, dict[str, Any]]` not in graph"
+    },
+    {
+      "kind": "input_missing_in_graph",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "parameter `parse_errors: list[tuple[int | None, str]]` not in graph"
+    },
+    {
+      "kind": "output_type_mismatch",
+      "where": "src/folio_a2l/audit.py:282",
+      "msg": "graph `A2LReport` vs code `tuple[list[MemorySegmentReport], list[dict[str, Any]], list[SymbolReport], list[CompuMethodReport], list[RecordLayoutReport], list[AuditFinding]]`"
+    },
+    {
+      "kind": "graph_node_without_mark",
+      "where": "src/folio_a2l/screen.py",
+      "msg": "`A2LStandaloneApp`"
+    }
+  ],
+  "parse_failures": []
+}

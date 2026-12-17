@@ -20,6 +20,16 @@ This document is the repository-wide canonical requirements specification for `f
 
 **US-8.** As an embedded calibration engineer working in terminals or CI pipelines, I want a standalone `folio-a2l` command-line tool that summarizes `.a2l` files, exports HTML, Markdown, CSV, or JSON reports atomically, outputs machine-readable JSON summaries, and optionally launches the interactive analyzer screen without importing Textual during headless batch commands.
 
+**US-9.** As a `folio` user exporting A2L reports from the slide-down Export Bar, I want uppercase and lowercase keyboard shortcuts, Left and Right arrow format cycling, mouse-clickable format pills and action controls that keep working even while the output path field is focused, and a prioritized status banner with a path-edit cue, so that selecting a report format and writing files works effortlessly on both Linux and Windows terminals.
+
+**US-10.** As a `folio` user inspecting an ECU A2L file alongside a calibration dump, I want the analyzer to parse both Motorola S-record (`.s19`, `.s28`, `.s37`, `.srec`, `.mot`) and Intel HEX (`.hex`, `.ihex`) firmware images standalone without external libraries, validating checksums and rejecting hostile files, so that I can verify both flash formats reliably on Linux and Windows.
+
+**US-11.** As a calibration engineer inspecting A2L symbols against a firmware dump, I want the analyzer to compute byte-level symbol coverage, detect erased `0xFF` flash regions, and decode raw and physical symbol values using each symbol's endianness and `COMPU_METHOD` without executing untrusted formulas, so that I can read live ECU parameter values directly inside reports and the TUI.
+
+**US-12.** As a `folio` or CLI user analyzing an A2L file alongside an S-record or Intel HEX dump, I want an interactive slide-down Pair Bar in the TUI (auto-suggesting sibling firmware files with keyboard and mouse controls), live decoded values and flash coverage in the KPI strip, Parameter Card, and Cross-Refs dock, and a `--pair` flag on the standalone CLI, so that I can inspect live ECU values without leaving the analyzer.
+
+**US-13.** As a calibration engineer sharing A2L analysis artifacts from an S-record or Intel HEX paired session, I want the offline HTML, Markdown, CSV, and JSON report exporters to include paired firmware coverage summaries and decoded raw and physical symbol values with full XSS and spreadsheet-formula safety, keeping unpaired exports 100% backward compatible with v1.0, so that stakeholders can inspect real ECU calibration values in any format.
+
 **US-14.** As an automotive calibration engineer, I want the A2L parser to preserve ASAM MCD-2 MC bitmasks, bit operations, address extensions, virtual markers, memory layouts, 64-bit segments, multi-module boundaries, and include notices while catching broken lexer syntax, so that real production ECU A2Ls parse accurately without silent drops or false syntax errors.
 
 **US-15.** As an automotive calibration engineer, I want the A2L parser and integrity auditor to compute spec-faithful record-layout byte lengths, flag unresolvable sizes explicitly, and classify memory overlaps by actual hardware bit and write hazard across module and address-extension boundaries, so that packed bitfields and intentional aliases produce zero false alarms while true calibration collisions and memory overflows stand out immediately.
@@ -247,6 +257,64 @@ This document is the repository-wide canonical requirements specification for `f
 - **Pass threshold:** 6/6 overlap-cap-200-plus-separate-info-truncated, uncapped-overlap-and-alias-pair-totals, actionable-vs-alias-symbol-totals, parse-error-cap-200-uncapped-total, segment-overlap-cap-200-plus-truncated, and zero-truncation-notice-under-cap cases
 - **Negative control:** a mutant that leaves total_overlap_pairs at zero or emits the overlap truncation notice with code ADDR_OVERLAP_PARTIAL
 
+## Firmware Pairing and Value Decoding
+
+### R-FW-001 Motorola S-record parsing, checksum validation, and segment merging
+
+- **Story:** US-10
+- **Statement:** When a Motorola S-record firmware image containing S0, S1, S2, S3, S5, S6, S7, S8, or S9 records is parsed, the system shall strip any leading UTF-8 BOM, validate strict ASCII hex digits without embedded whitespace, verify exact byte counts and one's-complement checksums, reject reserved S4 or unknown record types, extract a sanitized S0 header and execution start address, merge data chunks in non-quadratic linearithmic time into ascending non-overlapping segments with latest-record overlap overwrite and warnings, and emit a warning on S5 or S6 data-record count mismatch.
+- **Pass threshold:** 7/7 s1-s2-s3-data-and-merge, s0-header-sanitized-and-bom-stripped, s7-s8-s9-start-address, s5-s6-count-match-and-mismatch-warning, overlap-latest-wins-non-quadratic-and-warns, strict-hex-no-whitespace-and-s4-rejected, and checksum-and-exact-bytecount-validation cases
+- **Negative control:** a mutant that accepts an inverted S-record checksum byte without raising an error
+
+### R-FW-002 Intel HEX parsing, extended addressing, and checksum validation
+
+- **Story:** US-10
+- **Statement:** When an Intel HEX firmware image containing record types 00, 01, 02, 03, 04, or 05 is parsed, the system shall strip any leading UTF-8 BOM, validate strict ASCII hex digits without embedded whitespace, verify exact byte counts and two's-complement checksums, apply mutually exclusive extended linear and extended segment base addresses including 64 KiB segment wrap, reject unknown record types, capture linear or segment start addresses, merge data chunks with latest-record overlap warnings, warn on post-EOF non-blank trailing content, and emit a warning on missing EOF record.
+- **Pass threshold:** 7/7 data-and-eof-records, extended-linear-04-32bit-addressing, extended-segment-02-addressing-wrap-and-mutual-exclusion, start-address-03-and-05, overlap-latest-wins-and-warns, strict-hex-and-unknown-type-or-bad-bytecount-rejected, and missing-eof-or-trailing-content-warning-and-bad-checksum-rejected cases
+- **Negative control:** a mutant that drops extended linear address record 04 base shifting so high 32-bit addresses collapse to 16-bit offsets
+
+### R-FW-003 Firmware format auto-detection and unsupported format rejection
+
+- **Story:** US-10
+- **Statement:** When a firmware file path is opened for parsing, the system shall identify Motorola S-record or Intel HEX format from known extensions (.s19, .s28, .s37, .srec, .mot, .hex, .ihex) case-insensitively and fall back to sniffing the first non-empty line prefix after optional UTF-8 BOM stripping on unrecognized extensions, rejecting empty files, mismatched format content, or unrecognized binary payloads with a clear sanitized ValueError.
+- **Pass threshold:** 5/5 srec-extensions-case-insensitive, ihex-extensions-case-insensitive, content-sniff-fallback-on-custom-extension, empty-or-whitespace-file-rejected, and unrecognized-binary-or-text-rejected cases
+- **Negative control:** a mutant that refuses `.hex` files or skips content sniffing on non-standard extensions
+
+### R-FW-004 Hostile firmware input guards and bounded error reporting
+
+- **Story:** US-10
+- **Statement:** If a firmware path is non-str, bytes, empty, contains control characters, does not exist, points to a non-regular file before or after open, exceeds the validated positive size cap up to 1 GiB, uses non-bool checksum strictness, decodes more than 64 MiB of cumulative or merged payload bytes, exceeds 65536 disjoint segments, wraps past 32-bit address space, or contains malformed records or checksum failures, then the system shall reject the input cleanly with FileNotFoundError or sanitized ValueError (or skip bad-checksum records with single-line warnings capped at 200 total entries under tolerant mode) without raising unhandled exceptions or leaking control or line-separator sequences.
+- **Pass threshold:** 9/9 bad-path-types-and-ctrl-chars, missing-file-fnf, non-regular-file-pre-and-post-open-rejected, invalid-max-bytes-and-non-bool-strict-rejected, oversize-raw-decoded-and-segment-cap-rejected, address-32bit-overflow-rejected, malformed-whitespace-hex-and-truncated-record-rejected, tolerant-checksum-skips-bad-and-caps-at-200-total, and sanitized-u2028-u2029-bounded-header-and-errors cases
+- **Negative control:** a mutant that omits the size limit check or accepts boolean `max_bytes` without raising ValueError
+
+### R-FW-005 Sparse firmware lookup, symbol byte coverage, and erased flash detection
+
+- **Story:** US-11
+- **Statement:** When an analyzed A2L report is paired with a parsed firmware image, the system shall resolve each symbol's address span via logarithmic sparse segment lookup, classify coverage as MAPPED, PARTIAL, MISSING, or NO_ADDR (including negative or non-int addresses), detect fully mapped all-0xFF spans via zero-copy byte counting, preserve duplicate symbol occurrences alongside first-occurrence lookup, bound hex previews to 16 bytes, compute deterministic finite coverage totals and decoded symbol counts, and leave the input A2L report completely unmutated.
+- **Pass threshold:** 7/7 mapped-partial-missing-no-addr-classification, zero-copy-erased-ff-detection-and-policy, duplicate-symbol-lookup-preserved, bounded-16-byte-hex-preview, finite-coverage-pct-and-decoded-counts, sparse-large-segment-lookup-fast, and input-report-unmutated cases
+- **Negative control:** a mutant that classifies all-0xFF mapped symbols with `erased_ff=False` or mutates the input report in place
+
+### R-FW-006 Deterministic scalar value decoding with endianness and COMPU_METHOD conversions
+
+- **Story:** US-11
+- **Statement:** When a mapped scalar symbol is decoded against a paired firmware image, the system shall unpack all standard ASAP2 integer and IEEE floating-point types using symbol or module MSB_FIRST, BIG_ENDIAN, MSB_LAST, or LITTLE_ENDIAN byte order, apply exact parsed COMPU_METHOD coefficients for IDENTICAL, LINEAR, RAT_FUNC (linear and fractional-linear with zero-denominator and quadratic fallbacks), TAB_VERB (exact, range, and default), TAB_INTP (clamped or default), and TAB_NOINTP safely with finite-only raw and physical outputs, and refuse to evaluate arbitrary FORM expressions.
+- **Pass threshold:** 8/8 all-integer-and-float-types-both-endians-and-aliases, exact-coeffs-immune-to-comments-and-24-line-truncation, identical-and-linear-compu, rat-func-linear-fractional-zero-denom-and-quadratic-fallback, tab-verb-exact-range-and-default, tab-intp-and-nointp-lookup-clamp-and-default, form-never-evaluated-safely-falls-back, and non-finite-erased-float-raw-none-guarded cases
+- **Negative control:** a mutant that ignores `MSB_FIRST` big-endian decoding or inverts the ASAP2 `RAT_FUNC` scale/offset formula
+
+### R-FW-007 Bounded ASCII string and array or map symbol preview decoding
+
+- **Story:** US-11
+- **Statement:** When a mapped ASCII, multi-element MEASUREMENT, CURVE, MAP, VAL_BLK, AXIS_PTS, CUBOID, CUBE_4, or CUBE_5 symbol is decoded against a paired firmware image, the system shall decode NUL-terminated sanitized ASCII strings up to 256 raw bytes (treating all-0xFF ASCII as erased rather than replacement text), resolve inline record-layout axis prefix offsets before decoding up to 8 preview elements through the symbol's COMPU_METHOD, and report exact full-footprint coverage with bounded display text.
+- **Pass threshold:** 5/5 ascii-nul-empty-erased-and-sanitized, record-layout-inline-axis-offset-resolved, array-curve-map-and-array-measurement-bounded-to-8-elements, full-span-partial-or-erased-detected-beyond-preview, and unknown-datatype-presence-only-safe cases
+- **Negative control:** a mutant that emits more than 8 preview elements for a large MAP or leaves ANSI control characters unsanitized in decoded ASCII strings
+
+### R-FW-008 Optional firmware pairing attachment and strict RFC 8259 JSON serialization
+
+- **Story:** US-11
+- **Statement:** When a firmware pairing summary is attached to an A2L report, the system shall return a non-mutating report copy containing the attached firmware summary and serialize every report field including optional firmware cleanly under strict RFC 8259 JSON with null for unpaired reports and finite structured data for paired reports.
+- **Pass threshold:** 3/3 attach-returns-non-mutated-copy, paired-to-dict-strict-rfc8259-json-includes-firmware, and unpaired-to-dict-emits-null-firmware-preserving-all-fields cases
+- **Negative control:** a mutant that mutates the caller's original report on attach or leaks non-finite float values into JSON serialization
+
 ## Report Exporters
 
 ### R-EXP-001 Standalone offline 8-section HTML structure
@@ -318,6 +386,20 @@ This document is the repository-wide canonical requirements specification for `f
 - **Statement:** When dispatching a report export by format name accepting `html`, `md`, `markdown`, `csv`, or `json` case-insensitively, the system shall validate the format and output path before rendering, invoke the corresponding exporter atomically without circular import errors, and return the resolved output path and exact written byte count.
 - **Pass threshold:** 5/5 html-dispatch, md-and-markdown-dispatch, csv-dispatch, json-dispatch, and case-insensitive-dispatch cases
 - **Negative control:** a mutant that rejects uppercase format names or returns zero instead of the exact written byte count
+
+### R-EXP-011 Paired firmware coverage and decoded values across Markdown, CSV, and JSON exports
+
+- **Story:** US-13
+- **Statement:** When a paired A2L report containing a firmware summary is exported to Markdown, CSV, or JSON, the system shall include a GFM-escaped Paired Firmware Summary section (stripping Unicode line separators and handling empty or malformed firmware fields safely) and FW Status, Value, and Raw Hex symbol columns in Markdown, emit 19-column CSV (including header-only output on empty symbol lists) with formula-neutralized trailing `fw_status`, `raw_hex`, and `physical_value` columns using duplicate-safe symbol index lookup, serialize strict RFC 8259 JSON containing the complete firmware payload, leave the input report unmutated, and keep unpaired Markdown and 16-column CSV outputs byte-identical to v1.0.
+- **Pass threshold:** 6/6 md-paired-summary-and-symbol-columns-escaped-u2028-safe, csv-paired-19-cols-formula-neutralized-duplicate-and-empty-safe, json-paired-strict-rfc8259-includes-firmware, duck-typed-and-empty-firmware-safe, unpaired-md-and-16col-csv-unchanged-and-atomic-dispatch, and input-report-unmutated cases
+- **Negative control:** a mutant that omits the trailing `fw_status`, `raw_hex`, and `physical_value` CSV columns on paired reports or skips formula neutralization on decoded `physical_value`
+
+### R-EXP-012 Paired firmware KPI banner, Symbol Explorer values, and Detail Drawer in offline HTML report
+
+- **Story:** US-13
+- **Statement:** When a paired A2L report containing a firmware summary is rendered into the standalone offline HTML report, the system shall embed a strict RFC 8259 Unicode-escaped firmware object inside the report JSON (normalizing empty or duck-typed firmware safely), render an HTML-escaped Paired Firmware KPI banner in Executive Overview using theme CSS variables, display duplicate-safe and prototype-safe decoded firmware values and closed-allowlist status pills in the interactive Symbol Explorer table, 19-column formula-neutralized filtered CSV download slice, and Symbol Detail Drawer without polluting downloaded JSON with internal index keys, emit zero template external URLs or inline event handlers with valid client JavaScript syntax, and keep unpaired HTML output free of firmware banners or extra symbol columns.
+- **Pass threshold:** 6/6 html-paired-overview-banner-and-embedded-payload-normalized, html-paired-symbol-table-drawer-duplicate-index0-and-prototype-safe, html-paired-js-valid-syntax-no-origidx-json-leak-and-19col-csv-slice, html-paired-xss-allowlist-pills-and-zero-cdn-or-inline-handlers, html-unpaired-unchanged-8-cols-no-fw-banner, and input-report-unmutated cases
+- **Negative control:** a mutant that drops the embedded `firmware` payload or omits HTML escaping on paired firmware metadata in the overview banner
 
 ### R-VAL-016 Classified overlap totals and severity styling in offline HTML reports
 
@@ -451,10 +533,10 @@ This document is the repository-wide canonical requirements specification for `f
 
 ### R-UI-006 Non-blocking slide-down export bar and safe atomic export
 
-- **Story:** US-7
-- **Statement:** When the user toggles the export shortcut inside the analyzer screen, the system shall reveal a non-blocking slide-down export bar with an editable target path input and non-colliding format and write controls supporting HTML, Markdown, CSV, and JSON atomic exports without destroying navigation state, refusing exports cleanly on an unloaded report, displaying sanitized confirmation or error status without raising exceptions, returning True on dismissal after any successful export and False otherwise.
-- **Pass threshold:** 6/6 toggle-hidden-and-visible, export-html-md-csv-json-atomic-and-dismiss-true, preserves-selection-state, bad-output-path-and-unloaded-report-sanitized-error, editable-path-input-suppresses-shortcuts, and escape-closes-bar-before-screen cases
-- **Negative control:** a mutant that crashes on an unloaded report or unwritable output path, collides cursor navigation with export keys, or returns False on dismissal after a successful export
+- **Story:** US-9
+- **Statement:** When the user toggles the export shortcut in lowercase or uppercase inside the analyzer screen, the system shall reveal a non-blocking slide-down export bar with an editable target path input and case-insensitive non-colliding format and write controls supporting HTML, Markdown, CSV, and JSON atomic exports without destroying navigation state, refusing exports cleanly on an unloaded report, displaying sanitized confirmation or error status without raising exceptions, returning True on dismissal after any successful export and False otherwise.
+- **Pass threshold:** 6/6 toggle-hidden-and-visible-lower-and-upper, export-html-md-csv-json-atomic-and-dismiss-true, preserves-selection-state, bad-output-path-and-unloaded-report-sanitized-error, editable-path-input-suppresses-shortcuts, and escape-closes-bar-before-screen cases
+- **Negative control:** a mutant that drops uppercase export bindings or returns False on dismissal after a successful export
 
 ### R-UI-007 Full host palette parity and fault-isolated A2L loading
 
@@ -469,6 +551,34 @@ This document is the repository-wide canonical requirements specification for `f
 - **Statement:** When the user drives the analyzer screen via keyboard bindings, the system shall support cursor movement, real Textual focus switching with visible focus delta between the tree and center panes, section views for conversions, record layouts, and XCP or ASAP2 1.7 protocol blocks, live search input toggling that suppresses single-character shortcuts during text entry, and prioritized Escape handling closing search then export bar then dismissing the screen.
 - **Pass threshold:** 5/5 cursor-navigation-jk-arrows, real-tab-focus-switch-with-visual-delta, compu-layout-protocol-views, search-input-suppresses-shortcuts-and-esc-closes-first, and quit-key-dismisses cases
 - **Negative control:** a mutant that fails to switch views for conversions, layouts, or protocol sections or lets single-character shortcuts hijack typing inside the search input
+
+### R-UI-009 Mouse-clickable export controls and arrow format cycling
+
+- **Story:** US-9
+- **Statement:** When the slide-down export bar is open or the modal header is clicked, the system shall cycle export formats on Left and Right arrow keys outside text inputs, preserve custom user output directories and stems across format switches by updating only the extension, and resolve primary-button mouse clicks on the trailing header action cluster and bounded export bar controls including during active output path input focus without spoofing from untrusted header text or out-of-bounds coordinates.
+- **Pass threshold:** 7/7 arrow-right-and-left-cycle-formats, arrow-ignored-inside-path-input, custom-path-dir-and-stem-preserved-on-format-switch, mouse-clicks-export-pills-and-write-during-input-focus, primary-button-only-click-dispatch, header-trailing-cluster-resists-untrusted-filename-spoofing, and invalid-or-out-of-bounds-hit-coords-safe cases
+- **Negative control:** a mutant that ignores Left and Right arrow format cycling or matches untrusted filename text before the trailing header action cluster
+
+### R-UI-010 Prioritized export status banner and path-edit mode display
+
+- **Story:** US-9
+- **Statement:** When rendering line two of the slide-down export bar across narrow and wide viewports, the system shall place sanitized OK or ERR status messages ahead of long target paths so confirmation and error reasons remain visible, display a clear path-edit indicator during active path input focus, and bound both lines strictly within the clamped cell width without hardcoded black or white or markup parsing.
+- **Pass threshold:** 4/4 long-path-preserves-ok-and-err-status, path-edit-mode-cue-shown-on-focus, idle-hint-and-target-bounded, and untrusted-status-and-path-sanitized cases
+- **Negative control:** a mutant that places long target paths ahead of the OK or ERR status message causing status truncation at 90 columns
+
+### R-UI-011 Sibling firmware auto-discovery and non-blocking slide-down pair bar
+
+- **Story:** US-12
+- **Statement:** When the user toggles the pair shortcut in lowercase or uppercase or clicks the trailing header pair button at supported widths, the system shall reveal a non-blocking slide-down pair bar (mutually exclusive with the export bar without stranding focus on hidden inputs), auto-populate an empty path field with the highest-priority regular non-symlink sibling firmware file discovered within a bounded directory scan (returning None on invalid or missing inputs), support Enter, keyboard apply or unpair, and primary-button mouse clicks on disjoint pair controls including during active path input focus, prioritize sanitized OK or ERR feedback ahead of long paths with an EDIT PATH focus cue, handle preloaded paired reports and unloaded A2L error states cleanly, and preserve navigation and search focus state without crashing on invalid files or rapid dismiss.
+- **Pass threshold:** 7/7 sibling-discovery-priority-symlink-safe-and-bounded-scan, toggle-pair-bar-lower-upper-and-header-click-spoof-safe, mutual-exclusion-focus-safe-with-export-bar-and-escape-order, apply-s19-and-hex-via-keys-enter-and-mouse-during-focus, unpair-including-preloaded-report-preserving-selection, invalid-missing-or-unloaded-a2l-sanitized-error-no-crash, and primary-button-only-and-path-edit-status-priority cases
+- **Negative control:** a mutant that drops the pair bar toggle binding or accepts non-primary mouse clicks on pair bar controls
+
+### R-UI-012 Live paired firmware coverage and decoded values in KPI strip, Parameter Card, and Cross-Refs
+
+- **Story:** US-12
+- **Statement:** When a firmware image is paired inside the analyzer screen, the system shall display paired format and coverage metrics in the KPI strip (visible even at 80 columns), render the active symbol's budget-capped decoded value, firmware status, byte coverage, and bounded raw hex in both the Parameter Card and right Cross-Refs dock using identity-safe duplicate-symbol index lookup across all three host themes within clamped viewport bounds, and keep unpaired rendering identical to the unpaired layout.
+- **Pass threshold:** 5/5 kpi-strip-shows-paired-format-and-coverage-at-80-and-120, param-card-renders-capped-value-status-and-raw-hex, crossrefs-renders-firmware-value-above-crowded-sections-within-48-line-cap, duplicate-symbol-identity-resolves-exact-occurrence-value, and unpaired-rendering-unchanged-and-bounded-three-themes cases
+- **Negative control:** a mutant that omits decoded firmware value lines from the Parameter Card when a symbol value is provided
 
 ### R-VAL-023 Uncapped actionable KPI strip, severity-accurate Audit tree branch, and unclipped Audit view
 
@@ -520,6 +630,13 @@ This document is the repository-wide canonical requirements specification for `f
 - **Statement:** If the standalone command-line entry point receives invalid or conflicting flags, a missing, unreadable, oversize, or non-regular A2L file, an invalid output path, or the interactive TUI launch flag with a theme name, then the system shall always return an integer exit code with sanitized diagnostic text and zero raw Python tracebacks, returning exit code 2 on invalid or conflicting options, returning exit code 1 on runtime or missing-TUI failures prior to importing Textual on bad input paths, and lazily running the standalone TUI application with the selected theme palette on valid interactive launch.
 - **Pass threshold:** 6/6 missing-file-exit-1-no-traceback, invalid-out-path-exit-1, control-chars-sanitized-in-stderr, tui-validates-input-before-textual-and-runs-with-theme, tui-conflict-flags-exit-2, and invalid-cli-arg-returns-int-2-sanitized cases
 - **Negative control:** a mutant that returns exit code 0 on a missing input file, lets argparse raise unhandled SystemExit, or imports Textual before validating the TUI input path
+
+### R-CLI-006 Standalone CLI firmware pairing across summary, JSON summary, export, and TUI modes
+
+- **Story:** US-12
+- **Statement:** When the standalone CLI is invoked with a `--pair` firmware file argument, the system shall validate and load the S-record or Intel HEX image within the `--max-bytes` cap before lazily importing any TUI dependency, attach the paired firmware summary for terminal summary output, JSON summary output (adding the pinned firmware metrics object exclusively on paired runs), report exports, and interactive TUI launch (forwarding `firmware_path` exclusively on paired invocations so unpaired TUI delegation remains unchanged), and exit with status 1 and a sanitized single-line stderr message on missing, oversize, or malformed firmware inputs.
+- **Pass threshold:** 6/6 cli-pair-summary-shows-firmware-coverage, cli-pair-json-summary-pinned-schema-and-unpaired-unchanged, cli-pair-format-export-attaches-firmware, cli-pair-tui-validates-before-textual-and-forwards-firmware-only-when-paired, cli-pair-invalid-or-corrupt-exits-1-sanitized-stderr, and cli-pair-headless-imports-zero-textual cases
+- **Negative control:** a mutant that ignores `--pair` in the CLI or imports `textual` before validating a missing `--pair` path in `--tui` mode
 
 ### R-VAL-018 Standalone CLI summary parity with classified overlaps and uncapped totals
 

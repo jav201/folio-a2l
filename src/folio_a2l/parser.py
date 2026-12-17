@@ -1804,6 +1804,12 @@ def extract_compu_and_layouts(
                 )
             )
 
+            exact_coeffs: tuple[float, ...] = ()
+            if conversion_type == "LINEAR" and coeffs_linear is not None:
+                exact_coeffs = coeffs_linear
+            elif conversion_type == "RAT_FUNC" and coeffs is not None:
+                exact_coeffs = coeffs
+
             cm_record: dict[str, Any] = {
                 "name": name,
                 "conversion_type": conversion_type,
@@ -1814,6 +1820,7 @@ def extract_compu_and_layouts(
                 "compu_tab_ref": compu_tab_ref,
                 "status_string_ref": status_string_ref,
                 "tab_entries": tab_entries,
+                "coeffs": exact_coeffs,
                 "line_start": line_start,
                 "line_end": line_end,
                 "raw_snippet": _build_raw_snippet(file_lines, line_start, line_end),

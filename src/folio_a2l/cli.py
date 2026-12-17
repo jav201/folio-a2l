@@ -2,7 +2,8 @@
 
 Headless commands (default summary, report export, and JSON summary) operate
 strictly without importing ``textual``; the interactive TUI is imported lazily
-only for ``--tui`` after input path and theme validation succeed.
+only for ``--tui`` after input path, optional firmware image, and theme
+validation succeed.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from .export_text import (
     export_report,
     summarize_audit_metrics,
 )
+from .firmware import attach_firmware, parse_firmware_file
 from .model import (
     A2LReport,
     DEFAULT_MAX_A2L_BYTES,
@@ -172,6 +174,17 @@ def _clamp_utf8_bytes(text: str, max_bytes: int) -> str:
         out.append(ch)
         used += ch_bytes
     return "".join(out)
+
+
+def _firmware_format_label(fmt: object) -> str:
+    """Normalize a firmware format identifier to a concise sanitized display label."""
+    cleaned = _clean_line(fmt).strip()
+    norm = cleaned.lower()
+    if norm == "srec":
+        return "S19"
+    if norm == "ihex":
+        return "HEX"
+    return cleaned.upper() or "FW"
 
 
 def _has_xcp(protocol: Any) -> bool:
@@ -413,6 +426,21 @@ def format_cli_summary(report: A2LReport) -> str:
         ),
         _format_protocol_line(report),
     ]
+    fw = getattr(report, "firmware", None)
+    if fw is not None:
+        fw_name = _clean_line(getattr(fw, "firmware_filename", "")) or "(unnamed)"
+        fw_fmt = _firmware_format_label(getattr(fw, "firmware_format", ""))
+        total_bytes = _safe_nonneg_int(getattr(fw, "total_data_bytes", 0))
+        mapped = _safe_nonneg_int(getattr(fw, "mapped_symbols", 0))
+        partial = _safe_nonneg_int(getattr(fw, "partial_symbols", 0))
+        missing = _safe_nonneg_int(getattr(fw, "missing_symbols", 0))
+        addr = mapped + partial + missing
+        cov = min(100.0, _safe_nonneg_float(getattr(fw, "coverage_pct", 0.0)))
+        erased = _safe_nonneg_int(getattr(fw, "erased_ff_symbols", 0))
+        lines.append(
+            f"Firmware: {fw_name} ({fw_fmt}, {format_bytes(total_bytes)}, "
+            f"{mapped}/{addr} mapped {cov:.1f}%, {erased} erased)"
+        )
     return "\n".join(lines)
 
 
@@ -443,7 +471,7 @@ def build_json_summary(report: A2LReport) -> dict[str, Any]:
             kind_merged[clean_k] += 1
     kind_counts = dict(sorted(kind_merged.items(), key=lambda kv: (-kv[1], kv[0])))
 
-    return {
+    summary: dict[str, Any] = {
         "filename": _clean_line(getattr(report, "filename", "")),
         "asap2_version": _clean_line(getattr(report, "asap2_version", "")),
         "project_name": _clean_line(getattr(report, "project_name", "")),
@@ -467,6 +495,26 @@ def build_json_summary(report: A2LReport) -> dict[str, Any]:
         "actionable_overlap_symbols": metrics["actionable_overlap_symbols"],
         "alias_overlap_symbols": metrics["alias_overlap_symbols"],
     }
+    fw = getattr(report, "firmware", None)
+    if fw is not None:
+        summary["firmware"] = {
+            "filename": _clean_line(getattr(fw, "firmware_filename", "")),
+            "format": _clean_line(getattr(fw, "firmware_format", "")),
+            "size_bytes": _safe_nonneg_int(getattr(fw, "size_bytes", 0)),
+            "total_data_bytes": _safe_nonneg_int(getattr(fw, "total_data_bytes", 0)),
+            "segment_count": _safe_nonneg_int(getattr(fw, "segment_count", 0)),
+            "mapped_symbols": _safe_nonneg_int(getattr(fw, "mapped_symbols", 0)),
+            "partial_symbols": _safe_nonneg_int(getattr(fw, "partial_symbols", 0)),
+            "missing_symbols": _safe_nonneg_int(getattr(fw, "missing_symbols", 0)),
+            "no_addr_symbols": _safe_nonneg_int(getattr(fw, "no_addr_symbols", 0)),
+            "erased_ff_symbols": _safe_nonneg_int(getattr(fw, "erased_ff_symbols", 0)),
+            "decoded_symbols": _safe_nonneg_int(getattr(fw, "decoded_symbols", 0)),
+            "coverage_pct": min(100.0, _safe_nonneg_float(getattr(fw, "coverage_pct", 0.0))),
+            "overlap_count": _safe_nonneg_int(getattr(fw, "overlap_count", 0)),
+            "checksum_errors": _safe_nonneg_int(getattr(fw, "checksum_errors", 0)),
+            "warning_count": len(getattr(fw, "warnings", ()) or ()),
+        }
+    return summary
 
 
 def _configure_stdio() -> None:
@@ -549,6 +597,13 @@ def _build_parser() -> _SanitizingArgumentParser:
         help="Path to the ASAP2 (.a2l) file to analyze.",
     )
     parser.add_argument(
+        "--pair",
+        type=str,
+        default=None,
+        metavar="FIRMWARE",
+        help="Optional Motorola S-record (.s19/.srec/.mot) or Intel HEX (.hex/.ihex) firmware image to pair.",
+    )
+    parser.add_argument(
         "--format",
         type=_parse_format,
         default=None,
@@ -624,9 +679,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     if args.tui:
+        resolved_fw_path: Path | None = None
         try:
             resolved_path, _ = validate_input_path(args.file, max_bytes=args.max_bytes)
             pal = theme_palette_for_name(args.theme)
+            if args.pair is not None:
+                parse_firmware_file(args.pair, max_bytes=args.max_bytes)
+                try:
+                    resolved_fw_path = Path(args.pair).resolve()
+                except OSError:
+                    resolved_fw_path = Path(args.pair)
         except (OSError, ValueError) as exc:
             _emit_error(exc)
             return 1
@@ -638,11 +700,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
         try:
-            A2LStandaloneApp(
-                path=resolved_path,
-                pal=pal,
-                max_bytes=args.max_bytes,
-            ).run()
+            if resolved_fw_path is not None:
+                A2LStandaloneApp(
+                    path=resolved_path,
+                    pal=pal,
+                    max_bytes=args.max_bytes,
+                    firmware_path=resolved_fw_path,
+                ).run()
+            else:
+                A2LStandaloneApp(
+                    path=resolved_path,
+                    pal=pal,
+                    max_bytes=args.max_bytes,
+                ).run()
         except (OSError, ValueError) as exc:
             _emit_error(exc)
             return 1
@@ -650,6 +720,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         report = analyze_a2l(args.file, max_bytes=args.max_bytes)
+        if args.pair is not None:
+            fw_img = parse_firmware_file(args.pair, max_bytes=args.max_bytes)
+            report = attach_firmware(report, fw_img)
 
         if args.json_summary:
             summary = build_json_summary(report)

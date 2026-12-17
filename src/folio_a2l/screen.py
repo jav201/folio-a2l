@@ -10,6 +10,7 @@ slide-down export bar.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import replace
 import os
 from pathlib import Path
 import re
@@ -20,11 +21,14 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.color import Color
 from textual.containers import Horizontal, Vertical
+from textual.css.query import NoMatches
+from textual.dom import NoScreen
 from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 
 from .audit import analyze_a2l
 from .export_text import SUPPORTED_EXPORT_FORMATS, export_report
+from .firmware import attach_firmware, parse_firmware_file
 from .model import (
     A2LReport,
     DEFAULT_MAX_A2L_BYTES,
@@ -39,13 +43,16 @@ from .widgets import (
     TreeEntry,
     build_kpi_strip,
     build_tree_entries,
+    discover_sibling_firmware,
     export_bar_hit_action,
     filter_symbols,
     header_hit_action,
+    pair_bar_hit_action,
     render_asap2_tree,
     render_center_view,
     render_export_bar,
     render_modal_header,
+    render_pair_bar,
     render_right_crossrefs,
     render_status_footer,
 )
@@ -64,6 +71,13 @@ _EXPORT_SUFFIXES: dict[str, str] = {
     "csv": "_symbols.csv",
     "json": "_report.json",
 }
+_EXPORT_EXT_BY_FMT: dict[str, str] = {
+    "html": ".html",
+    "md": ".md",
+    "csv": ".csv",
+    "json": ".json",
+}
+_KNOWN_EXPORT_EXTS: tuple[str, ...] = (".html", ".htm", ".md", ".markdown", ".csv", ".json")
 _EXPORT_FMT_ORDER: tuple[str, ...] = ("html", "md", "csv", "json")
 _INPUT_BLOCKED_ACTIONS = frozenset(
     {
@@ -74,19 +88,27 @@ _INPUT_BLOCKED_ACTIONS = frozenset(
         "cycle_filter",
         "toggle_search",
         "toggle_export",
+        "toggle_pair",
         "jump_section",
         "export_select_fmt",
         "export_cycle_fmt",
-        "focus_export_path",
+        "focus_bar_path",
         "trigger_export_write",
+        "trigger_pair_apply",
+        "trigger_pair_unpair",
     }
 )
 _EXPORT_ONLY_ACTIONS = frozenset(
     {
         "export_select_fmt",
         "export_cycle_fmt",
-        "focus_export_path",
         "trigger_export_write",
+    }
+)
+_PAIR_ONLY_ACTIONS = frozenset(
+    {
+        "trigger_pair_apply",
+        "trigger_pair_unpair",
     }
 )
 
@@ -130,6 +152,23 @@ def _resolve_textual_palette(pal: Mapping[str, str] | None) -> dict[str, str]:
         except Exception:
             resolved[key] = DEFAULT_PALETTE[key]
     return resolved
+
+
+def _safe_path_input_str(raw: object) -> str:
+    """Convert a candidate path object into a sanitized input string without raising."""
+    if isinstance(raw, (bytes, bytearray, memoryview)):
+        return ""
+    try:
+        if isinstance(raw, os.PathLike):
+            fsp = os.fspath(raw)
+            if isinstance(fsp, str):
+                return _clean_screen_text(fsp, max_len=512).strip()
+            return ""
+        if isinstance(raw, str):
+            return _clean_screen_text(raw, max_len=512).strip()
+    except Exception:
+        return ""
+    return ""
 
 
 def _safe_display_filename(raw_path: object, report: object) -> str:
@@ -204,6 +243,38 @@ def _default_export_path_for(raw_path: object, report: A2LReport | None, fmt: st
     return parent / f"{stem}{_EXPORT_SUFFIXES[norm_fmt]}"
 
 
+def _retarget_export_path(
+    current_value: str,
+    raw_path: object,
+    report: A2LReport | None,
+    prev_fmt: str,
+    new_fmt: str,
+) -> str:
+    """Retarget an export path on format switch while preserving custom dir and stem."""
+    norm_new = new_fmt.strip().lower() if isinstance(new_fmt, str) else "html"
+    if norm_new == "markdown":
+        norm_new = "md"
+    if norm_new not in _EXPORT_EXT_BY_FMT:
+        norm_new = "html"
+
+    cur = current_value.strip() if isinstance(current_value, str) else ""
+    if not cur or cur == str(_default_export_path_for(raw_path, report, prev_fmt)):
+        return str(_default_export_path_for(raw_path, report, norm_new))
+
+    new_ext = _EXPORT_EXT_BY_FMT[norm_new]
+    sep_idx = max(cur.rfind("/"), cur.rfind("\\"))
+    fname = cur[sep_idx + 1 :]
+    fname_low = fname.lower()
+    for ext in _KNOWN_EXPORT_EXTS:
+        if len(fname) > len(ext) and fname_low.endswith(ext):
+            return cur[: -len(ext)] + new_ext
+
+    if not cur.endswith(("/", "\\", ".")):
+        if fname and Path(fname).suffix == "":
+            return cur + new_ext
+    return cur
+
+
 class _ThemedInput(Input):
     """Single-row borderless Input themed strictly from the resolved host palette."""
 
@@ -252,15 +323,27 @@ class _ThemedInput(Input):
         return super().get_component_styles(*names)
 
     def on_focus(self) -> None:
-        scr = self.screen
+        if not self.is_mounted:
+            return
+        try:
+            scr = self.screen
+        except NoScreen:
+            return
         if isinstance(scr, A2LInspectorScreen):
             scr._refresh_export_chrome()
+            scr._refresh_pair_chrome()
             scr._refresh_footer()
 
     def on_blur(self) -> None:
-        scr = self.screen
+        if not self.is_mounted:
+            return
+        try:
+            scr = self.screen
+        except NoScreen:
+            return
         if isinstance(scr, A2LInspectorScreen):
             scr._refresh_export_chrome()
+            scr._refresh_pair_chrome()
             scr._refresh_footer()
 
 
@@ -277,6 +360,8 @@ class _ClickableStatic(Static):
         self._on_click_cb = on_click_cb
 
     def on_click(self, event: events.Click) -> None:
+        if event.button != 1:
+            return
         if self._on_click_cb is not None:
             self._on_click_cb(event.x, event.y)
             event.stop()
@@ -288,12 +373,22 @@ class _FocusablePane(Static):
     can_focus = True
 
     def on_focus(self) -> None:
-        scr = self.screen
+        if not self.is_mounted:
+            return
+        try:
+            scr = self.screen
+        except NoScreen:
+            return
         if isinstance(scr, A2LInspectorScreen):
             scr._handle_pane_focus(self.id or "")
 
     def on_blur(self) -> None:
-        scr = self.screen
+        if not self.is_mounted:
+            return
+        try:
+            scr = self.screen
+        except NoScreen:
+            return
         if isinstance(scr, A2LInspectorScreen):
             scr._handle_pane_blur(self.id or "")
 
@@ -346,6 +441,29 @@ class A2LInspectorScreen(ModalScreen[bool]):
     }
 
     #a2l-export-path:focus {
+        border: none;
+    }
+
+    #a2l-pair-bar {
+        width: 100%;
+        height: 3;
+        display: none;
+        layout: vertical;
+    }
+
+    #a2l-pair-chrome {
+        width: 100%;
+        height: 2;
+    }
+
+    #a2l-pair-path {
+        width: 100%;
+        height: 1;
+        border: none;
+        padding: 0 1;
+    }
+
+    #a2l-pair-path:focus {
         border: none;
     }
 
@@ -423,6 +541,8 @@ class A2LInspectorScreen(ModalScreen[bool]):
         Binding("space", "activate_item", "Toggle", show=False),
         Binding("f", "cycle_filter", "Filter", show=True),
         Binding("/", "toggle_search", "Search", show=True),
+        Binding("b", "toggle_pair", "Pair", show=True),
+        Binding("B", "toggle_pair", "Pair", show=False),
         Binding("e", "toggle_export", "Export", show=True),
         Binding("E", "toggle_export", "Export", show=False),
         Binding("1", "jump_section('overview')", "Overview", show=False),
@@ -437,8 +557,10 @@ class A2LInspectorScreen(ModalScreen[bool]):
         Binding("x,X", "export_select_fmt('json')", "JSON", show=False),
         Binding("left", "export_cycle_fmt(-1)", "Prev Format", show=False),
         Binding("right", "export_cycle_fmt(1)", "Next Format", show=False),
-        Binding("p,P", "focus_export_path", "Path", show=False),
+        Binding("p,P", "focus_bar_path", "Path", show=False),
         Binding("w,W", "trigger_export_write", "Write", show=False),
+        Binding("a,A", "trigger_pair_apply", "Apply", show=False),
+        Binding("u,U", "trigger_pair_unpair", "Unpair", show=False),
     ]
 
     def __init__(
@@ -448,15 +570,19 @@ class A2LInspectorScreen(ModalScreen[bool]):
         *,
         max_bytes: int = DEFAULT_MAX_A2L_BYTES,
         report: A2LReport | None = None,
+        firmware_path: object = None,
     ) -> None:
         super().__init__()
         self._raw_path: object = path
         self._pal: dict[str, str] = _resolve_textual_palette(pal)
         self._max_bytes: object = max_bytes
         self._preloaded_report: object = report
+        self._firmware_path: object = firmware_path
+        self._base_report: A2LReport | None = None
         self._report: A2LReport | None = None
         self._load_error: str = ""
         self._exported_any: bool = False
+        self._dismissed: bool = False
         self._filename: str = _safe_display_filename(path, report)
 
         self._expanded_branches: set[str] = set()
@@ -470,14 +596,21 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self._section_cursors: dict[str, int] = {sec: 0 for sec in SECTION_IDS}
         self._section_counts: dict[str, int] = {sec: 0 for sec in SECTION_IDS}
         self._active_sym: SymbolReport | None = None
+        self._active_sym_index: int | None = None
 
         self._active_pane: str = "tree"
         self._last_nav_pane: str = "tree"
         self._export_open: bool = False
+        self._pair_open: bool = False
         self._search_open: bool = False
         self._export_fmt: str = "html"
         self._export_status_msg: str = ""
         self._export_status_kind: str = "idle"
+        self._pair_status_msg: str = ""
+        self._pair_status_kind: str = "idle"
+        self._last_header_line0: str = ""
+        self._last_export_chrome_line0: str = ""
+        self._last_pair_chrome_line0: str = ""
 
     def compose(self) -> ComposeResult:
         with Vertical(id="a2l-modal"):
@@ -492,6 +625,15 @@ class A2LInspectorScreen(ModalScreen[bool]):
                 )
                 exp_inp.can_focus = False
                 yield exp_inp
+            with Vertical(id="a2l-pair-bar"):
+                yield _ClickableStatic(id="a2l-pair-chrome", on_click_cb=self._handle_pair_chrome_click)
+                pair_inp = _ThemedInput(
+                    placeholder="Firmware path (.s19/.hex/.srec/.mot) — Enter to apply, Esc to close",
+                    id="a2l-pair-path",
+                    pal=self._pal,
+                )
+                pair_inp.can_focus = False
+                yield pair_inp
             with Horizontal(id="a2l-search-bar"):
                 srch_inp = _ThemedInput(
                     placeholder="Filter symbols by name, description, unit, or 0x address...",
@@ -514,6 +656,12 @@ class A2LInspectorScreen(ModalScreen[bool]):
         export_inp = self.query_one("#a2l-export-path", Input)
         export_inp.value = str(_default_export_path_for(self._raw_path, self._report, self._export_fmt))
 
+        pair_inp = self.query_one("#a2l-pair-path", Input)
+        if self._firmware_path is not None:
+            pair_inp.value = _safe_path_input_str(self._firmware_path)
+        elif self._report is not None and self._report.firmware is not None:
+            pair_inp.value = _safe_path_input_str(getattr(self._report.firmware, "firmware_path", ""))
+
         err_widget = self.query_one("#a2l-error-banner", Static)
         cols_widget = self.query_one("#a2l-columns", Horizontal)
 
@@ -522,15 +670,29 @@ class A2LInspectorScreen(ModalScreen[bool]):
             cols_widget.display = True
             self._tree_entries = build_tree_entries(self._report, self._expanded_branches)
             valid_syms = [
-                s for s in _safe_seq(getattr(self._report, "symbols", None)) if s is not None
+                (s_idx, s)
+                for s_idx, s in enumerate(_safe_seq(getattr(self._report, "symbols", None)))
+                if s is not None
             ]
-            self._active_sym = valid_syms[0] if valid_syms else None
+            self._active_sym = valid_syms[0][1] if valid_syms else None
+            self._active_sym_index = valid_syms[0][0] if valid_syms else None
             self.query_one("#a2l-tree", _FocusablePane).focus()
         else:
             cols_widget.display = False
             err_widget.display = True
             self.query_one("#a2l-right", Static).display = False
             err_widget.focus()
+
+        if self._base_report is not None and self._firmware_path is not None:
+            paired_ok = self.action_apply_firmware(self._firmware_path)
+            if not paired_ok:
+                try:
+                    pair_bar = self.query_one("#a2l-pair-bar", Vertical)
+                    self._pair_open = True
+                    pair_bar.display = True
+                    pair_inp.can_focus = True
+                except NoMatches:
+                    pass
 
         self._refresh_all()
         self.call_after_refresh(self._refresh_all)
@@ -544,14 +706,24 @@ class A2LInspectorScreen(ModalScreen[bool]):
             return False
         if action in _EXPORT_ONLY_ACTIONS and not self._export_open:
             return False
+        if action in _PAIR_ONLY_ACTIONS and not self._pair_open:
+            return False
+        if action == "focus_bar_path" and not (self._export_open or self._pair_open):
+            return False
         return True
 
     def _load_report_safely(self) -> None:
         if self._preloaded_report is not None:
             if isinstance(self._preloaded_report, A2LReport):
+                if self._preloaded_report.firmware is not None:
+                    self._base_report = replace(self._preloaded_report, firmware=None)
+                else:
+                    self._base_report = self._preloaded_report
                 self._report = self._preloaded_report
                 self._filename = _safe_display_filename(self._raw_path, self._report)
                 return
+            self._base_report = None
+            self._report = None
             self._load_error = (
                 "Invalid preloaded A2L report object: "
                 f"{sanitize_text(type(self._preloaded_report).__name__, max_len=64)}"
@@ -564,6 +736,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
             or self._max_bytes <= 0
             or self._max_bytes > _MAX_SCREEN_BYTES
         ):
+            self._base_report = None
             self._report = None
             self._load_error = (
                 f"Invalid max_bytes limit (expected 1..{_MAX_SCREEN_BYTES} bytes)"
@@ -571,9 +744,12 @@ class A2LInspectorScreen(ModalScreen[bool]):
             return
 
         try:
-            self._report = analyze_a2l(self._raw_path, max_bytes=self._max_bytes)  # type: ignore[arg-type]
+            loaded = analyze_a2l(self._raw_path, max_bytes=self._max_bytes)  # type: ignore[arg-type]
+            self._base_report = loaded
+            self._report = loaded
             self._filename = _safe_display_filename(self._raw_path, self._report)
         except (OSError, ValueError, TypeError, OverflowError) as exc:
+            self._base_report = None
             self._report = None
             self._load_error = _clean_screen_text(str(exc) or type(exc).__name__, max_len=300)
 
@@ -602,6 +778,14 @@ class A2LInspectorScreen(ModalScreen[bool]):
         exp_chrome.styles.background = p["elevated"]
         exp_chrome.styles.color = p["ink"]
 
+        pair_bar = self.query_one("#a2l-pair-bar", Vertical)
+        pair_bar.styles.background = p["elevated"]
+        pair_bar.styles.color = p["ink"]
+
+        pair_chrome = self.query_one("#a2l-pair-chrome", Static)
+        pair_chrome.styles.background = p["elevated"]
+        pair_chrome.styles.color = p["ink"]
+
         search_bar = self.query_one("#a2l-search-bar", Horizontal)
         search_bar.styles.background = p["elevated"]
         search_bar.styles.color = p["ink"]
@@ -623,15 +807,19 @@ class A2LInspectorScreen(ModalScreen[bool]):
         footer.styles.color = p["ink"]
 
         self.query_one("#a2l-export-path", _ThemedInput).apply_host_palette(p)
+        self.query_one("#a2l-pair-path", _ThemedInput).apply_host_palette(p)
         self.query_one("#a2l-search-input", _ThemedInput).apply_host_palette(p)
         self._paint_pane_focus_styles()
 
     def _paint_pane_focus_styles(self) -> None:
-        if not self.is_mounted:
+        if not self.is_mounted or not getattr(self, "is_attached", True):
+            return
+        try:
+            tree_pane = self.query_one("#a2l-tree", _FocusablePane)
+            center_pane = self.query_one("#a2l-center", _FocusablePane)
+        except NoMatches:
             return
         p = self._pal
-        tree_pane = self.query_one("#a2l-tree", _FocusablePane)
-        center_pane = self.query_one("#a2l-center", _FocusablePane)
 
         tree_focused = self.focused is tree_pane
         center_focused = self.focused is center_pane
@@ -645,6 +833,8 @@ class A2LInspectorScreen(ModalScreen[bool]):
         center_pane.styles.border_left = ("thick", p["accent"]) if center_focused else ("solid", p["track"])
 
     def _handle_pane_focus(self, widget_id: str) -> None:
+        if not self.is_mounted or not getattr(self, "is_attached", True):
+            return
         if widget_id == "a2l-tree":
             self._active_pane = "tree"
             self._last_nav_pane = "tree"
@@ -655,6 +845,8 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self._refresh_all()
 
     def _handle_pane_blur(self, _widget_id: str) -> None:
+        if not self.is_mounted or not getattr(self, "is_attached", True):
+            return
         self._paint_pane_focus_styles()
         self._refresh_footer()
 
@@ -676,6 +868,8 @@ class A2LInspectorScreen(ModalScreen[bool]):
             fid = foc.id or ""
             if fid == "a2l-export-path":
                 return "export"
+            if fid == "a2l-pair-path":
+                return "pair"
             if fid == "a2l-search-input":
                 return "search"
             if fid == "a2l-tree":
@@ -684,9 +878,31 @@ class A2LInspectorScreen(ModalScreen[bool]):
                 return "center"
         return self._active_pane
 
+    def _find_symbol_index(self, sym: SymbolReport | None) -> int | None:
+        if sym is None or self._report is None:
+            return None
+        for idx, candidate in enumerate(self._report.symbols):
+            if candidate is sym:
+                return idx
+        return None
+
+    def _paired_label(self) -> str:
+        fw = self._report.firmware if self._report is not None else None
+        if fw is None:
+            return ""
+        fmt = getattr(fw, "firmware_format", "")
+        if isinstance(fmt, str):
+            low = fmt.strip().lower()
+            if low == "srec":
+                return "S19"
+            if low == "ihex":
+                return "HEX"
+        return "FW"
+
     def _sync_active_symbol(self) -> None:
         if self._report is None:
             self._active_sym = None
+            self._active_sym_index = None
             return
         valid_symbols: list[SymbolReport] = [
             s for s in _safe_seq(getattr(self._report, "symbols", None)) if s is not None
@@ -703,8 +919,17 @@ class A2LInspectorScreen(ModalScreen[bool]):
                 idx = max(0, min(len(matched) - 1, self._section_cursors["symbols"]))
                 self._section_cursors["symbols"] = idx
                 self._active_sym = matched[idx]
+                if (
+                    len(matched) == len(self._report.symbols)
+                    and idx < len(self._report.symbols)
+                    and self._report.symbols[idx] is self._active_sym
+                ):
+                    self._active_sym_index = idx
+                else:
+                    self._active_sym_index = self._find_symbol_index(self._active_sym)
             else:
                 self._active_sym = None
+                self._active_sym_index = None
             return
         if self._active_section == "audit":
             valid_findings = [
@@ -772,9 +997,15 @@ class A2LInspectorScreen(ModalScreen[bool]):
                     found = exact_match or addr_match or line_match or name_match
                     if found is not None:
                         self._active_sym = found
+                        self._active_sym_index = self._find_symbol_index(found)
                         return
         if self._active_sym is None and valid_symbols:
             self._active_sym = valid_symbols[0]
+            self._active_sym_index = self._find_symbol_index(self._active_sym)
+        elif self._active_sym is not None:
+            found_idx = self._find_symbol_index(self._active_sym)
+            if found_idx is not None:
+                self._active_sym_index = found_idx
 
     def _apply_tree_selection(self) -> None:
         if not self._tree_entries:
@@ -790,10 +1021,14 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self._sync_active_symbol()
 
     def _refresh_export_chrome(self) -> None:
-        if not self.is_mounted:
+        if not self.is_mounted or not getattr(self, "is_attached", True):
             return
         w, _ = self._screen_dimensions()
-        exp_inp = self.query_one("#a2l-export-path", Input)
+        try:
+            exp_inp = self.query_one("#a2l-export-path", Input)
+            exp_chrome = self.query_one("#a2l-export-chrome", Static)
+        except NoMatches:
+            return
         target_str = exp_inp.value or str(_default_export_path_for(self._raw_path, self._report, self._export_fmt))
         path_editing = self.focused is exp_inp
         chrome_lines = render_export_bar(
@@ -806,20 +1041,60 @@ class A2LInspectorScreen(ModalScreen[bool]):
             path_editing=path_editing,
         )
         self._last_export_chrome_line0 = chrome_lines[0].plain if chrome_lines else ""
-        self.query_one("#a2l-export-chrome", Static).update(_join_lines(chrome_lines))
+        exp_chrome.update(_join_lines(chrome_lines))
+
+    def _refresh_pair_chrome(self) -> None:
+        if self._dismissed or not self.is_mounted or not getattr(self, "is_attached", True):
+            return
+        w, _ = self._screen_dimensions()
+        try:
+            pair_inp = self.query_one("#a2l-pair-path", Input)
+            pair_chrome = self.query_one("#a2l-pair-chrome", Static)
+        except NoMatches:
+            return
+        target_str = pair_inp.value
+        paired_summary = self._report.firmware if self._report is not None else None
+        path_editing = self.focused is pair_inp
+        chrome_lines = render_pair_bar(
+            target_str,
+            paired_summary,
+            self._pair_status_msg,
+            self._pair_status_kind,
+            w,
+            self._pal,
+            path_editing=path_editing,
+        )
+        self._last_pair_chrome_line0 = chrome_lines[0].plain if chrome_lines else ""
+        pair_chrome.update(_join_lines(chrome_lines))
+
+    def _is_interactive(self) -> bool:
+        return (
+            not self._dismissed
+            and self.is_mounted
+            and getattr(self, "is_attached", True)
+            and getattr(self, "is_current", True)
+        )
+
+    def _safe_dismiss(self) -> None:
+        if self._dismissed or not getattr(self, "is_current", True):
+            return
+        self._dismissed = True
+        self.dismiss(self._exported_any)
 
     def _handle_header_click(self, col_x: int, row_y: int) -> None:
-        if row_y != 0 or not self.is_mounted:
+        if row_y != 0 or not self._is_interactive():
             return
         line0 = getattr(self, "_last_header_line0", "")
         action = header_hit_action(line0, col_x)
-        if action == "export":
+        if action == "pair":
+            self._set_pair_open(not self._pair_open)
+        elif action == "export":
             self._set_export_open(not self._export_open)
         elif action == "close":
             self.action_handle_escape()
 
     def _handle_export_chrome_click(self, col_x: int, row_y: int) -> None:
-        if row_y != 0 or not self._export_open or not self.is_mounted:
+        if row_y != 0 or not self._export_open or not self._is_interactive():
             return
         line0 = getattr(self, "_last_export_chrome_line0", "")
         hit = export_bar_hit_action(line0, col_x)
@@ -831,36 +1106,129 @@ class A2LInspectorScreen(ModalScreen[bool]):
         elif kind == "write":
             self.action_run_export()
         elif kind == "path":
-            self.query_one("#a2l-export-path", Input).focus()
+            try:
+                self.query_one("#a2l-export-path", Input).focus()
+            except NoMatches:
+                return
             self._refresh_export_chrome()
             self._refresh_footer()
         elif kind == "close":
             self._set_export_open(False)
 
+    def _handle_pair_chrome_click(self, col_x: int, row_y: int) -> None:
+        if row_y != 0 or not self._pair_open or not self._is_interactive():
+            return
+        line0 = getattr(self, "_last_pair_chrome_line0", "")
+        hit = pair_bar_hit_action(line0, col_x)
+        if hit is None:
+            return
+        kind, _arg = hit
+        if kind == "apply":
+            self.action_apply_firmware()
+        elif kind == "path":
+            try:
+                self.query_one("#a2l-pair-path", Input).focus()
+            except NoMatches:
+                return
+            self._refresh_pair_chrome()
+            self._refresh_footer()
+        elif kind == "unpair":
+            self.action_unpair_firmware()
+        elif kind == "close":
+            self._set_pair_open(False)
+
     def _set_export_open(self, open_flag: bool) -> None:
-        self._export_open = bool(open_flag)
-        exp_bar = self.query_one("#a2l-export-bar", Vertical)
-        exp_inp = self.query_one("#a2l-export-path", Input)
+        if self._dismissed or not self.is_mounted or not getattr(self, "is_attached", True):
+            return
+        try:
+            exp_bar = self.query_one("#a2l-export-bar", Vertical)
+            exp_inp = self.query_one("#a2l-export-path", Input)
+        except NoMatches:
+            return
+        want_open = bool(open_flag)
+        should_restore_focus = False
+        if want_open and self._pair_open:
+            try:
+                pair_bar = self.query_one("#a2l-pair-bar", Vertical)
+                pair_inp = self.query_one("#a2l-pair-path", Input)
+                if self.focused is pair_inp:
+                    should_restore_focus = True
+                self._pair_open = False
+                pair_bar.display = False
+                pair_inp.can_focus = False
+            except NoMatches:
+                self._pair_open = False
+
+        was_export_focused = self.focused is exp_inp
+        self._export_open = want_open
         exp_bar.display = self._export_open
         exp_inp.can_focus = self._export_open
-        if not self._export_open and isinstance(self.focused, Input):
+        if (not self._export_open and was_export_focused) or should_restore_focus:
+            self._restore_nav_focus()
+        self._refresh_all()
+        self.call_after_refresh(self._refresh_all)
+
+    def _set_pair_open(self, open_flag: bool) -> None:
+        if self._dismissed or not self.is_mounted or not getattr(self, "is_attached", True):
+            return
+        try:
+            pair_bar = self.query_one("#a2l-pair-bar", Vertical)
+            pair_inp = self.query_one("#a2l-pair-path", Input)
+        except NoMatches:
+            return
+        want_open = bool(open_flag)
+        should_restore_focus = False
+        if want_open and self._export_open:
+            try:
+                exp_bar = self.query_one("#a2l-export-bar", Vertical)
+                exp_inp = self.query_one("#a2l-export-path", Input)
+                if self.focused is exp_inp:
+                    should_restore_focus = True
+                self._export_open = False
+                exp_bar.display = False
+                exp_inp.can_focus = False
+            except NoMatches:
+                self._export_open = False
+
+        was_pair_focused = self.focused is pair_inp
+        self._pair_open = want_open
+        if self._pair_open and not pair_inp.value.strip():
+            candidate = discover_sibling_firmware(self._raw_path)
+            if candidate is not None:
+                pair_inp.value = str(candidate)
+        pair_bar.display = self._pair_open
+        pair_inp.can_focus = self._pair_open
+        if (not self._pair_open and was_pair_focused) or should_restore_focus:
             self._restore_nav_focus()
         self._refresh_all()
         self.call_after_refresh(self._refresh_all)
 
     def _select_export_fmt(self, fmt: str) -> None:
         norm = fmt.strip().lower()
+        if norm == "markdown":
+            norm = "md"
         if norm not in SUPPORTED_EXPORT_FORMATS:
             return
+        prev_fmt = self._export_fmt
         self._export_fmt = norm
         self._export_status_kind = "idle"
         self._export_status_msg = ""
-        exp_inp = self.query_one("#a2l-export-path", Input)
-        exp_inp.value = str(_default_export_path_for(self._raw_path, self._report, norm))
+        if self.is_mounted and getattr(self, "is_attached", True):
+            try:
+                exp_inp = self.query_one("#a2l-export-path", Input)
+            except NoMatches:
+                return
+            exp_inp.value = _retarget_export_path(
+                exp_inp.value,
+                self._raw_path,
+                self._report,
+                prev_fmt,
+                norm,
+            )
         self._refresh_export_chrome()
 
     def _refresh_footer(self) -> None:
-        if not self.is_mounted:
+        if self._dismissed or not self.is_mounted or not getattr(self, "is_attached", True):
             return
         w, _ = self._screen_dimensions()
         footer = render_status_footer(
@@ -871,28 +1239,40 @@ class A2LInspectorScreen(ModalScreen[bool]):
             self._export_open,
             w,
             self._pal,
+            pair_open=self._pair_open,
+            paired_label=self._paired_label(),
         )
-        self.query_one("#a2l-footer", Static).update(footer)
+        try:
+            self.query_one("#a2l-footer", Static).update(footer)
+        except NoMatches:
+            return
 
     def _refresh_all(self) -> None:
-        if not self.is_mounted:
+        if self._dismissed or not self.is_mounted or not getattr(self, "is_attached", True):
             return
         w, h = self._screen_dimensions()
         p = self._pal
 
         # Header
+        is_paired = self._report is not None and self._report.firmware is not None
         header_text = render_modal_header(
             self._report,
             self._filename,
             w,
             p,
             export_open=self._export_open,
+            pair_open=self._pair_open,
+            paired=is_paired,
         )
         self._last_header_line0 = header_text.plain
-        self.query_one("#a2l-header", Static).update(header_text)
+        try:
+            self.query_one("#a2l-header", Static).update(header_text)
+        except NoMatches:
+            return
 
-        # Export bar chrome
+        # Slide-down bar chrome
         self._refresh_export_chrome()
+        self._refresh_pair_chrome()
 
         if self._report is None:
             banner_w = max(20, w - 4)
@@ -908,7 +1288,10 @@ class A2LInspectorScreen(ModalScreen[bool]):
                 no_wrap=True,
                 overflow="crop",
             )
-            self.query_one("#a2l-kpi", Static).update(_join_lines([kpi_err1, kpi_err2]))
+            try:
+                self.query_one("#a2l-kpi", Static).update(_join_lines([kpi_err1, kpi_err2]))
+            except NoMatches:
+                return
 
             err_lines = [
                 panel_rule("A2L LOAD ERROR", banner_w, p, right="FAULT ISOLATED"),
@@ -936,26 +1319,36 @@ class A2LInspectorScreen(ModalScreen[bool]):
                     overflow="crop",
                 ),
             ]
-            self.query_one("#a2l-error-banner", Static).update(_join_lines(err_lines))
-            self.query_one("#a2l-right", Static).display = False
+            try:
+                self.query_one("#a2l-error-banner", Static).update(_join_lines(err_lines))
+                self.query_one("#a2l-right", Static).display = False
+            except NoMatches:
+                return
             self._refresh_footer()
             return
 
         # 2-row KPI strip
         kpi_rows = build_kpi_strip(self._report, w, p)
-        self.query_one("#a2l-kpi", Static).update(_join_lines(kpi_rows))
+        try:
+            self.query_one("#a2l-kpi", Static).update(_join_lines(kpi_rows))
+            right_dock = self.query_one("#a2l-right", Static)
+            tree_pane = self.query_one("#a2l-tree", _FocusablePane)
+            center_pane = self.query_one("#a2l-center", _FocusablePane)
+        except NoMatches:
+            return
 
         # Responsive right cross-reference dock (< 132 cols hides dock cleanly)
-        right_dock = self.query_one("#a2l-right", Static)
         show_right = w >= RIGHT_DOCK_MIN_WIDTH
         right_dock.display = show_right
 
         # Measure live pane geometry (with safe first-frame fallback)
-        chrome_rows = 4 + (3 if self._export_open else 0) + (1 if self._search_open else 0)
+        chrome_rows = (
+            4
+            + (3 if self._export_open else 0)
+            + (3 if self._pair_open else 0)
+            + (1 if self._search_open else 0)
+        )
         fallback_h = max(8, h - chrome_rows)
-
-        tree_pane = self.query_one("#a2l-tree", _FocusablePane)
-        center_pane = self.query_one("#a2l-center", _FocusablePane)
 
         tree_w = tree_pane.content_size.width if tree_pane.content_size.width >= 20 else 27
         tree_h = tree_pane.content_size.height if tree_pane.content_size.height >= 1 else fallback_h
@@ -1000,6 +1393,7 @@ class A2LInspectorScreen(ModalScreen[bool]):
             cursor_idx=cur_idx,
             active_sym=self._active_sym if self._active_section != "symbols" else None,
             focused=center_focused,
+            active_sym_index=self._active_sym_index,
         )
         self._section_counts[self._active_section] = item_count
         if item_count > 0:
@@ -1009,46 +1403,58 @@ class A2LInspectorScreen(ModalScreen[bool]):
         center_pane.update(_join_lines(center_lines))
 
         if show_right:
-            right_lines = render_right_crossrefs(self._report, self._active_sym, right_w, p)
+            right_lines = render_right_crossrefs(
+                self._report,
+                self._active_sym,
+                right_w,
+                p,
+                active_sym_index=self._active_sym_index,
+            )
             right_dock.update(_join_lines(right_lines))
 
         self._refresh_footer()
 
     def _restore_nav_focus(self) -> None:
-        if not self.is_mounted:
+        if self._dismissed or not self.is_mounted or not getattr(self, "is_attached", True):
             return
-        if self._report is None:
-            self.query_one("#a2l-error-banner", _FocusablePane).focus()
+        try:
+            if self._report is None:
+                self.query_one("#a2l-error-banner", _FocusablePane).focus()
+                return
+            target_id = "#a2l-center" if self._last_nav_pane == "center" else "#a2l-tree"
+            self.query_one(target_id, _FocusablePane).focus()
+        except NoMatches:
             return
-        target_id = "#a2l-center" if self._last_nav_pane == "center" else "#a2l-tree"
-        self.query_one(target_id, _FocusablePane).focus()
 
     def action_handle_escape(self) -> None:
+        if not self._is_interactive():
+            return
         if self._search_open:
             self._search_open = False
-            self.query_one("#a2l-search-input", Input).can_focus = False
-            self.query_one("#a2l-search-bar", Horizontal).display = False
-            if self._report is not None:
-                self.query_one("#a2l-center", _FocusablePane).focus()
-            else:
-                self.query_one("#a2l-error-banner", _FocusablePane).focus()
+            try:
+                self.query_one("#a2l-search-input", Input).can_focus = False
+                self.query_one("#a2l-search-bar", Horizontal).display = False
+                if self._report is not None:
+                    self.query_one("#a2l-center", _FocusablePane).focus()
+                else:
+                    self.query_one("#a2l-error-banner", _FocusablePane).focus()
+            except NoMatches:
+                pass
             self._refresh_all()
             self.call_after_refresh(self._refresh_all)
+            return
+        if self._pair_open:
+            self._set_pair_open(False)
             return
         if self._export_open:
-            self._export_open = False
-            self.query_one("#a2l-export-path", Input).can_focus = False
-            self.query_one("#a2l-export-bar", Vertical).display = False
-            self._restore_nav_focus()
-            self._refresh_all()
-            self.call_after_refresh(self._refresh_all)
+            self._set_export_open(False)
             return
-        self.dismiss(self._exported_any)
+        self._safe_dismiss()
 
     def action_dismiss_screen(self) -> None:
-        if isinstance(self.focused, Input):
+        if isinstance(self.focused, Input) or not self._is_interactive():
             return
-        self.dismiss(self._exported_any)
+        self._safe_dismiss()
 
     def action_switch_pane(self) -> None:
         if self._report is None:
@@ -1159,9 +1565,14 @@ class A2LInspectorScreen(ModalScreen[bool]):
         self.call_after_refresh(self._refresh_all)
 
     def action_toggle_export(self) -> None:
-        if isinstance(self.focused, Input):
+        if isinstance(self.focused, Input) or not self._is_interactive():
             return
         self._set_export_open(not self._export_open)
+
+    def action_toggle_pair(self) -> None:
+        if isinstance(self.focused, Input) or not self._is_interactive():
+            return
+        self._set_pair_open(not self._pair_open)
 
     def action_jump_section(self, section: str) -> None:
         if isinstance(self.focused, Input) or self._report is None:
@@ -1194,16 +1605,95 @@ class A2LInspectorScreen(ModalScreen[bool]):
         next_fmt = _EXPORT_FMT_ORDER[(cur_idx + delta) % len(_EXPORT_FMT_ORDER)]
         self._select_export_fmt(next_fmt)
 
-    def action_focus_export_path(self) -> None:
-        if isinstance(self.focused, Input) or not self._export_open:
+    def action_focus_bar_path(self) -> None:
+        if isinstance(self.focused, Input) or not self._is_interactive():
             return
-        self.query_one("#a2l-export-path", Input).focus()
-        self._refresh_footer()
+        if self._pair_open:
+            try:
+                self.query_one("#a2l-pair-path", Input).focus()
+            except NoMatches:
+                return
+            self._refresh_pair_chrome()
+            self._refresh_footer()
+        elif self._export_open:
+            try:
+                self.query_one("#a2l-export-path", Input).focus()
+            except NoMatches:
+                return
+            self._refresh_export_chrome()
+            self._refresh_footer()
 
     def action_trigger_export_write(self) -> None:
         if isinstance(self.focused, Input) or not self._export_open:
             return
         self.action_run_export()
+
+    def action_trigger_pair_apply(self) -> None:
+        if isinstance(self.focused, Input) or not self._pair_open or not self._is_interactive():
+            return
+        self.action_apply_firmware()
+
+    def action_trigger_pair_unpair(self) -> None:
+        if isinstance(self.focused, Input) or not self._pair_open or not self._is_interactive():
+            return
+        self.action_unpair_firmware()
+
+    def action_apply_firmware(self, fw_path: object | None = None) -> bool:
+        """Parse and pair a firmware dump against the loaded A2L report safely."""
+        if self._base_report is None:
+            self._pair_status_kind = "error"
+            self._pair_status_msg = "Cannot pair: no A2L report loaded"
+            self._refresh_pair_chrome()
+            return False
+
+        target: object
+        if fw_path is not None:
+            target = fw_path
+        elif self.is_mounted:
+            try:
+                target = self.query_one("#a2l-pair-path", Input).value.strip()
+            except NoMatches:
+                target = ""
+        else:
+            target = ""
+
+        try:
+            fw_img = parse_firmware_file(target, max_bytes=self._max_bytes)  # type: ignore[arg-type]
+            paired_report = attach_firmware(self._base_report, fw_img)
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
+            self._pair_status_kind = "error"
+            self._pair_status_msg = _clean_screen_text(str(exc) or type(exc).__name__, max_len=160)
+            self._refresh_pair_chrome()
+            return False
+
+        self._report = paired_report
+        fw = paired_report.firmware
+        fmt_raw = getattr(fw, "firmware_format", "")
+        fmt_lbl = "S19" if fmt_raw == "srec" else ("HEX" if fmt_raw == "ihex" else "FW")
+        mapped = int(getattr(fw, "mapped_symbols", 0) or 0)
+        partial = int(getattr(fw, "partial_symbols", 0) or 0)
+        missing = int(getattr(fw, "missing_symbols", 0) or 0)
+        addr = mapped + partial + missing
+        fname = _clean_screen_text(getattr(fw, "firmware_filename", ""), max_len=64) or "firmware"
+        self._pair_status_kind = "ok"
+        self._pair_status_msg = f"Paired {fmt_lbl} ({mapped}/{addr} mapped) -> {fname}"
+        self._refresh_all()
+        return True
+
+    def action_unpair_firmware(self) -> bool:
+        """Detach any paired firmware image without mutating preloaded reports."""
+        if self._base_report is None:
+            return False
+        if self._report is None or self._report.firmware is None:
+            self._pair_status_kind = "idle"
+            self._pair_status_msg = ""
+            self._refresh_pair_chrome()
+            return False
+        self._report = self._base_report
+        self._pair_status_kind = "ok"
+        self._pair_status_msg = "Unpaired firmware image"
+        self._refresh_all()
+        return True
 
     def action_run_export(
         self,
@@ -1268,13 +1758,20 @@ class A2LInspectorScreen(ModalScreen[bool]):
             self._refresh_all()
         elif event.input.id == "a2l-export-path":
             self._refresh_export_chrome()
+        elif event.input.id == "a2l-pair-path":
+            self._refresh_pair_chrome()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id == "a2l-export-path":
             self.action_run_export()
+        elif event.input.id == "a2l-pair-path":
+            self.action_apply_firmware()
         elif event.input.id == "a2l-search-input":
             if self._report is not None:
-                self.query_one("#a2l-center", _FocusablePane).focus()
+                try:
+                    self.query_one("#a2l-center", _FocusablePane).focus()
+                except NoMatches:
+                    pass
             self._refresh_all()
 
 
@@ -1296,12 +1793,14 @@ class A2LStandaloneApp(App[None]):
         *,
         max_bytes: int = DEFAULT_MAX_A2L_BYTES,
         report: A2LReport | None = None,
+        firmware_path: object = None,
     ) -> None:
         super().__init__()
         self._raw_path: object = path
         self._pal: dict[str, str] = _resolve_textual_palette(pal)
         self._max_bytes: int = max_bytes
         self._preloaded_report: A2LReport | None = report
+        self._firmware_path: object = firmware_path
         self.last_dismiss_result: bool | None = None
 
     def on_mount(self) -> None:
@@ -1312,6 +1811,7 @@ class A2LStandaloneApp(App[None]):
             pal=self._pal,
             max_bytes=self._max_bytes,
             report=self._preloaded_report,
+            firmware_path=self._firmware_path,
         )
         self.push_screen(inspector, callback=self._on_inspector_dismissed)
 

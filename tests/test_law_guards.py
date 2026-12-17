@@ -25,6 +25,7 @@ NON_UI_FILENAMES = (
     "model.py",
     "parser.py",
     "audit.py",
+    "firmware.py",
     "export_text.py",
     "export_html.py",
     "render.py",
@@ -227,6 +228,7 @@ def test_law_guard_runtime_lazy_imports_subprocess() -> None:
         "import folio_a2l.model\n"
         "import folio_a2l.parser\n"
         "import folio_a2l.audit\n"
+        "import folio_a2l.firmware\n"
         "import folio_a2l.export_text\n"
         "import folio_a2l.export_html\n"
         "import folio_a2l.render\n"

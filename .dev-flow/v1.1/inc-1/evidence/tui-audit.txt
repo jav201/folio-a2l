@@ -1,0 +1,14 @@
+tui_lint: 0 error(s), 0 warning(s) · files 2 · rules 25: inspected 6 · none present 19 · unplaced 0 · ignored 0 · suppressed 0 · PASS
+tui_lint: none present: TUI-COL-01, TUI-COL-02, TUI-COL-03, TUI-COL-05, TUI-CSS-01, TUI-CSS-02, TUI-CSS-03, TUI-CSS-05, TUI-CSS-06, TUI-PY-01, TUI-PY-02, TUI-PY-03, TUI-PY-04, TUI-PY-05, TUI-PY-08, TUI-PY-09, TUI-PY-10, TUI-FORM-01, TUI-FORM-02
+=== tui_audit: make_corgi ===
+tui_audit [120x34]: ink=41.9% segments=483 runs/cell=0.118
+tui_audit [150x44]: ink=35.0% segments=764 runs/cell=0.116
+tui_audit: 0 error(s), 0 warning(s) · sizes 2 · rules 7: inspected 7 · none present 0 · unplaced 0 · ignored 0 · suppressed 0 · PASS
+=== tui_audit: make_darkside ===
+tui_audit [120x34]: ink=41.9% segments=483 runs/cell=0.118
+tui_audit [150x44]: ink=35.0% segments=764 runs/cell=0.116
+tui_audit: 0 error(s), 0 warning(s) · sizes 2 · rules 7: inspected 7 · none present 0 · unplaced 0 · ignored 0 · suppressed 0 · PASS
+=== tui_audit: make_ledger ===
+tui_audit [120x34]: ink=41.9% segments=483 runs/cell=0.118
+tui_audit [150x44]: ink=35.0% segments=764 runs/cell=0.116
+tui_audit: 0 error(s), 0 warning(s) · sizes 2 · rules 7: inspected 7 · none present 0 · unplaced 0 · ignored 0 · suppressed 0 · PASS

@@ -56,7 +56,10 @@ def _safe_float(value: object, default: float = 0.0) -> float:
     if isinstance(value, bool):
         return default
     if isinstance(value, (int, float)):
-        fval = float(value)
+        try:
+            fval = float(value)
+        except OverflowError:
+            return default
         return fval if math.isfinite(fval) else default
     return default
 
@@ -413,6 +416,268 @@ def _serialize_embedded_json(payload: dict[str, Any]) -> str:
     )
 
 
+def _fw_get(obj: Any, key: str, default: Any = None) -> Any:
+    """Read ``key`` safely from either a Mapping or an arbitrary object."""
+    if isinstance(obj, Mapping):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+def _safe_nonneg_int(value: object, default: int = 0) -> int:
+    """Return a non-negative int (rejecting bool and non-int values) or ``default``."""
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value if value >= 0 else default
+    return default
+
+
+def _safe_opt_addr(value: object) -> int | None:
+    """Return a non-negative integer address or ``None``."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) and value >= 0:
+        return value
+    return None
+
+
+def _safe_pct(value: object, default: float = 0.0) -> float:
+    """Return a finite percentage clamped to ``[0.0, 100.0]``."""
+    fval = _safe_float(value, default)
+    if fval < 0.0:
+        return 0.0
+    if fval > 100.0:
+        return 100.0
+    return fval
+
+
+def _safe_str_val(value: object, default: str = "") -> str:
+    """Coerce ``value`` to a JSON-safe string without stripping CSV-relevant characters."""
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return value
+    return str(value)
+
+
+def _safe_json_scalar(value: object) -> str | int | float | None:
+    """Coerce a raw/physical numeric or text value into a strict RFC 8259 JSON scalar."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        return value
+    return str(value)
+
+
+def _safe_sample_item(value: object) -> str | int | float | bool:
+    """Coerce one ``sample_values`` element into a strict RFC 8259 JSON primitive."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, str):
+        return value
+    return "" if value is None else str(value)
+
+
+def _is_fw_entry_obj(value: Any) -> bool:
+    """Return True if ``value`` looks like a Mapping or attribute-bearing object."""
+    if value is None:
+        return False
+    if isinstance(value, Mapping):
+        return True
+    return not isinstance(
+        value, (str, bytes, bytearray, int, float, bool, list, tuple, set, frozenset)
+    )
+
+
+def _normalize_symbol_value(sv: Any, *, default_name: str = "") -> dict[str, Any]:
+    """Normalize a SymbolValue dataclass, Mapping, or duck-typed object into a JSON-safe dict."""
+    raw_name = _fw_get(sv, "name", None)
+    name = _safe_str_val(raw_name, default_name) if raw_name is not None else default_name
+    raw_status = _fw_get(sv, "status", None)
+    status = _safe_str_val(raw_status, "NO_ADDR") if raw_status is not None else "NO_ADDR"
+    raw_erased = _fw_get(sv, "erased_ff", False)
+    erased_ff = raw_erased if isinstance(raw_erased, bool) else False
+    raw_samples = _fw_get(sv, "sample_values", None)
+    if isinstance(raw_samples, (list, tuple)):
+        sample_values = [_safe_sample_item(item) for item in raw_samples]
+    else:
+        sample_values = []
+    return {
+        "name": name,
+        "status": status,
+        "address": _safe_opt_addr(_fw_get(sv, "address", None)),
+        "expected_bytes": _safe_nonneg_int(_fw_get(sv, "expected_bytes", 0), 0),
+        "present_bytes": _safe_nonneg_int(_fw_get(sv, "present_bytes", 0), 0),
+        "erased_ff": erased_ff,
+        "raw_hex": _safe_str_val(_fw_get(sv, "raw_hex", ""), ""),
+        "raw_value": _safe_json_scalar(_fw_get(sv, "raw_value", None)),
+        "physical_value": _safe_json_scalar(_fw_get(sv, "physical_value", None)),
+        "physical_text": _safe_str_val(_fw_get(sv, "physical_text", ""), ""),
+        "unit": _safe_str_val(_fw_get(sv, "unit", ""), ""),
+        "display_value": _safe_str_val(_fw_get(sv, "display_value", ""), ""),
+        "sample_values": sample_values,
+    }
+
+
+def _normalize_firmware_payload(fw: Any) -> dict[str, Any] | None:
+    """Normalize dataclass, Mapping, or duck-typed ``report.firmware`` into a strict JSON-safe dict."""
+    if fw is None:
+        return None
+
+    raw_warnings = _fw_get(fw, "warnings", None)
+    if isinstance(raw_warnings, (list, tuple)):
+        warnings = [_safe_str_val(w, "") for w in raw_warnings]
+    else:
+        warnings = []
+
+    raw_sv_map = _fw_get(fw, "symbol_values", None)
+    symbol_values: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_sv_map, Mapping):
+        for key, val in raw_sv_map.items():
+            if not _is_fw_entry_obj(val):
+                continue
+            k_str = _safe_str_val(key, "")
+            symbol_values[k_str] = _normalize_symbol_value(val, default_name=k_str)
+
+    raw_dup_map = _fw_get(fw, "duplicate_symbol_values", None)
+    duplicate_symbol_values: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_dup_map, Mapping):
+        for key, val in raw_dup_map.items():
+            if not _is_fw_entry_obj(val):
+                continue
+            k_str = _safe_str_val(key, "")
+            duplicate_symbol_values[k_str] = _normalize_symbol_value(val, default_name="")
+
+    raw_fmt = _fw_get(fw, "firmware_format", "")
+    fw_fmt = raw_fmt if isinstance(raw_fmt, str) else ""
+    return {
+        "firmware_path": _safe_str_val(_fw_get(fw, "firmware_path", ""), ""),
+        "firmware_filename": _safe_str_val(_fw_get(fw, "firmware_filename", ""), ""),
+        "firmware_format": fw_fmt,
+        "size_bytes": _safe_nonneg_int(_fw_get(fw, "size_bytes", 0), 0),
+        "total_data_bytes": _safe_nonneg_int(_fw_get(fw, "total_data_bytes", 0), 0),
+        "segment_count": _safe_nonneg_int(_fw_get(fw, "segment_count", 0), 0),
+        "min_address": _safe_opt_addr(_fw_get(fw, "min_address", None)),
+        "max_address": _safe_opt_addr(_fw_get(fw, "max_address", None)),
+        "start_address": _safe_opt_addr(_fw_get(fw, "start_address", None)),
+        "header": _safe_str_val(_fw_get(fw, "header", ""), ""),
+        "record_count": _safe_nonneg_int(_fw_get(fw, "record_count", 0), 0),
+        "overlap_count": _safe_nonneg_int(_fw_get(fw, "overlap_count", 0), 0),
+        "checksum_errors": _safe_nonneg_int(_fw_get(fw, "checksum_errors", 0), 0),
+        "warnings": warnings,
+        "mapped_symbols": _safe_nonneg_int(_fw_get(fw, "mapped_symbols", 0), 0),
+        "partial_symbols": _safe_nonneg_int(_fw_get(fw, "partial_symbols", 0), 0),
+        "missing_symbols": _safe_nonneg_int(_fw_get(fw, "missing_symbols", 0), 0),
+        "no_addr_symbols": _safe_nonneg_int(_fw_get(fw, "no_addr_symbols", 0), 0),
+        "erased_ff_symbols": _safe_nonneg_int(_fw_get(fw, "erased_ff_symbols", 0), 0),
+        "decoded_symbols": _safe_nonneg_int(_fw_get(fw, "decoded_symbols", 0), 0),
+        "coverage_pct": _safe_pct(_fw_get(fw, "coverage_pct", 0.0), 0.0),
+        "symbol_values": symbol_values,
+        "duplicate_symbol_values": duplicate_symbol_values,
+    }
+
+
+def _fw_fmt_label(fmt: object) -> str:
+    """Normalize a firmware format tag to a compact safe display pill label."""
+    if not isinstance(fmt, str):
+        return "FW"
+    raw = sanitize_text(fmt).strip()
+    low = raw.lower()
+    if low == "srec":
+        return "S19"
+    if low == "ihex":
+        return "HEX"
+    if not raw:
+        return "FW"
+    cleaned = "".join(ch for ch in raw.upper() if ch.isalnum() or ch in ("_", "-"))[:16]
+    return cleaned or "FW"
+
+
+def _fmt_hex_addr(addr: int | None) -> str:
+    """Format a non-negative integer address as 0xXXXXXXXX or em-dash."""
+    if isinstance(addr, int) and not isinstance(addr, bool) and addr >= 0:
+        return f"0x{addr:08X}"
+    return "—"
+
+
+def _render_firmware_banner(fw_payload: dict[str, Any] | None) -> str:
+    """Render the server-side HTML-escaped Paired Firmware KPI banner when paired."""
+    if fw_payload is None:
+        return ""
+
+    fw_path = fw_payload.get("firmware_path", "")
+    fw_filename = (
+        sanitize_text(fw_payload.get("firmware_filename", "")).strip()
+        or (sanitize_text(Path(fw_path).name).strip() if fw_path else "")
+        or "—"
+    )
+    fmt_label = _fw_fmt_label(fw_payload.get("firmware_format", ""))
+    data_bytes = _safe_nonneg_int(fw_payload.get("total_data_bytes", 0), 0)
+    size_bytes = _safe_nonneg_int(fw_payload.get("size_bytes", 0), 0)
+    seg_count = _safe_nonneg_int(fw_payload.get("segment_count", 0), 0)
+    rec_count = _safe_nonneg_int(fw_payload.get("record_count", 0), 0)
+    min_addr = _safe_opt_addr(fw_payload.get("min_address", None))
+    max_addr = _safe_opt_addr(fw_payload.get("max_address", None))
+    start_addr = _safe_opt_addr(fw_payload.get("start_address", None))
+
+    if min_addr is not None and max_addr is not None:
+        addr_range = f"0x{min_addr:08X} .. 0x{max_addr:08X}"
+    else:
+        addr_range = "—"
+    start_addr_str = _fmt_hex_addr(start_addr)
+
+    mapped = _safe_nonneg_int(fw_payload.get("mapped_symbols", 0), 0)
+    partial = _safe_nonneg_int(fw_payload.get("partial_symbols", 0), 0)
+    missing = _safe_nonneg_int(fw_payload.get("missing_symbols", 0), 0)
+    erased_ff = _safe_nonneg_int(fw_payload.get("erased_ff_symbols", 0), 0)
+    decoded = _safe_nonneg_int(fw_payload.get("decoded_symbols", 0), 0)
+    cov_pct = _safe_pct(fw_payload.get("coverage_pct", 0.0), 0.0)
+    addr_syms = mapped + partial + missing
+    raw_warnings = fw_payload.get("warnings", [])
+    warn_count = len(raw_warnings) if isinstance(raw_warnings, (list, tuple)) else 0
+    overlaps = _safe_nonneg_int(fw_payload.get("overlap_count", 0), 0)
+    csum_errs = _safe_nonneg_int(fw_payload.get("checksum_errors", 0), 0)
+    header_raw = sanitize_text(fw_payload.get("header", "")).strip()
+
+    header_html = (
+        f'\n        <div class="fw-banner-hdr mono"><span class="muted">S0 Header:</span> {_esc(header_raw)}</div>'
+        if header_raw
+        else ""
+    )
+    erased_style = ' style="color:var(--warn)"' if erased_ff > 0 else ""
+    warn_style = ' style="color:var(--warn)"' if warn_count > 0 else ""
+
+    return (
+        '      <div class="subcard fw-banner" id="fwBanner">\n'
+        '        <div class="fw-banner-head">\n'
+        "          <h3>Paired Firmware Summary</h3>\n"
+        '          <div class="fw-banner-meta">\n'
+        f'            <span class="pill p-source">{_esc(fmt_label)}</span>\n'
+        f'            <strong class="mono">{_esc(fw_filename)}</strong>\n'
+        f'            <span class="muted mono">{size_bytes:,} B file</span>\n'
+        "          </div>\n"
+        "        </div>\n"
+        '        <div class="fw-banner-grid">\n'
+        f'          <div class="fw-stat"><div class="fw-stat-lbl">Data Bytes</div><div class="fw-stat-val mono">{data_bytes:,} B</div><div class="fw-stat-sub">{seg_count} segment(s) · {rec_count:,} rec</div></div>\n'
+        f'          <div class="fw-stat"><div class="fw-stat-lbl">Address Range</div><div class="fw-stat-val mono">{_esc(addr_range)}</div><div class="fw-stat-sub">Start: {_esc(start_addr_str)}</div></div>\n'
+        f'          <div class="fw-stat"><div class="fw-stat-lbl">Coverage</div><div class="fw-stat-val mono">{mapped}/{addr_syms} ({cov_pct:.1f}%)</div><div class="fw-stat-sub">{partial} partial · {missing} missing</div></div>\n'
+        f'          <div class="fw-stat"><div class="fw-stat-lbl">Decoded Values</div><div class="fw-stat-val mono">{decoded}</div><div class="fw-stat-sub">Physical / text decoded</div></div>\n'
+        f'          <div class="fw-stat"><div class="fw-stat-lbl">Erased 0xFF</div><div class="fw-stat-val mono"{erased_style}>{erased_ff}</div><div class="fw-stat-sub">All-0xFF spans</div></div>\n'
+        f'          <div class="fw-stat"><div class="fw-stat-lbl">Warnings</div><div class="fw-stat-val mono"{warn_style}>{warn_count}</div><div class="fw-stat-sub">{overlaps} ovl · {csum_errs} csum</div></div>\n'
+        "        </div>"
+        f"{header_html}\n"
+        "      </div>\n\n"
+    )
+
+
 def _build_payload(
     report: A2LReport,
     sev_counts: Counter[str],
@@ -460,6 +725,7 @@ def _build_payload(
         "record_layouts": as_list(data.get("record_layouts")),
         "protocol": as_dict(data.get("protocol"), {}),
         "findings": as_list(data.get("findings")),
+        "firmware": _normalize_firmware_payload(getattr(report, "firmware", None)),
     }
 
 
@@ -657,6 +923,61 @@ _REPORT_CSS = r"""
     padding: 12px 14px;
   }
   .subcard h3 { margin: 0 0 10px; font-size: 13px; color: var(--source); text-transform: uppercase; letter-spacing: 0.05em; }
+  .fw-banner {
+    margin-bottom: 16px;
+    border-left: 3px solid var(--source);
+    background: var(--elevated);
+  }
+  .fw-banner-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .fw-banner-head h3 { margin: 0; }
+  .fw-banner-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .fw-banner-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: 8px;
+  }
+  .fw-stat {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+  }
+  .fw-stat-lbl {
+    font-size: 10.5px;
+    color: var(--dim);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .fw-stat-val {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-top: 2px;
+  }
+  .fw-stat-sub {
+    font-size: 11px;
+    color: var(--dim);
+    margin-top: 1px;
+  }
+  .fw-banner-hdr {
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--dim);
+  }
 
   /* Kind bars */
   .kbar-row {
@@ -797,6 +1118,7 @@ _REPORT_CSS = r"""
     .topbar, .sidebar, .toolbar, .pager, .btn { display: none !important; }
     .shell { display: block; }
     section.block { break-inside: avoid; border: 1px solid #999; }
+    .fw-banner { break-inside: avoid; border: 1px solid var(--border); border-left: 3px solid var(--source); background: var(--panel); }
   }
 """
 
@@ -812,7 +1134,7 @@ const state = {
   symAsc: true,
   symPage: 0,
   pageSize: 20,
-  selectedSym: null,
+  selectedSymIdx: null,
   treeTab: "groups",
   compuQuery: "",
   compuUnused: false,
@@ -836,6 +1158,57 @@ const _isNonNumeric = (v) =>
   typeof v === "boolean" ||
   typeof v === "object" ||
   (typeof v === "string" && !v.trim());
+
+function hasOwn(obj, key) {
+  return obj !== null && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+const FW_STATUS_CLASS = Object.freeze({
+  MAPPED: "p-ready",
+  PARTIAL: "p-warn",
+  MISSING: "p-alert",
+  NO_ADDR: "p-dim",
+});
+
+function isPaired() {
+  return REPORT.firmware !== null && typeof REPORT.firmware === "object" && !Array.isArray(REPORT.firmware);
+}
+
+function getFwValue(symIdx, symName) {
+  if (!isPaired()) return null;
+  const dups = REPORT.firmware.duplicate_symbol_values;
+  if (
+    dups !== null &&
+    typeof dups === "object" &&
+    !Array.isArray(dups) &&
+    symIdx !== null &&
+    symIdx !== undefined
+  ) {
+    const k = String(symIdx);
+    if (hasOwn(dups, k) && dups[k] !== null && typeof dups[k] === "object" && dups[k].name === symName) {
+      return dups[k];
+    }
+  }
+  const map = REPORT.firmware.symbol_values;
+  if (map !== null && typeof map === "object" && !Array.isArray(map)) {
+    const nameKey = String(symName ?? "");
+    if (hasOwn(map, nameKey) && map[nameKey] !== null && typeof map[nameKey] === "object") {
+      return map[nameKey];
+    }
+  }
+  return null;
+}
+
+function fwStatusPill(sv) {
+  if (!sv || typeof sv !== "object") {
+    return `<span class="pill p-dim">NO_ADDR</span>`;
+  }
+  const rawSt = String(sv.status || "NO_ADDR").toUpperCase();
+  const cls = sv.erased_ff
+    ? "p-warn"
+    : (hasOwn(FW_STATUS_CLASS, rawSt) ? FW_STATUS_CLASS[rawSt] : "p-dim");
+  return `<span class="pill ${cls}">${esc(rawSt)}</span>`;
+}
 
 const fmtHex = (v) => {
   if (_isNonNumeric(v)) return "—";
@@ -950,6 +1323,11 @@ const CSV_HEADERS = [
   "functions",
   "issues",
 ];
+const CSV_PAIRED_HEADERS = CSV_HEADERS.concat([
+  "fw_status",
+  "raw_hex",
+  "physical_value",
+]);
 
 function isFiniteNumericLimit(val) {
   if (!FINITE_LIMIT_RE.test(val)) return false;
@@ -982,7 +1360,9 @@ function quoteCsvCell(val) {
 }
 
 function buildCsvSlice(rows) {
-  const lines = [CSV_HEADERS.map(quoteCsvCell).join(",")];
+  const paired = isPaired();
+  const headers = paired ? CSV_PAIRED_HEADERS : CSV_HEADERS;
+  const lines = [headers.map(quoteCsvCell).join(",")];
   for (const r of rows) {
     const actionableIssues = (Array.isArray(r.issue_codes) ? r.issue_codes : []).filter(
       (c) => !ALIAS_OVERLAP_CODES.has(String(c ?? "").trim())
@@ -1005,8 +1385,16 @@ function buildCsvSlice(rows) {
       (r.functions || []).join(";"),
       actionableIssues.join(";"),
     ];
+    if (paired) {
+      const sv = getFwValue(r._origIdx, r.name);
+      rawCells.push(
+        sv && sv.status !== null && sv.status !== undefined ? sv.status : "",
+        sv && sv.raw_hex !== null && sv.raw_hex !== undefined ? sv.raw_hex : "",
+        sv && sv.display_value !== null && sv.display_value !== undefined ? sv.display_value : ""
+      );
+    }
     const encoded = rawCells.map((val, idx) => {
-      const isLimit = idx === 11 || idx === 12;
+      const isLimit = idx === 11 || idx === 12 || idx === 18;
       return quoteCsvCell(neutralizeCsvCell(val, isLimit));
     });
     lines.push(encoded.join(","));
@@ -1112,14 +1500,14 @@ function jumpToSymbol(symName) {
   state.symSeg = "ALL";
   state.symIssuesOnly = false;
   state.symOvlOnly = false;
-  state.selectedSym = found.name;
+  state.selectedSymIdx = found._origIdx;
   document.getElementById("symSearch").value = "";
   document.getElementById("symKindSel").value = "ALL";
   document.getElementById("symSegSel").value = "ALL";
   document.getElementById("symIssueChip").classList.remove("active");
   document.getElementById("symOvlChip").classList.remove("active");
   const filtered = getFilteredSymbols();
-  const idx = filtered.findIndex((s) => s.name === found.name);
+  const idx = filtered.findIndex((s) => s._origIdx === found._origIdx);
   if (idx >= 0) state.symPage = Math.floor(idx / state.pageSize);
   renderSymbols();
   document.getElementById("symDetailDrawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1127,6 +1515,7 @@ function jumpToSymbol(symName) {
 
 function getFilteredSymbols() {
   const q = state.symQuery.trim().toLowerCase();
+  const paired = isPaired();
   const list = (REPORT.symbols || []).filter((s) => {
     if (state.symKind !== "ALL" && s.kind !== state.symKind) return false;
     if (state.symSeg !== "ALL" && s.segment_name !== state.symSeg) return false;
@@ -1138,7 +1527,7 @@ function getFilteredSymbols() {
     }
     if (state.symOvlOnly && !(typeof s.overlap_count !== "boolean" && Number(s.overlap_count) > 0)) return false;
     if (q) {
-      const hay = [
+      const hayParts = [
         s.name,
         s.description,
         fmtHex(s.address),
@@ -1149,7 +1538,14 @@ function getFilteredSymbols() {
         (s.groups || []).join(" "),
         (s.functions || []).join(" "),
         (s.issue_codes || []).join(" "),
-      ].join(" ").toLowerCase();
+      ];
+      if (paired) {
+        const sv = getFwValue(s._origIdx, s.name);
+        if (sv) {
+          hayParts.push(sv.display_value, sv.status, sv.raw_hex);
+        }
+      }
+      const hay = hayParts.join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1161,7 +1557,7 @@ function getFilteredSymbols() {
     const vb = b[state.symSort] ?? (isNum ? -1 : "");
     if (va < vb) return -1 * dir;
     if (va > vb) return 1 * dir;
-    return 0;
+    return (a._origIdx ?? 0) - (b._origIdx ?? 0);
   });
   return list;
 }
@@ -1233,6 +1629,41 @@ function renderDetailDrawer(sym) {
     ? `<div style="margin-top:4px;font-size:12px"><span class="muted">Overlap severity:</span> ${ovlSevClass ? `<span class="pill ${ovlSevClass}">${esc(normOvlSev)}</span>` : `<span class="mono">${esc(normOvlSev)}</span>`}</div>`
     : "";
 
+  let fwCardHtml = "";
+  if (isPaired()) {
+    const sv = getFwValue(sym._origIdx, sym.name);
+    const pillHtml = fwStatusPill(sv);
+    const erasedHtml = sv && sv.erased_ff ? ` <span class="pill p-warn">ERASED 0xFF</span>` : "";
+    const hasDisp =
+      sv &&
+      sv.display_value !== null &&
+      sv.display_value !== undefined &&
+      String(sv.display_value) !== "";
+    const dispHtml = hasDisp ? esc(sv.display_value) : "—";
+    const presentHtml =
+      sv && sv.present_bytes !== null && sv.present_bytes !== undefined
+        ? esc(sv.present_bytes)
+        : "0";
+    const expectedHtml =
+      sv && sv.expected_bytes !== null && sv.expected_bytes !== undefined
+        ? esc(sv.expected_bytes)
+        : "0";
+    const rawHexHtml = sv && sv.raw_hex ? esc(sv.raw_hex) : "—";
+    const samples = sv && Array.isArray(sv.sample_values) ? sv.sample_values.slice(0, 8) : [];
+    const samplesHtml = samples.length
+      ? `<div class="mono muted" style="font-size:11.5px;margin-top:4px">Samples : ${samples.map(esc).join(" · ")}</div>`
+      : "";
+    fwCardHtml = `
+      <div class="subcard">
+        <h3>Paired Firmware Value</h3>
+        <div style="margin-bottom:4px">${pillHtml}${erasedHtml}</div>
+        <div class="mono" style="font-size:12px">Value   : <strong>${dispHtml}</strong></div>
+        <div class="mono" style="font-size:12px">Coverage: ${presentHtml} / ${expectedHtml} B</div>
+        <div class="mono muted" style="font-size:11.5px;word-break:break-all">Raw Hex : ${rawHexHtml}</div>
+        ${samplesHtml}
+      </div>`;
+  }
+
   host.innerHTML = `
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
       <div>${kindPill(sym.kind)} <strong class="mono" style="font-size:14px;margin-left:6px">${esc(sym.name)}</strong>
@@ -1267,7 +1698,7 @@ function renderDetailDrawer(sym) {
         <div style="font-size:12px"><span class="muted">Funcs :</span> ${esc((sym.functions || []).join(", ") || "—")}</div>
         ${ovlSevHtml}
         <div style="margin-top:6px;font-size:12px"><span class="muted">Overlap peers:</span> ${peersHtml}</div>
-      </div>
+      </div>${fwCardHtml}
     </div>
     ${sym.raw_snippet ? `<div style="margin-top:10px"><span class="muted mono" style="font-size:11px">RAW A2L BLOCK (L${esc(sym.line_start)}..${esc(sym.line_end)})</span><pre class="a2l-code mono">${esc(sym.raw_snippet)}</pre></div>` : ""}
   `;
@@ -1277,15 +1708,20 @@ function renderDetailDrawer(sym) {
 }
 
 function renderSymbols() {
+  const paired = isPaired();
   const filtered = getFilteredSymbols();
   const maxPage = Math.max(0, Math.ceil(filtered.length / state.pageSize) - 1);
   if (state.symPage > maxPage) state.symPage = maxPage;
   const start = state.symPage * state.pageSize;
   const slice = filtered.slice(start, start + state.pageSize);
 
-  if (!state.selectedSym || !filtered.some((s) => s.name === state.selectedSym)) {
+  const hasSelected =
+    state.selectedSymIdx !== null &&
+    state.selectedSymIdx !== undefined &&
+    filtered.some((s) => s._origIdx === state.selectedSymIdx);
+  if (!hasSelected) {
     const pref = slice[0] || null;
-    state.selectedSym = pref ? pref.name : null;
+    state.selectedSymIdx = pref ? pref._origIdx : null;
   }
 
   document.getElementById("symCountBadge").textContent = `${filtered.length} / ${(REPORT.symbols || []).length} shown`;
@@ -1300,10 +1736,15 @@ function renderSymbols() {
 
   const tb = document.getElementById("symTableBody");
   if (!slice.length) {
-    tb.innerHTML = `<tr><td colspan="8" class="muted">No symbols match the current filter.</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="${paired ? 9 : 8}" class="muted">No symbols match the current filter.</td></tr>`;
   } else {
     tb.innerHTML = slice.map((s) => {
-      const sel = s.name === state.selectedSym ? "selected-row" : "";
+      const sel =
+        state.selectedSymIdx !== null &&
+        state.selectedSymIdx !== undefined &&
+        s._origIdx === state.selectedSymIdx
+          ? "selected-row"
+          : "";
       const codes = Array.isArray(s.issue_codes) ? s.issue_codes : [];
       const flags = codes
         .map((c) => `<span class="pill ${issuePillClass(c, s)}">${esc(String(c ?? "").replace("_ADDR", ""))}</span>`)
@@ -1315,8 +1756,19 @@ function renderSymbols() {
       const lenStr = s.length !== null && s.length !== undefined && typeof s.length !== "boolean"
         ? esc(s.length) + "B"
         : (s.size_unknown ? "? B" : "—");
+      let fwCell = "";
+      if (paired) {
+        const sv = getFwValue(s._origIdx, s.name);
+        const hasDisp =
+          sv &&
+          sv.display_value !== null &&
+          sv.display_value !== undefined &&
+          String(sv.display_value) !== "";
+        const disp = hasDisp ? esc(sv.display_value) : "—";
+        fwCell = `\n          <td>${fwStatusPill(sv)} <span class="mono">${disp}</span></td>`;
+      }
       return `
-        <tr class="clickable ${sel}" data-sym="${esc(s.name)}">
+        <tr class="clickable ${sel}" data-sym-idx="${esc(s._origIdx)}" data-sym="${esc(s.name)}">
           <td class="mono"><strong>${esc(s.name)}</strong></td>
           <td>${kindPill(s.kind)}</td>
           <td class="mono">${fmtHex(s.address)}</td>
@@ -1324,19 +1776,25 @@ function renderSymbols() {
           <td class="mono ${s.segment_name === "(unmapped)" ? "muted" : ""}">${esc(s.segment_name)}</td>
           <td class="mono muted">${esc(s.compu_method || "—")}</td>
           <td class="mono muted">${esc(s.lower_limit)}..${esc(s.upper_limit)} ${esc(s.unit)}</td>
-          <td>${flags || fallbackPill}</td>
+          <td>${flags || fallbackPill}</td>${fwCell}
         </tr>`;
     }).join("");
   }
 
-  tb.querySelectorAll("tr[data-sym]").forEach((tr) => {
+  tb.querySelectorAll("tr[data-sym-idx]").forEach((tr) => {
     tr.addEventListener("click", () => {
-      state.selectedSym = tr.dataset.sym;
-      renderSymbols();
+      const parsed = Number.parseInt(tr.dataset.symIdx, 10);
+      if (Number.isInteger(parsed) && parsed >= 0) {
+        state.selectedSymIdx = parsed;
+        renderSymbols();
+      }
     });
   });
 
-  const activeObj = filtered.find((s) => s.name === state.selectedSym) || null;
+  const activeObj =
+    state.selectedSymIdx !== null && state.selectedSymIdx !== undefined
+      ? (filtered.find((s) => s._origIdx === state.selectedSymIdx) || null)
+      : null;
   renderDetailDrawer(activeObj);
 }
 
@@ -1587,6 +2045,17 @@ function downloadBlob(filename, mime, content) {
 }
 
 function init() {
+  (REPORT.symbols || []).forEach((s, idx) => {
+    if (s && typeof s === "object" && !hasOwn(s, "_origIdx")) {
+      Object.defineProperty(s, "_origIdx", {
+        value: idx,
+        enumerable: false,
+        writable: false,
+        configurable: false,
+      });
+    }
+  });
+
   const kindSel = document.getElementById("symKindSel");
   const kindCounts = (REPORT.meta && REPORT.meta.kind_counts) || {};
   kindSel.innerHTML = `<option value="ALL">All Kinds (${(REPORT.symbols || []).length})</option>` +
@@ -1771,7 +2240,10 @@ def render_html_report(report: A2LReport) -> str:
     mem_svg = build_memory_svg(report)
 
     payload = _build_payload(report, sev_counts, code_counts)
+    fw_payload = payload["firmware"]
     payload_json = _serialize_embedded_json(payload)
+    fw_banner_html = _render_firmware_banner(fw_payload)
+    fw_th_html = "              <th>FW Value</th>\n" if fw_payload is not None else ""
 
     symbols = _safe_seq(getattr(report, "symbols", None))
     segments = _safe_seq(getattr(report, "segments", None))
@@ -1914,7 +2386,10 @@ def render_html_report(report: A2LReport) -> str:
     if_data_count = _safe_nonneg_int(getattr(proto, "if_data_count", 0)) if proto is not None else 0
     a2ml_state = "present" if (proto is not None and bool(getattr(proto, "has_a2ml", False))) else "absent"
 
-    script_block = f"const REPORT = {payload_json};\n{_REPORT_JS_BODY}"
+    script_block = (
+        'const REPORT = JSON.parse(document.getElementById("reportData").textContent);\n'
+        f"{_REPORT_JS_BODY}"
+    )
 
     return (
         "<!DOCTYPE html>\n"
@@ -1974,6 +2449,7 @@ def render_html_report(report: A2LReport) -> str:
         f'        <div class="kpi-card"><div class="kpi-lbl">Address Overlaps</div><div class="kpi-val" style="color:{ovl_color}">{total_overlap_pairs}</div><div class="kpi-sub">{ovl_sub}</div></div>\n'
         f'        <div class="kpi-card"><div class="kpi-lbl">Unmapped Addrs</div><div class="kpi-val" style="color:{unmapped_color}">{unmapped_count}</div><div class="kpi-sub">{unmapped_sub}</div></div>\n'
         "      </div>\n\n"
+        f"{fw_banner_html}"
         '      <div class="two-col">\n'
         '        <div class="subcard">\n'
         "          <h3>Project &amp; MOD_COMMON Identity</h3>\n"
@@ -2035,6 +2511,7 @@ def render_html_report(report: A2LReport) -> str:
         "              <th>COMPU_METHOD</th>\n"
         "              <th>Limits / Unit</th>\n"
         "              <th>Flags</th>\n"
+        f"{fw_th_html}"
         "            </tr>\n"
         "          </thead>\n"
         '          <tbody id="symTableBody"></tbody>\n'
@@ -2125,6 +2602,7 @@ def render_html_report(report: A2LReport) -> str:
         "    </section>\n"
         "  </main>\n"
         "</div>\n\n"
+        f'<script id="reportData" type="application/json">\n{payload_json}\n</script>\n'
         f"<script>\n{script_block}\n</script>\n"
         "</body>\n"
         "</html>\n"
