@@ -1,0 +1,320 @@
+{
+  "marks": [
+    {
+      "name": "header_hit_action",
+      "reqs": [
+        "R-UI-009"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 1959,
+      "def": {
+        "qualname": "header_hit_action",
+        "line": 1960,
+        "params": [
+          {
+            "name": "line_plain",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "col_x",
+            "type": "int",
+            "default": null
+          }
+        ],
+        "returns": "str | None"
+      }
+    },
+    {
+      "name": "export_bar_hit_action",
+      "reqs": [
+        "R-UI-009"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 1985,
+      "def": {
+        "qualname": "export_bar_hit_action",
+        "line": 1986,
+        "params": [
+          {
+            "name": "line_plain",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "col_x",
+            "type": "int",
+            "default": null
+          }
+        ],
+        "returns": "tuple[str, str] | None"
+      }
+    },
+    {
+      "name": "render_export_bar",
+      "reqs": [
+        "R-UI-006",
+        "R-UI-010"
+      ],
+      "file": "src/folio_a2l/widgets.py",
+      "line": 2014,
+      "def": {
+        "qualname": "render_export_bar",
+        "line": 2015,
+        "params": [
+          {
+            "name": "selected_fmt",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "target_path",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "status_msg",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "status_kind",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "width",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "pal",
+            "type": "Mapping[str, str] | None",
+            "default": null
+          },
+          {
+            "name": "path_editing",
+            "type": "bool",
+            "default": "False"
+          }
+        ],
+        "returns": "list[Text]"
+      }
+    }
+  ],
+  "graph_nodes": [
+    {
+      "name": "header_hit_action",
+      "reqs": [
+        "R-UI-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "line_plain",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "col_x",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str | None",
+        "names": [
+          "action"
+        ],
+        "raw": "str | None action"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-401) `header_hit_action(hdr_plain, cell_len(hdr_plain[:hdr_plain.rfind(\"[E Export]\")]) + 1)` -> `\"export\"`; spoofed filename `[E Export].a2l` click on filename cells -> `None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "resolves a mouse click column on the modal header line by anchoring exclusively to the trailing `[E Export] [Esc Close]` cluster at header width >= 54 and rejecting untrusted filename spoofs and invalid or out-of-bounds coordinates",
+      "volatile": [],
+      "oracle": [],
+      "key": "header_hit_action"
+    },
+    {
+      "name": "export_bar_hit_action",
+      "reqs": [
+        "R-UI-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "line_plain",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "col_x",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[str, str] | None",
+        "names": [
+          "action"
+        ],
+        "raw": "tuple[str, str] | None action"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-402) `export_bar_hit_action(line0, cell_len(line0[:line0.index(\"[M] MD\")]) + 2)` -> `(\"fmt\", \"md\")`; `export_bar_hit_action(line0, cell_len(line0))` -> `None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "resolves a mouse click column on line 0 of the Export Bar using cell_len offsets clamped strictly within `0 <= col_x < cell_len(line_plain)` to `(\"fmt\", \"html\"|\"md\"|\"csv\"|\"json\")`, `(\"write\", \"\")`, `(\"path\", \"\")`, `(\"close\", \"\")`, or None on invalid or out-of-bounds coordinates",
+      "volatile": [],
+      "oracle": [],
+      "key": "export_bar_hit_action"
+    },
+    {
+      "name": "render_export_bar",
+      "reqs": [
+        "R-UI-006",
+        "R-UI-010"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "selected_fmt",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "target_path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "status_msg",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "status_kind",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "width",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "path_editing",
+          "default": "False"
+        }
+      ],
+      "out": {
+        "type": "list[Text]",
+        "names": [
+          "lines"
+        ],
+        "raw": "list[Text] lines"
+      },
+      "module": "src/folio_a2l/widgets.py",
+      "examples": [
+        "(T-403) `render_export_bar(\"html\", \"C:\\\\long\\\\\" + \"x\"*90 + \".html\", \"Exported HTML (349.7K) -> out.html\", \"ok\", 90, pal)` -> 2 lines each `cell_len <= 90` with `\"OK\"` and `\"Exported HTML (349.7K) -> out.html\"` intact"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "clamps width, normalizes format/status_kind, renders 2 non-wrapping lines with clickable format/action pills on line 1 and prioritized OK/ERR status badge ahead of long target paths (or EDIT PATH cue when path_editing=True) on line 2",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_export_bar"
+    },
+    {
+      "name": "A2LInspectorScreen",
+      "reqs": [
+        "R-UI-006",
+        "R-UI-009",
+        "R-UI-010"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "object",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Mapping[str, str] | None",
+          "name": "pal",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_bytes",
+          "default": "67108864"
+        },
+        {
+          "kind": "value",
+          "type": "A2LReport | None",
+          "name": "report",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "A2LInspectorScreen",
+        "names": [
+          "screen"
+        ],
+        "raw": "A2LInspectorScreen screen"
+      },
+      "module": "src/folio_a2l/screen.py",
+      "examples": [
+        "(T-404) Pilot run pressing `E`, `M`, `right`, `W` writes CSV atomically and sets dismiss result `True`; typing custom dir `/tmp/out/ecu.html` then clicking `[X] JSON` retargets to `/tmp/out/ecu.json` and right-clicking `[W] Write` is ignored"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extends A2LInspectorScreen with case-insensitive export bindings (e/E, h/H, m/M, c/C, x/X, w/W, p/P), Input-guarded left/right arrow format cycling, primary-button-only mouse clicks on header and export bar active during path focus, custom path preservation across format switches, search-focus preservation on export close, and teardown NoScreen safety",
+      "volatile": [],
+      "oracle": [],
+      "key": "A2LInspectorScreen"
+    }
+  ],
+  "calls": [],
+  "top_level_sites": {
+    "render_export_bar": [
+      "src/folio_a2l/screen.py:791"
+    ],
+    "header_hit_action": [
+      "src/folio_a2l/screen.py:821"
+    ],
+    "export_bar_hit_action": [
+      "src/folio_a2l/screen.py:831"
+    ]
+  },
+  "findings": [
+    {
+      "kind": "graph_node_without_mark",
+      "where": "src/folio_a2l/screen.py",
+      "msg": "`A2LInspectorScreen`"
+    }
+  ],
+  "parse_failures": []
+}
