@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "folio-a2l"
-version = "1.0.0"
-description = "Standalone ASAP2 (.a2l) analyzer, interactive Textual inspector, and offline HTML/Markdown/CSV/JSON report plugin for folio."
+version = "1.1.0"
+description = "Standalone ASAP2 (.a2l) analyzer, S19/Intel HEX firmware pairing decoder, interactive Textual inspector, and offline HTML/Markdown/CSV/JSON report plugin for folio."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
