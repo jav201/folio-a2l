@@ -23,6 +23,7 @@ from folio_a2l.firmware import (
     DEFAULT_MAX_FIRMWARE_BYTES,
     MAX_ARRAY_PREVIEW_ELEMENTS,
     MAX_ASCII_DECODE_BYTES,
+    MAX_FIRMWARE_ADDRESS_SPACE,
     MAX_FIRMWARE_BYTES_CAP,
     MAX_FIRMWARE_DECODED_BYTES,
     MAX_FIRMWARE_SEGMENTS,
@@ -39,7 +40,6 @@ from folio_a2l.firmware import (
     parse_firmware_file,
 )
 from folio_a2l.model import (
-    MAX_ADDRESS_SPACE,
     MAX_PARSE_ERRORS,
     A2LReport,
     CompuMethodReport,
@@ -958,14 +958,14 @@ def test_fw004_address_32bit_overflow_rejected(tmp_path: Path) -> None:
     # Exact top byte of 32-bit space is valid
     top_seg = FirmwareSegment(start=0xFFFFFFFF, data=b"\xAA")
     assert top_seg.size == 1
-    assert top_seg.end == MAX_ADDRESS_SPACE
+    assert top_seg.end == MAX_FIRMWARE_ADDRESS_SPACE
 
     # FirmwareSegment invalid bounds
     for bad_start, bad_data in [
         (0xFFFFFFFF, b"\x01\x02"),
         (-1, b"\x01"),
         (True, b"\x01"),
-        (MAX_ADDRESS_SPACE, b"\x01"),
+        (MAX_FIRMWARE_ADDRESS_SPACE, b"\x01"),
         (0x1000, b""),
     ]:
         with pytest.raises(ValueError):
@@ -1142,7 +1142,7 @@ def test_fw005_mapped_partial_missing_no_addr_classification() -> None:
             _make_symbol("SymNoAddrNone", address=None, length=4, datatype="ULONG"),
             _make_symbol("SymNoAddrNeg", address=-1, length=4, datatype="ULONG"),
             _make_symbol("SymNoAddrBool", address=True, length=4, datatype="ULONG"),
-            _make_symbol("SymNoAddrOver", address=MAX_ADDRESS_SPACE, length=4, datatype="ULONG"),
+            _make_symbol("SymNoAddrOver", address=MAX_FIRMWARE_ADDRESS_SPACE, length=4, datatype="ULONG"),
             _make_symbol("SymLenNone", address=0x1000, length=None, datatype="ULONG"),
         ],
     )

@@ -1,0 +1,1422 @@
+folio_a2l.__file__ = /tmp/folio-a2l-inc3-base-RBoF09/src/folio_a2l/__init__.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /home/javiergranados/miniforge3/envs/deskenv/bin/python
+rootdir: /tmp/folio-a2l-inc3-base-RBoF09
+configfile: pyproject.toml
+plugins: anyio-4.16.0, platformdirs-4.14.9, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 39 items
+
+::test_r_val_016_1_uncapped_meta_payload_totals FAILED                   [  2%]
+::test_r_val_016_2_kpi_toc_and_actionable_vs_alias_display FAILED        [  5%]
+::test_r_val_016_3_client_js_severity_styling_no_red_alias FAILED        [  7%]
+::test_r_val_016_4_svg_scoped_unmapped_badge_excludes_mapped_and_aliases FAILED [ 10%]
+::test_r_val_016_5_drawer_v12_metadata_escaped_no_bool_hex FAILED        [ 12%]
+::test_r_val_016_6_audit_summary_server_and_empty_state FAILED           [ 15%]
+::test_r_val_016_7_client_csv_and_ovl_filter_safe FAILED                 [ 17%]
+::test_r_val_016_8_xss_and_offline_invariants_preserved FAILED           [ 20%]
+::test_r_val_017_1_markdown_uncapped_totals_and_severity_summary FAILED  [ 23%]
+::test_r_val_017_2_markdown_truncation_callout_including_segment_cap FAILED [ 25%]
+::test_r_val_017_3_markdown_cell_escaping_u2028_and_readonly FAILED      [ 28%]
+::test_r_val_017_4_markdown_empty_rows_with_nonzero_totals FAILED        [ 30%]
+::test_r_val_017_5_csv_exact_16_columns_actionable_only_no_bool_hex FAILED [ 33%]
+::test_r_val_017_6_json_uncapped_totals_strict_rfc8259 PASSED            [ 35%]
+::test_r_val_017_7_synthetic_legacy_overlap_fallback FAILED              [ 38%]
+::test_r_val_018_1_cli_summary_actionable_vs_alias_counts FAILED         [ 41%]
+::test_r_val_018_2_cli_summary_uncapped_truncated_totals FAILED          [ 43%]
+::test_r_val_018_3_cli_summary_orphan_tab_counted FAILED                 [ 46%]
+::test_r_val_018_4_cli_summary_legacy_overlap_fallback FAILED            [ 48%]
+::test_r_val_018_5_cli_summary_sanitized_u2028_no_textual FAILED         [ 51%]
+::test_r_cli_003_1_json_summary_valid_rfc8259_and_uncapped_keys FAILED   [ 53%]
+::test_r_cli_003_2_json_summary_capped_report_exact_totals FAILED        [ 56%]
+::test_r_cli_003_3_json_summary_hostile_nonfinite_coerced_nonneg FAILED  [ 58%]
+::test_r_cli_003_4_max_bytes_enforced_on_oversize FAILED                 [ 61%]
+::test_r_cli_003_5_invalid_or_overflow_max_bytes_exit_2 PASSED           [ 64%]
+::test_r_val_019_1_default_non_strict_exits_0_with_errors PASSED         [ 66%]
+::test_r_val_019_2_strict_clean_and_info_only_exits_0 FAILED             [ 69%]
+::test_r_val_019_3_strict_warning_exits_3_after_summary FAILED           [ 71%]
+::test_r_val_019_4_strict_error_exits_3_after_export_written FAILED      [ 74%]
+::test_r_val_019_5_strict_json_summary_stdout_valid_exit_3 FAILED        [ 76%]
+::test_r_val_019_6_strict_stderr_sanitized_exact_counts FAILED           [ 79%]
+::test_r_val_019_7_strict_plus_tui_conflict_exit_2_no_textual FAILED     [ 82%]
+::test_r_val_020_1_live_analyzed_report_exact_metrics FAILED             [ 84%]
+::test_r_val_020_2_synthetic_legacy_overlap_and_issue_code_fallback FAILED [ 87%]
+::test_r_val_020_3_alias_only_zero_actionable_conflicts FAILED           [ 89%]
+::test_r_val_020_4_truncated_report_flag_and_totals FAILED               [ 92%]
+::test_r_val_020_5_hostile_iterables_nonfindings_bool_negative_safe FAILED [ 94%]
+::test_r_val_020_6_u2028_u2029_stripped_from_keys FAILED                 [ 97%]
+::test_r_val_020_7_zero_circular_or_textual_imports FAILED               [100%]
+
+=================================== FAILURES ===================================
+________________ test_r_val_016_1_uncapped_meta_payload_totals _________________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_016_1_uncapped_meta0')
+
+    def test_r_val_016_1_uncapped_meta_payload_totals(tmp_path: Path) -> None:
+        """R-VAL-016 (R-VAL-016/1, T-8): _build_payload and render_html_report embed uncapped meta totals and normalized counts."""
+        from folio_a2l.export_html import _build_payload
+    
+        # 1. Real analyzed capped report (22 chars -> 231 overlap pairs + 1 alias pair)
+        _, capped_report = _write_and_analyze(
+            tmp_path, "ovl_cap.a2l", _build_capped_overlap_a2l_text(22)
+        )
+        assert capped_report.total_overlap_pairs == 231
+        assert capped_report.total_alias_pairs == 1
+        assert capped_report.actionable_overlap_symbols == 22
+        assert capped_report.alias_overlap_symbols == 2
+    
+        html_capped = render_html_report(capped_report)
+        _, payload_capped = _extract_embedded_payload(html_capped)
+        meta_capped = payload_capped["meta"]
+>       assert EXPECTED_META_UNCAPPED_KEYS.issubset(meta_capped.keys()), (
+            f"Missing uncapped meta keys: {EXPECTED_META_UNCAPPED_KEYS - set(meta_capped.keys())}"
+        )
+E       AssertionError: Missing uncapped meta keys: frozenset({'total_alias_pairs', 'actionable_overlap_symbols', 'total_overlap_pairs', 'has_truncation', 'alias_overlap_symbols', 'total_parse_errors'})
+E       assert False
+E        +  where False = <built-in method issubset of frozenset object at 0x70c673cafe60>(dict_keys(['filename', 'path', 'size_bytes', 'line_count', 'parse_ms', 'asap2_version', 'project_name', 'project_comment', 'header_comment', 'header_version', 'project_no', 'module_name', 'mod_common', 'mod_par', 'kind_counts', 'region_counts', 'section_counts', 'sev_counts', 'code_counts']))
+E        +    where <built-in method issubset of frozenset object at 0x70c673cafe60> = frozenset({'actionable_overlap_symbols', 'alias_overlap_symbols', 'has_truncation', 'total_alias_pairs', 'total_overlap_pairs', 'total_parse_errors'}).issubset
+E        +    and   dict_keys(['filename', 'path', 'size_bytes', 'line_count', 'parse_ms', 'asap2_version', 'project_name', 'project_comment', 'header_comment', 'header_version', 'project_no', 'module_name', 'mod_common', 'mod_par', 'kind_counts', 'region_counts', 'section_counts', 'sev_counts', 'code_counts']) = <built-in method keys of dict object at 0x70c673ce6200>()
+E        +      where <built-in method keys of dict object at 0x70c673ce6200> = {'filename': 'ovl_cap.a2l', 'path': '/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_016_1_uncapped_meta0/ovl_cap.a2l', 'size_bytes': 2729, 'line_count': 34, ...}.keys
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:1006: AssertionError
+___________ test_r_val_016_2_kpi_toc_and_actionable_vs_alias_display ___________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_016_2_kpi_toc_and_a0')
+
+    def test_r_val_016_2_kpi_toc_and_actionable_vs_alias_display(tmp_path: Path) -> None:
+        """R-VAL-016 (R-VAL-016/2, T-10): Sidebar §8 TOC badge and overview KPI cards distinguish actionable overlaps from aliases."""
+    
+        def _audit_toc_badge_classes(markup: str) -> set[str]:
+            m = re.search(
+                r'<a\b[^>]*href=["\']#sec-audit["\'][^>]*>(.*?)</a>',
+                markup,
+                re.IGNORECASE | re.DOTALL,
+            )
+            assert m is not None, "Missing #sec-audit TOC link in HTML"
+            span = re.search(r'<span\b[^>]*class=["\']([^"\']*toc-badge[^"\']*)["\']', m.group(1), re.IGNORECASE)
+            assert span is not None, f"Missing toc-badge span in #sec-audit TOC link: {m.group(1)!r}"
+            return set(span.group(1).split())
+    
+        def _extract_kpi_card(markup: str, heading: str) -> str:
+            ov_match = re.search(r'id=["\']sec-overview["\'](.*?)</section>', markup, re.IGNORECASE | re.DOTALL)
+            scope = ov_match.group(1) if ov_match else markup
+            cards = re.findall(
+                r'<div\b[^>]*class=["\'][^"\']*kpi-card[^"\']*["\'][^>]*>(?:<div\b[^>]*>.*?</div>){1,4}</div>',
+                scope,
+                re.IGNORECASE | re.DOTALL,
+            )
+            for card in cards:
+                if heading in card:
+                    return card
+            raise AssertionError(f"Missing KPI card heading {heading!r} in overview section")
+    
+        # Case A: Classified report (1 ERROR, 4 WARNING, 6 INFO; 4 actionable pairs, 8 conflict syms, 3 alias pairs, 1 unmapped)
+        _, class_rep = _write_and_analyze(tmp_path, "classified.a2l", CLASSIFIED_A2L_TEXT)
+        html_class = _strip_script_and_style(render_html_report(class_rep))
+        toc_a = _audit_toc_badge_classes(html_class)
+>       assert "toc-badge" in toc_a and "alert" in toc_a, f"Expected alert TOC badge on ERROR report, got {toc_a}"
+E       AssertionError: Expected alert TOC badge on ERROR report, got {'warn', 'toc-badge'}
+E       assert ('toc-badge' in {'toc-badge', 'warn'} and 'alert' in {'toc-badge', 'warn'})
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:1135: AssertionError
+___________ test_r_val_016_3_client_js_severity_styling_no_red_alias ___________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_016_3_client_js_sev0')
+
+    def test_r_val_016_3_client_js_severity_styling_no_red_alias(tmp_path: Path) -> None:
+        """R-VAL-016 (R-VAL-016/3, T-10): Node.js vm execution verifies ERROR=p-alert, WARNING=p-warn, INFO alias=p-dim/ALIAS (never red)."""
+        _, rep = _write_and_analyze(tmp_path, "classified.a2l", CLASSIFIED_A2L_TEXT)
+        # Add a synthetic symbol carrying an alias code directly in issue_codes + lowercase-severity findings
+        rep.symbols.append(
+            _make_symbol(
+                name="Sym_LegacyAliasCode",
+                address=0x20000500,
+                length=2,
+                segment_name="MEAS_RAM",
+                overlap_count=0,
+                overlap_severity="INFO",
+                issue_codes=("ADDR_OVERLAP_ALIAS", "ADDR_BITFIELD_VIEW", "ADDR_SUBVIEW"),
+            )
+        )
+        rep.findings.append(
+            AuditFinding(" error ", "ADDR_OVERLAP", "Sym_LegacyErr", 0x80000500, 99, "Legacy exact code")
+        )
+        rep.findings.append(
+            AuditFinding(" warning ", "ADDR_OVERLAP_CAL_EXACT", "Cal_ExactA", 0x80000200, 40, "Whitespace warning")
+        )
+        html = render_html_report(rep)
+    
+        probe = """
+        const exp = globalThis.__EXP || {};
+        if (typeof exp.issuePillClass !== "function") {
+          return { missing: "issuePillClass", available: Object.keys(exp) };
+        }
+        const meas = { section: "MEASUREMENT" };
+        const charSym = { section: "CHARACTERISTIC" };
+        const axisSym = { section: "AXIS_PTS" };
+    
+        const pillChecks = {
+          partial: exp.issuePillClass("ADDR_OVERLAP_PARTIAL", charSym),
+          legacyOvl: exp.issuePillClass("ADDR_OVERLAP", charSym),
+          parseErr: exp.issuePillClass("PARSE_ERROR", charSym),
+          invalidBitMask: exp.issuePillClass("INVALID_BIT_MASK", charSym),
+          missingTab: exp.issuePillClass("MISSING_COMPU_TAB", charSym),
+          missingAddrChar: exp.issuePillClass("MISSING_ADDR", charSym),
+          missingAddrAxis: exp.issuePillClass("MISSING_ADDR", axisSym),
+          missingAddrMeas: exp.issuePillClass("MISSING_ADDR", meas),
+          calExact: exp.issuePillClass("ADDR_OVERLAP_CAL_EXACT", charSym),
+          bitfieldRw: exp.issuePillClass("ADDR_OVERLAP_BITFIELD_RW", charSym),
+          partialMeas: exp.issuePillClass("ADDR_OVERLAP_PARTIAL_MEAS", meas),
+          unmapped: exp.issuePillClass("UNMAPPED_ADDR", meas),
+          alias: exp.issuePillClass("ADDR_OVERLAP_ALIAS", meas),
+          bitfieldView: exp.issuePillClass("ADDR_BITFIELD_VIEW", meas),
+          subview: exp.issuePillClass("ADDR_SUBVIEW", meas),
+          orphanTab: exp.issuePillClass("ORPHAN_COMPU_TAB", charSym),
+          noMemSeg: exp.issuePillClass("NO_MEMORY_SEGMENTS", charSym),
+          truncated: exp.issuePillClass("FINDINGS_TRUNCATED", charSym),
+        };
+    
+        if (typeof exp.renderSymbols === "function") exp.renderSymbols();
+        if (typeof exp.renderAudit === "function") exp.renderAudit();
+    
+        const htmlById = {};
+        for (const [id, el] of globalThis.__ELEMS.entries()) {
+          if (el.innerHTML) htmlById[id] = el.innerHTML;
+        }
+        return { missing: null, pillChecks, htmlById };
+        """
+    
+        out = _run_html_js_in_node(html, probe, tmp_path)
+        assert out["bootError"] is None, f"Client JS threw during boot: {out['bootError']}"
+        res = out["result"]
+>       assert res["missing"] is None, f"Required client JS helper missing: {res}"
+E       AssertionError: Required client JS helper missing: {'missing': 'issuePillClass', 'available': ['esc', 'fmtHex', 'fmtCsvHex', 'buildCsvSlice', 'getFilteredSymbols', 'renderDetailDrawer', 'renderSymbols', 'renderAudit']}
+E       assert 'issuePillClass' is None
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:1251: AssertionError
+____ test_r_val_016_4_svg_scoped_unmapped_badge_excludes_mapped_and_aliases ____
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_016_4_svg_scoped_un0')
+
+    def test_r_val_016_4_svg_scoped_unmapped_badge_excludes_mapped_and_aliases(tmp_path: Path) -> None:
+        """R-VAL-016 (R-VAL-016/4, T-9): SVG unmapped ▲ badges scope strictly to matching (module_name, address_extension) unmapped actionable symbols."""
+        # Subcase 1 (Graph T-9): M0 mapped overlap at 0x20000000 + M1 alias-only unmapped cluster at 0x20000000
+        t9_a2l = """\
+    ASAP2_VERSION 1 71
+    /begin PROJECT T9 "MultiMod T-9"
+      /begin MODULE M0 "Mod 0"
+        /begin MOD_PAR ""
+          /begin MEMORY_SEGMENT SEG_M0 "" DATA FLASH INTERN 0x20000000 0x1000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
+        /end MOD_PAR
+        /begin RECORD_LAYOUT RL_U16 FNC_VALUES 1 UWORD COLUMN_DIR DIRECT /end RECORD_LAYOUT
+        /begin COMPU_METHOD CM_1 "" RAT_FUNC "%6.2" "u" COEFFS 0 1 0 0 0 1 /end COMPU_METHOD
+        /begin CHARACTERISTIC M0_MapA "" VALUE 0x20000000 RL_U16 0 CM_1 0 100 /end CHARACTERISTIC
+        /begin CHARACTERISTIC M0_MapB "" VALUE 0x20000000 RL_U16 0 CM_1 0 100 /end CHARACTERISTIC
+      /end MODULE
+      /begin MODULE M1 "Mod 1"
+        /begin MOD_PAR ""
+          /begin MEMORY_SEGMENT SEG_M1 "" DATA FLASH INTERN 0x40000000 0x1000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
+        /end MOD_PAR
+        /begin COMPU_METHOD CM_1 "" RAT_FUNC "%6.2" "u" COEFFS 0 1 0 0 0 1 /end COMPU_METHOD
+        /begin MEASUREMENT M1_AliasA "" UWORD CM_1 1 0 0 100 ECU_ADDRESS 0x20000000 /end MEASUREMENT
+        /begin MEASUREMENT M1_AliasB "" UWORD CM_1 1 0 0 100 ECU_ADDRESS 0x20000000 /end MEASUREMENT
+      /end MODULE
+    /end PROJECT
+    """
+        _, rep_t9 = _write_and_analyze(tmp_path, "t9.a2l", t9_a2l)
+        svg_t9 = build_memory_svg(rep_t9)
+        ET.fromstring(svg_t9)
+        # Only SEG_M0 has an actionable overlap (▲2); M1's alias-only unmapped cluster at 0x20000000 MUST have ZERO ▲ badge!
+        badges_t9 = re.findall(r"▲\s*\d+", svg_t9)
+>       assert badges_t9 == ["▲2"], (
+            f"Expected exactly one badge ['▲2'] on SEG_M0 only (zero leak to M1 unmapped cluster), got {badges_t9!r}"
+        )
+E       AssertionError: Expected exactly one badge ['▲2'] on SEG_M0 only (zero leak to M1 unmapped cluster), got ['▲2', '▲2']
+E       assert ['▲2', '▲2'] == ['▲2']
+E         
+E         Left contains one more item: '▲2'
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E           [
+E               '▲2',
+E         +     '▲2',
+E           ]
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:1374: AssertionError
+___________ test_r_val_016_5_drawer_v12_metadata_escaped_no_bool_hex ___________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_016_5_drawer_v12_me0')
+
+    def test_r_val_016_5_drawer_v12_metadata_escaped_no_bool_hex(tmp_path: Path) -> None:
+        """R-VAL-016 (R-VAL-016/5): Client fmtHex/fmtCsvHex reject bool/empty and renderDetailDrawer escapes v1.2 metadata."""
+        sym_xss = _make_symbol(
+            name="Sym_V12_XSS",
+            address=0x80001000,
+            length=4,
+            module_name='<img src=x onerror=alert(1)>MOD_X',
+            address_extension=2,
+            bit_mask=0x00FF,
+            bit_operation='RIGHT_SHIFT <script>alert(1)</script>',
+            address_type='DIRECT" onclick="alert(1)',
+            overlap_count=1,
+            overlap_with=("Peer_One",),
+            overlap_severity='WARNING"><svg onload=alert(1)>',
+            issue_codes=("ADDR_OVERLAP_CAL_EXACT",),
+            size_unknown=True,
+            size_reason='unknown layout <svg onload=alert(2)>',
+        )
+        sym_alias = _make_symbol(
+            name="Sym_AliasView",
+            address=0x20000100,
+            length=2,
+            overlap_count=0,
+            overlap_with=("Peer_Alias",),
+            overlap_severity="INFO",
+            issue_codes=(),
+        )
+        sym_clean = _make_symbol(
+            name="Sym_CleanView",
+            address=0x20000200,
+            length=2,
+            overlap_count=0,
+            overlap_with=(),
+            overlap_severity="",
+            issue_codes=(),
+        )
+        rep = A2LReport(filename="drawer_v12.a2l", symbols=[sym_xss, sym_alias, sym_clean])
+        html = render_html_report(rep)
+    
+        probe = """
+        const exp = globalThis.__EXP || {};
+        if (typeof exp.fmtHex !== "function" || typeof exp.renderDetailDrawer !== "function") {
+          return { missing: "fmtHex/renderDetailDrawer", available: Object.keys(exp) };
+        }
+        const hexChecks = {
+          trueVal: exp.fmtHex(true),
+          falseVal: exp.fmtHex(false),
+          emptyStr: exp.fmtHex(""),
+          nullVal: exp.fmtHex(null),
+          undefVal: exp.fmtHex(undefined),
+          nanVal: exp.fmtHex(NaN),
+          zeroVal: exp.fmtHex(0),
+          addrVal: exp.fmtHex(0x80001000),
+        };
+        const csvHexChecks = typeof exp.fmtCsvHex === "function" ? {
+          trueVal: exp.fmtCsvHex(true),
+          falseVal: exp.fmtCsvHex(false),
+          emptyStr: exp.fmtCsvHex(""),
+          nullVal: exp.fmtCsvHex(null),
+          addrVal: exp.fmtCsvHex(0x80001000),
+        } : null;
+    
+        const data = globalThis.__PAYLOAD;
+    
+        function captureDrawer(symObj) {
+          // Clear innerHTML on all non-script elements before calling renderDetailDrawer
+          const snapshot = new Map();
+          for (const [id, el] of globalThis.__ELEMS.entries()) snapshot.set(id, el.innerHTML);
+          exp.renderDetailDrawer(symObj);
+          const changed = [];
+          for (const [id, el] of globalThis.__ELEMS.entries()) {
+            if (el.innerHTML !== snapshot.get(id) && el.innerHTML) changed.push(el.innerHTML);
+          }
+          return changed.join("\\n");
+        }
+    
+        const xssDrawer = captureDrawer(data.symbols[0]);
+        const aliasDrawer = captureDrawer(data.symbols[1]);
+        const cleanDrawer = captureDrawer(data.symbols[2]);
+        const boolMetaDrawer = captureDrawer(Object.assign({}, data.symbols[2], {
+          name: "Sym_BoolMeta",
+          address: true,
+          bit_mask: true,
+          address_extension: true,
+        }));
+        const strFallbackDrawer = captureDrawer(Object.assign({}, data.symbols[2], {
+          name: "Sym_StrFallback",
+          bit_mask: "<img src=x onerror=alert(9)>",
+          address_extension: "<svg onload=alert(9)>",
+        }));
+    
+        return {
+          missing: null,
+          hexChecks,
+          csvHexChecks,
+          xssDrawer,
+          aliasDrawer,
+          cleanDrawer,
+          boolMetaDrawer,
+          strFallbackDrawer,
+        };
+        """
+    
+        out = _run_html_js_in_node(html, probe, tmp_path)
+        assert out["bootError"] is None, f"Client JS boot error: {out['bootError']}"
+        res = out["result"]
+        assert res["missing"] is None, f"Missing JS functions: {res}"
+    
+        hx = res["hexChecks"]
+        for bad_key in ("trueVal", "falseVal", "emptyStr", "nullVal", "undefVal", "nanVal"):
+>           assert hx[bad_key] == "—", f"fmtHex({bad_key}) must return '—', got {hx[bad_key]!r}"
+E           AssertionError: fmtHex(trueVal) must return '—', got '0x00000001'
+E           assert '0x00000001' == '—'
+E             
+E             - —
+E             + 0x00000001
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:1579: AssertionError
+____________ test_r_val_016_6_audit_summary_server_and_empty_state _____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_016_6_audit_summary0')
+
+    def test_r_val_016_6_audit_summary_server_and_empty_state(tmp_path: Path) -> None:
+        """R-VAL-016 (R-VAL-016/6): #auditSummary is rendered server-side and updated client-side even when findings list is empty."""
+        # 1. Capped analyzed report -> server-rendered #auditSummary already populated before JS runs
+        _, cap_rep = _write_and_analyze(tmp_path, "cap_sum.a2l", _build_capped_overlap_a2l_text(22))
+        html_cap = render_html_report(cap_rep)
+        markup_cap = _strip_script_and_style(html_cap)
+        m_cap = re.search(
+            r'<div\b[^>]*id=["\']auditSummary["\'][^>]*>(.*?)</div>',
+            markup_cap,
+            re.IGNORECASE | re.DOTALL,
+        )
+>       assert m_cap is not None, "Missing server-rendered <div id='auditSummary'> in §8"
+E       AssertionError: Missing server-rendered <div id='auditSummary'> in §8
+E       assert None is not None
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:1632: AssertionError
+_______________ test_r_val_016_7_client_csv_and_ovl_filter_safe ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_016_7_client_csv_an0')
+
+    def test_r_val_016_7_client_csv_and_ovl_filter_safe(tmp_path: Path) -> None:
+        """R-VAL-016 (R-VAL-016/7): Client getFilteredSymbols() and buildCsvSlice() isolate actionable overlaps/issues and reject bool hex."""
+        rep = A2LReport(
+            filename="client_csv_filter.a2l",
+            symbols=[
+                _make_symbol(
+                    name="Sym_Actionable",
+                    address=0x80001000,
+                    length=4,
+                    overlap_count=1,
+                    overlap_severity="ERROR",
+                    issue_codes=("ADDR_OVERLAP_PARTIAL", "ADDR_OVERLAP_ALIAS"),
+                ),
+                _make_symbol(
+                    name="Sym_WarnOvl",
+                    address=0x80002000,
+                    length=4,
+                    overlap_count=1,
+                    overlap_severity="WARNING",
+                    issue_codes=("ADDR_OVERLAP_CAL_EXACT",),
+                ),
+                _make_symbol(
+                    name="Sym_AliasOnly",
+                    address=0x80003000,
+                    length=4,
+                    overlap_count=0,
+                    overlap_severity="INFO",
+                    issue_codes=("ADDR_OVERLAP_ALIAS", "ADDR_BITFIELD_VIEW", "ADDR_SUBVIEW"),
+                ),
+                _make_symbol(
+                    name="=CMD_Formula",
+                    address=True,  # type: ignore[arg-type]
+                    length=False,  # type: ignore[arg-type]
+                    lower_limit="-12.5",
+                    upper_limit="+100.0",
+                    overlap_count=0,
+                    overlap_severity="",
+                    issue_codes=(),
+                ),
+                _make_symbol(
+                    name="Sym_Clean",
+                    address=0x80004000,
+                    length=4,
+                    overlap_count=0,
+                    overlap_severity="",
+                    issue_codes=(),
+                ),
+            ],
+        )
+        html = render_html_report(rep)
+    
+        probe = """
+        const exp = globalThis.__EXP || {};
+        if (typeof exp.getFilteredSymbols !== "function" || typeof exp.buildCsvSlice !== "function") {
+          return { missing: "getFilteredSymbols/buildCsvSlice", available: Object.keys(exp) };
+        }
+        const ovlEl = globalThis.__ELEMS.get("symOvlChip") || globalThis.__ELEMS.get("symOvlOnly");
+        const issEl = globalThis.__ELEMS.get("symIssueChip") || globalThis.__ELEMS.get("symIssuesOnly");
+        if (!ovlEl || !issEl) {
+          return { missing: "symOvlChip/symIssueChip", ids: Array.from(globalThis.__ELEMS.keys()) };
+        }
+        function toggle(el, wantOn) {
+          if (el.tagName === "INPUT") {
+            el.checked = wantOn;
+            el.dispatchEvent("change");
+          } else {
+            el.click();
+          }
+        }
+    
+        const allNames = exp.getFilteredSymbols().map((s) => s.name);
+    
+        toggle(ovlEl, true);
+        const ovlNames = exp.getFilteredSymbols().map((s) => s.name);
+        toggle(ovlEl, false);
+    
+        toggle(issEl, true);
+        const issNames = exp.getFilteredSymbols().map((s) => s.name);
+        toggle(issEl, false);
+    
+        const allSyms = exp.getFilteredSymbols();
+        const csvText = exp.buildCsvSlice.length > 0 ? exp.buildCsvSlice(allSyms) : exp.buildCsvSlice();
+    
+        // Also invoke buildCsvSlice directly with a bool-address JS object to test client-side guard directly
+        let directBoolCsv = null;
+        if (exp.buildCsvSlice.length > 0) {
+          directBoolCsv = exp.buildCsvSlice([
+            Object.assign({}, allSyms[0], {
+              name: "DirectBool",
+              address: true,
+              length: false,
+              issue_codes: ["ADDR_OVERLAP_ALIAS", "ADDR_BITFIELD_VIEW", "ADDR_SUBVIEW", "ADDR_OVERLAP_PARTIAL"],
+            }),
+          ]);
+        }
+        return { missing: null, allNames, ovlNames, issNames, csvText, directBoolCsv };
+        """
+    
+        out = _run_html_js_in_node(html, probe, tmp_path)
+        assert out["bootError"] is None, f"Client JS boot error: {out['bootError']}"
+        res = out["result"]
+        assert res["missing"] is None, f"Missing JS functions/controls: {res}"
+    
+        assert len(res["allNames"]) == 5
+        assert set(res["ovlNames"]) == {"Sym_Actionable", "Sym_WarnOvl"} and len(res["ovlNames"]) == 2, (
+            f"symOvlOnly must return only symbols with overlap_count > 0, got {res['ovlNames']!r}"
+        )
+>       assert set(res["issNames"]) == {"Sym_Actionable", "Sym_WarnOvl"} and len(res["issNames"]) == 2, (
+            f"symIssuesOnly must exclude alias-only symbols, got {res['issNames']!r}"
+        )
+E       AssertionError: symIssuesOnly must exclude alias-only symbols, got ['Sym_Actionable', 'Sym_WarnOvl', 'Sym_AliasOnly']
+E       assert ({'Sym_Actiona...'Sym_WarnOvl'} == {'Sym_Actiona...'Sym_WarnOvl'}
+E         
+E         Extra items in the left set:
+E         'Sym_AliasOnly'
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E           {
+E               'Sym_Actionable',...
+E         
+E         ...Full output truncated, use '-vv' to show)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:1796: AssertionError
+____________ test_r_val_016_8_xss_and_offline_invariants_preserved _____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_016_8_xss_and_offli0')
+
+    def test_r_val_016_8_xss_and_offline_invariants_preserved(tmp_path: Path) -> None:
+        """R-VAL-016 (R-VAL-016/8): Hostile XSS + U+2028/U+2029 report preserves offline zero-URL, escaping, node --check, and read-only invariants."""
+        rep = A2LReport(
+            filename=f"f_{HOSTILE_XSS}.a2l",
+            project_name=f"P_{HOSTILE_XSS}\u2028\u2029",
+            module_name=f"M_{HOSTILE_XSS}",
+            segments=[_make_segment(name=f"SEG_{HOSTILE_XSS}", overlap_count=1)],
+            symbols=[
+                _make_symbol(
+                    name=f"SYM_{HOSTILE_XSS}",
+                    module_name=f"MOD_{HOSTILE_XSS}",
+                    bit_operation=f"OP_{HOSTILE_XSS}\u2028",
+                    address_type=f"AT_{HOSTILE_XSS}",
+                    overlap_severity=f"ERROR_{HOSTILE_XSS}",
+                    size_unknown=True,
+                    size_reason=f"SZ_{HOSTILE_XSS}\u2029",
+                    overlap_count=1,
+                    issue_codes=("ADDR_OVERLAP_PARTIAL",),
+                )
+            ],
+            findings=[
+                AuditFinding(
+                    severity="ERROR",
+                    code=f"CODE_{HOSTILE_XSS}\u2028",
+                    symbol=f"SYM_{HOSTILE_XSS}",
+                    address=0x80000100,
+                    line=10,
+                    message=f"MSG_{HOSTILE_XSS}\u2028\u2029",
+                )
+            ],
+            protocol=None,  # type: ignore[arg-type]
+            total_overlap_pairs=1,
+        )
+        before = copy.deepcopy(rep)
+>       html = render_html_report(rep)
+               ^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:1858: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+report = A2LReport(filename='f_<!-- </script><img src=x onerror=alert(1)> "\'<>&.a2l', path='', size_bytes=0, line_count=0, par...otal_overlap_pairs=1, total_alias_pairs=0, total_parse_errors=0, actionable_overlap_symbols=0, alias_overlap_symbols=0)
+
+    def render_html_report(report: A2LReport) -> str:
+        """Render a standalone zero-CDN offline 8-section UTF-8 HTML5 A2L report.
+    
+        Treats ``report`` as strictly read-only. Escapes all server-rendered A2L
+        values, strictly RFC 8259 Unicode-escapes the embedded JSON payload, uses
+        5-character client-side DOM escaping with zero inline ``on*=`` attributes,
+        and emits zero ``http://`` or ``https://`` URLs.
+        """
+        sev_counts = Counter(f.severity for f in report.findings)
+        code_counts = Counter(f.code for f in report.findings)
+        mem_svg = build_memory_svg(report)
+    
+        payload = _build_payload(report, sev_counts, code_counts)
+        payload_json = _serialize_embedded_json(payload)
+    
+        fname_clean = sanitize_text(report.filename) or "untitled.a2l"
+        title_esc = _esc(f"A2L Analysis Report — {fname_clean}")
+        fname_esc = _esc(fname_clean)
+        proj_parts = [p for p in (sanitize_text(report.project_name), sanitize_text(report.module_name)) if p]
+        proj_esc = _esc(" / ".join(proj_parts) if proj_parts else "—")
+        ver_esc = _esc(report.asap2_version or "—")
+        hdr_ver_esc = _esc(report.header_version or "—")
+        proj_no_esc = _esc(report.project_no or "—")
+        hdr_cmt_esc = _esc(report.header_comment or "—")
+    
+        size_bytes = max(0, int(report.size_bytes))
+        line_count = max(0, int(report.line_count))
+        parse_ms = _safe_float(report.parse_ms, 0.0)
+    
+        # Symbol breakdown bars
+        max_k = max((max(0, int(v)) for v in report.kind_counts.values()), default=0) or 1
+        total_syms = max(1, len(report.symbols))
+        kind_bars_html: list[str] = []
+        for k, raw_cnt in report.kind_counts.items():
+            cnt = max(0, int(raw_cnt))
+            pct = round((cnt / max_k) * 100.0, 1)
+            share = round((cnt / total_syms) * 100.0, 1)
+            cls = (
+                "bar-accent"
+                if k in ("CURVE", "MAP", "CUBOID", "CUBE_4", "CUBE_5")
+                else ("bar-cyan" if k == "MEASUREMENT" else ("bar-warn" if k == "AXIS_PTS" else "bar-green"))
+            )
+            k_esc = _esc(k)
+            kind_bars_html.append(
+                f'<div class="kbar-row" data-jump-kind="{k_esc}" title="Click to filter Symbols by {k_esc}">'
+                f'<span class="kbar-lbl">{k_esc}</span>'
+                f'<div class="kbar-track"><div class="kbar-fill {cls}" style="width:{pct}%"></div></div>'
+                f'<span class="kbar-val">{cnt} <span class="muted">({share}%)</span></span>'
+                "</div>"
+            )
+        kind_bars_str = (
+            "\n".join(kind_bars_html)
+            if kind_bars_html
+            else '<p class="muted" style="font-size:12px;margin:4px 0">No symbols declared.</p>'
+        )
+    
+        mod_common_items = report.mod_common.items() if isinstance(report.mod_common, dict) else ()
+        mod_common_rows = "".join(
+            f"<tr><td class='mono muted'>{_esc(k)}</td><td class='mono'>{_esc(v)}</td></tr>"
+            for k, v in mod_common_items
+        ) or "<tr><td colspan='2' class='muted'>Not declared</td></tr>"
+    
+        mod_par = report.mod_par if isinstance(report.mod_par, dict) else {}
+        raw_sys_consts = mod_par.get("system_constants", [])
+        sys_consts = raw_sys_consts if isinstance(raw_sys_consts, (list, tuple)) else []
+        sys_const_html = (
+            "".join(f"<li class='mono'>{_esc(sc)}</li>" for sc in sys_consts)
+            or "<li class='muted'>None</li>"
+        )
+    
+        char_count = int(report.section_counts.get("CHARACTERISTIC", sum(1 for s in report.symbols if s.section == "CHARACTERISTIC")))
+        meas_count = int(report.section_counts.get("MEASUREMENT", sum(1 for s in report.symbols if s.section == "MEASUREMENT")))
+        axis_count = int(report.section_counts.get("AXIS_PTS", sum(1 for s in report.symbols if s.section == "AXIS_PTS")))
+        orphan_compu = int(code_counts.get("ORPHAN_COMPU", 0))
+        orphan_layout = int(code_counts.get("ORPHAN_LAYOUT", 0))
+        addr_overlap = int(code_counts.get("ADDR_OVERLAP", 0))
+        unmapped_addr = int(code_counts.get("UNMAPPED_ADDR", 0))
+>       if_data_count = int(report.protocol.if_data_count)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'if_data_count'
+
+src/folio_a2l/export_html.py:1549: AttributeError
+________ test_r_val_017_1_markdown_uncapped_totals_and_severity_summary ________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_017_1_markdown_unca0')
+
+    def test_r_val_017_1_markdown_uncapped_totals_and_severity_summary(tmp_path: Path) -> None:
+        """R-VAL-017 (R-VAL-017/1, T-3): Markdown emits exact severity Summary, uncapped Totals, ASD-STE100 rows, and clean text."""
+        # 1. Real analyzed classified report
+        _, rep = _write_and_analyze(tmp_path, "classified.a2l", CLASSIFIED_A2L_TEXT)
+        md = render_markdown_report(rep)
+        sev = Counter(f.severity for f in rep.findings)
+        assert (
+            f"Summary: {sev['ERROR']} ERROR, {sev['WARNING']} WARNING, {sev['INFO']} INFO" in md
+        ), f"Missing exact Markdown Summary line in:\n{md[-1500:]}"
+        expected_totals = (
+            f"Totals: {rep.total_overlap_pairs} actionable overlap pair(s) "
+            f"({rep.actionable_overlap_symbols} symbol(s)) | "
+            f"{rep.total_alias_pairs} informational alias pair(s) "
+            f"({rep.alias_overlap_symbols} symbol(s)) | "
+            f"{rep.total_parse_errors} parse error(s)"
+        )
+>       assert expected_totals in md, f"Missing exact Markdown Totals line:\nexpected: {expected_totals!r}\ngot tail:\n{md[-1500:]}"
+E       AssertionError: Missing exact Markdown Totals line:
+E         expected: 'Totals: 4 actionable overlap pair(s) (8 symbol(s)) | 3 informational alias pair(s) (6 symbol(s)) | 0 parse error(s)'
+E         got tail:
+E         02) (2 B) in CAL_FLASH. |
+E         | WARNING | ADDR_OVERLAP_CAL_EXACT | Cal_ExactA | 0x80000200 | 27 | Symbol 'Cal_ExactA' [0x80000200..0x80000202) collides exactly with 'Cal_ExactB' [0x80000200..0x80000202) (2 B) in CAL_FLASH. |
+E         | WARNING | ADDR_OVERLAP_PARTIAL_MEAS | Meas_PartA | 0x20000100 | 32 | Read-only MEASUREMENT 'Meas_PartA' [0x20000100..0x20000104) partially overlaps 'Meas_PartB' [0x20000102..0x20000106) by 2 B in MEAS_RAM. |
+E         | WARNING | UNMAPPED_ADDR | Meas_Unmapped | 0x30000000 | 40 | Symbol 'Meas_Unmapped' at 0x30000000 falls outside all declared memory segments. |
+E         | INFO | ADDR_BITFIELD_VIEW | Meas_BfA | 0x20000300 | 36 | Bitfield 'Meas_BfA' [0x20000300..0x20000302) (BIT_MASK 0x0003) shares read-safe bits with 'Meas_BfB' [0x20000300..0x20000302) (BIT_MASK 0x0002) (2 B) in MEAS_RAM. |
+E         | INFO | ADDR_OVERLAP_ALIAS | Meas_AliasA | 0x20000200 | 34 | Read-only 'Meas_AliasA' [0x20000200..0x20000202) aliases 'Meas_AliasB' [0x20000200..0x20000202) (2 B) in MEAS_RAM. |
+E         | INFO | ADDR_SUBVIEW | Meas_SubC | 0x20000400 | 39 | Subview 'Meas_SubC' [0x20000400..0x20000402) lies inside 'Meas_SubP' [0x20000400..0x20000404) via SYMBOL_LINK 'g_sub' (2 B) in MEAS_RAM. |
+E         | INFO | ORPHAN_COMPU | CM_ORPHAN | - | 23 | COMPU_METHOD 'CM_ORPHAN' has zero references in its module. |
+E         | INFO | ORPHAN_COMPU_TAB | CT_ORPHAN | - | 24 | COMPU_TAB 'CT_ORPHAN' is not referenced by any COMPU_METHOD. |
+E         | INFO | ORPHAN_LAYOUT | RL_ORPHAN | - | 21 | RECORD_LAYOUT 'RL_ORPHAN' has zero references in its module. |
+E         
+E       assert 'Totals: 4 actionable overlap pair(s) (8 symbol(s)) | 3 informational alias pair(s) (6 symbol(s)) | 0 parse error(s)' in "# A2L Analysis Report: classified.a2l\n\n## ECU Identity\n\n| Field | Value |\n| --- | --- |\n| Filename | classified.a2l |\n| Path | /tmp/pytest-of-javiergranados/pytest-4839/test_r_val_017_1_markdown_unca0/classified.a2l |\n| Size (bytes) | 2869 |\n| Line Count | 42 |\n| Parse Time (ms) | 1.70 |\n| ASAP2 Version | 1.71 |\n| Project Name | CLASS_PROJ |\n| Project Comment | Classified 4-tier overlap project |\n| Header Version | - |\n| Header Comment | - |\n| Project No | - |\n| Module Name | CLASS_MOD |\n| Memory Segments | 2 |\n| Unmapped Clusters | 1 |\n| Symbols | 16 |\n| Groups | 0 |\n| Functions | 0 |\n| COMPU_METHODs | 2 |\n| RECORD_LAYOUTs | 3 |\n| Audit Findings | 11 |\n\n## MOD_COMMON & MOD_PAR\n\nNo MOD_COMMON or MOD_PAR metadata declared.\n\n## Memory Segments & Unmapped Clusters\n\n| Segment | Usage | Kind | Base | Size | End | Offset | Symbols | Occupied (B) | Occupancy | Overlaps | Lines |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| MEAS_RAM | VARIABLES | RAM | 0x20000000 | 0x00004000 | 0x20004000 | - | 8 | 14 | 0.1% | 2 | 8-10 |\n| CAL_FLASH | DATA | FLASH | 0x80000000 | 0x00010000 | 0x80010000 | - | 7 | 12 | 0.0% | 6 | 5-7 |\n\n...ENT 'Meas_PartA' [0x20000100..0x20000104) partially overlaps 'Meas_PartB' [0x20000102..0x20000106) by 2 B in MEAS_RAM. |\n| WARNING | UNMAPPED_ADDR | Meas_Unmapped | 0x30000000 | 40 | Symbol 'Meas_Unmapped' at 0x30000000 falls outside all declared memory segments. |\n| INFO | ADDR_BITFIELD_VIEW | Meas_BfA | 0x20000300 | 36 | Bitfield 'Meas_BfA' [0x20000300..0x20000302) (BIT_MASK 0x0003) shares read-safe bits with 'Meas_BfB' [0x20000300..0x20000302) (BIT_MASK 0x0002) (2 B) in MEAS_RAM. |\n| INFO | ADDR_OVERLAP_ALIAS | Meas_AliasA | 0x20000200 | 34 | Read-only 'Meas_AliasA' [0x20000200..0x20000202) aliases 'Meas_AliasB' [0x20000200..0x20000202) (2 B) in MEAS_RAM. |\n| INFO | ADDR_SUBVIEW | Meas_SubC | 0x20000400 | 39 | Subview 'Meas_SubC' [0x20000400..0x20000402) lies inside 'Meas_SubP' [0x20000400..0x20000404) via SYMBOL_LINK 'g_sub' (2 B) in MEAS_RAM. |\n| INFO | ORPHAN_COMPU | CM_ORPHAN | - | 23 | COMPU_METHOD 'CM_ORPHAN' has zero references in its module. |\n| INFO | ORPHAN_COMPU_TAB | CT_ORPHAN | - | 24 | COMPU_TAB 'CT_ORPHAN' is not referenced by any COMPU_METHOD. |\n| INFO | ORPHAN_LAYOUT | RL_ORPHAN | - | 21 | RECORD_LAYOUT 'RL_ORPHAN' has zero references in its module. |\n"
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:1910: AssertionError
+______ test_r_val_017_2_markdown_truncation_callout_including_segment_cap ______
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_017_2_markdown_trun0')
+
+    def test_r_val_017_2_markdown_truncation_callout_including_segment_cap(tmp_path: Path) -> None:
+        """R-VAL-017 (R-VAL-017/2): Markdown truncation notice accurately covers overlap, parse-error, segment-overlap, and alias caps without 0/0 ratios."""
+        # 1. Overlap cap (231 > 200)
+        _, ovl_rep = _write_and_analyze(tmp_path, "ovl_cap.a2l", _build_capped_overlap_a2l_text(22))
+        md_ovl = render_markdown_report(ovl_rep)
+        ovl_banner = md_ovl[md_ovl.rfind("Integrity Audit"):].split("| Severity |")[0]
+>       assert "231 actionable overlap pair(s) (22 symbol(s))" in ovl_banner
+E       AssertionError: assert '231 actionable overlap pair(s) (22 symbol(s))' in 'Integrity Audit Findings\n\nSummary: 0 ERROR, 200 WARNING, 1 INFO\n\n'
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:1950: AssertionError
+__________ test_r_val_017_3_markdown_cell_escaping_u2028_and_readonly __________
+
+    def test_r_val_017_3_markdown_cell_escaping_u2028_and_readonly() -> None:
+        """R-VAL-017 (R-VAL-017/3, T-5): Markdown escapes pipes, backslashes, CR/LF, and U+2028/U+2029 without mutating input report."""
+        rep = A2LReport(
+            filename="esc\u2028test.a2l",
+            project_name="PRJ|1\\\u2029",
+            module_name="MOD|A\u2028B",
+            symbols=[
+                _make_symbol(
+                    name="Sym_Esc",
+                    unit="u | x\\",
+                    description="d1\u2028d2\u2029 | end\\",
+                    segment_name="SEG|0\\",
+                )
+            ],
+            findings=[
+                AuditFinding(
+                    severity="ERROR",
+                    code="ADDR_OVERLAP_PARTIAL",
+                    symbol="Sym_Esc",
+                    address=0x80000100,
+                    line=15,
+                    message="line1\u2028line2\u2029\r\npipe | trail\\\x1b[31mRED\x1b[0m\u202e",
+                )
+            ],
+            total_overlap_pairs=1,
+            actionable_overlap_symbols=1,
+        )
+        before = copy.deepcopy(rep)
+        md = render_markdown_report(rep)
+        assert rep == before, "render_markdown_report mutated the input A2LReport"
+    
+>       _assert_no_unsafe_chars(md)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2012: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+text = '# A2L Analysis Report: esc\u2028test.a2l\n\n## ECU Identity\n\n| Field | Value |\n| --- | --- |\n| Filename | esc\u20...| --- |\n| ERROR | ADDR_OVERLAP_PARTIAL | Sym_Esc | 0x80000100 | 15 | line1\u2028line2\u2029 pipe \\| trail\\\\RED |\n'
+
+    def _assert_no_unsafe_chars(text: str) -> None:
+        for ch in FORBIDDEN_UNSAFE_CHARS:
+>           assert ch not in text, f"Unsanitized character {ch!r} leaked in: {text!r}"
+E           AssertionError: Unsanitized character '\u2028' leaked in: '# A2L Analysis Report: esc\u2028test.a2l\n\n## ECU Identity\n\n| Field | Value |\n| --- | --- |\n| Filename | esc\u2028test.a2l |\n| Path | - |\n| Size (bytes) | 0 |\n| Line Count | 0 |\n| Parse Time (ms) | 0.00 |\n| ASAP2 Version | - |\n| Project Name | PRJ\\|1\\\\\u2029 |\n| Project Comment | - |\n| Header Version | - |\n| Header Comment | - |\n| Project No | - |\n| Module Name | MOD\\|A\u2028B |\n| Memory Segments | 0 |\n| Unmapped Clusters | 0 |\n| Symbols | 1 |\n| Groups | 0 |\n| Functions | 0 |\n| COMPU_METHODs | 0 |\n| RECORD_LAYOUTs | 0 |\n| Audit Findings | 1 |\n\n## MOD_COMMON & MOD_PAR\n\nNo MOD_COMMON or MOD_PAR metadata declared.\n\n## Memory Segments & Unmapped Clusters\n\nNo MEMORY_SEGMENT blocks declared.\n\n## Symbol Kind Breakdown\n\nNo symbol breakdown counts recorded.\n\n## Symbols Table\n\n| Name | Section | Kind | Address | Length | Datatype | Segment | Region | Compu Method | Record Layout | Unit | Limits | Groups | Functions | Issues | Description |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| Sym_Esc | CHARACTERISTIC | VALUE | 0x80000100 | 4 | ULONG | SEG\\|0\\\\ | FLASH | CM_RPM | RL_U32 | u \\| x\\\\ | [0, 1000] | - | - | - | d1\u2028d2\u2029 \\| end\\\\ |\n\n## Groups & Functions Summary\n\n### Groups\n\nNo GROUP blocks declared.\n\n### Functions\n\nNo FUNCTION blocks declared.\n\n## COMPU_METHOD & RECORD_LAYOUT Summary\n\n### COMPU_METHOD\n\nNo COMPU_METHOD definitions found.\n\n### RECORD_LAYOUT\n\nNo RECORD_LAYOUT definitions found.\n\n## XCP / IF_DATA & ASAP2 1.7 Summary\n\n| Property | Value |\n| --- | --- |\n| A2ML Present | no |\n| IF_DATA Blocks | 0 |\n| Protocol Layer | - |\n| DAQ Summary | - |\n| Events | - |\n| TYPEDEF_* Count | 0 |\n| INSTANCE Count | 0 |\n| BLOB Count | 0 |\n| TRANSFORMER Count | 0 |\n\n## Integrity Audit Findings\n\nSummary: 1 ERROR, 0 WARNING, 0 INFO\n\n| Severity | Code | Symbol | Address | Line | Message |\n| --- | --- | --- | --- | --- | --- |\n| ERROR | ADDR_OVERLAP_PARTIAL | Sym_Esc | 0x80000100 | 15 | line1\u2028line2\u2029 pipe \\| trail\\\\RED |\n'
+E           assert '\u2028' not in '# A2L Analy...l\\\\RED |\n'
+E             
+E             '\u2028' is contained here:
+E             ?                           ^^^^^^^^^
+E               # A2L Analysis Report: esc
+E             
+E             ?                           ^
+E               test.a2l...
+E             
+E             ...Full output truncated, use '-vv' to show
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:483: AssertionError
+___________ test_r_val_017_4_markdown_empty_rows_with_nonzero_totals ___________
+
+    def test_r_val_017_4_markdown_empty_rows_with_nonzero_totals() -> None:
+        """R-VAL-017 (R-VAL-017/4, T-4): Empty findings with non-zero uncapped totals emit Summary, Totals, and no-rows notice without an empty table."""
+        from folio_a2l.export_text import _append_audit_findings
+    
+        rep = A2LReport(
+            filename="empty_rows.a2l",
+            findings=[],
+            total_overlap_pairs=5,
+            total_alias_pairs=3,
+            total_parse_errors=2,
+            actionable_overlap_symbols=4,
+            alias_overlap_symbols=2,
+        )
+        md = render_markdown_report(rep)
+>       assert "No integrity audit findings." not in md
+E       AssertionError: assert 'No integrit...it findings.' not in '# A2L Analy... findings.\n'
+E         
+E         'No integrity audit findings.' is contained here:
+E           # A2L Analysis Report: empty_rows.a2l
+E           
+E           ## ECU Identity
+E           
+E           | Field | Value |...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2042: AssertionError
+______ test_r_val_017_5_csv_exact_16_columns_actionable_only_no_bool_hex _______
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_017_5_csv_exact_16_0')
+
+    def test_r_val_017_5_csv_exact_16_columns_actionable_only_no_bool_hex(tmp_path: Path) -> None:
+        """R-VAL-017 (R-VAL-017/5, T-6): CSV preserves exact 16 columns, filters ALIAS_OVERLAP_CODES, neutralizes formulas, and rejects bool addr/len."""
+        # 1. Real analyzed classified report
+        _, live_rep = _write_and_analyze(tmp_path, "classified.a2l", CLASSIFIED_A2L_TEXT)
+        live_csv = render_csv_symbols(live_rep)
+        assert live_csv.endswith("\r\n")
+        assert "\n" not in live_csv.replace("\r\n", "") and "\r" not in live_csv.replace("\r\n", "")
+        live_rows = _parse_csv(live_csv)
+        assert live_rows[0] == list(CSV_HEADERS) and len(CSV_HEADERS) == 16
+        live_by_name = {dict(zip(CSV_HEADERS, r, strict=True))["name"]: dict(zip(CSV_HEADERS, r, strict=True)) for r in live_rows[1:]}
+        assert "ADDR_OVERLAP_PARTIAL" in live_by_name["Cal_PartA"]["issues"]
+        assert live_by_name["Meas_AliasA"]["issues"] == ""
+        assert live_by_name["Meas_BfA"]["issues"] == ""
+        assert live_by_name["Meas_SubP"]["issues"] == ""
+    
+        # 2. Synthetic T-6 report with alias codes mixed into issue_codes, bool address/length, formula & signed limits
+        syn = A2LReport(
+            filename="t6.a2l",
+            symbols=[
+                _make_symbol(
+                    name="Sym_Mix",
+                    address=0x80001000,
+                    length=4,
+                    issue_codes=(
+                        "ADDR_OVERLAP_ALIAS",
+                        "ADDR_BITFIELD_VIEW",
+                        "ADDR_SUBVIEW",
+                        "ADDR_OVERLAP_PARTIAL",
+                        "CUSTOM_WARN",
+                    ),
+                ),
+                _make_symbol(
+                    name="Sym_AliasOnly",
+                    address=0x80002000,
+                    length=4,
+                    issue_codes=("ADDR_OVERLAP_ALIAS", "ADDR_BITFIELD_VIEW", "ADDR_SUBVIEW"),
+                ),
+                _make_symbol(
+                    name="Sym_Bool",
+                    address=True,  # type: ignore[arg-type]
+                    length=False,  # type: ignore[arg-type]
+                    issue_codes=("ADDR_OVERLAP_ALIAS", "=FORMULA"),
+                ),
+                _make_symbol(
+                    name="=SUM(A1:A2)",
+                    address=0x80003000,
+                    length=2,
+                    lower_limit="-255.5",
+                    upper_limit="+1.5e2",
+                    issue_codes=(),
+                ),
+            ],
+        )
+        before = copy.deepcopy(syn)
+        csv_text = render_csv_symbols(syn)
+        assert syn == before
+        rows = _parse_csv(csv_text)
+        assert rows[0] == list(CSV_HEADERS)
+        by_name = {dict(zip(CSV_HEADERS, r, strict=True))["name"]: dict(zip(CSV_HEADERS, r, strict=True)) for r in rows[1:]}
+    
+>       assert by_name["Sym_Mix"]["issues"] == "ADDR_OVERLAP_PARTIAL;CUSTOM_WARN"
+E       AssertionError: assert 'ADDR_OVERLAP...L;CUSTOM_WARN' == 'ADDR_OVERLAP...L;CUSTOM_WARN'
+E         
+E         - ADDR_OVERLAP_PARTIAL;CUSTOM_WARN
+E         + ADDR_OVERLAP_ALIAS;ADDR_BITFIELD_VIEW;ADDR_SUBVIEW;ADDR_OVERLAP_PARTIAL;CUSTOM_WARN
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2127: AssertionError
+______________ test_r_val_017_7_synthetic_legacy_overlap_fallback ______________
+
+    def test_r_val_017_7_synthetic_legacy_overlap_fallback() -> None:
+        """R-VAL-017 (R-VAL-017/7): Synthetic reports with zero uncapped fields fall back to legacy ADDR_OVERLAP and alias findings."""
+        legacy_rep = A2LReport(
+            filename="legacy.a2l",
+            symbols=[
+                _make_symbol(name="Leg_A", overlap_count=0, overlap_severity="", issue_codes=("ADDR_OVERLAP",)),
+                _make_symbol(name="Leg_B", overlap_count=0, overlap_severity="", issue_codes=("ADDR_OVERLAP",)),
+                _make_symbol(name="Al_A", overlap_count=0, overlap_severity="INFO", issue_codes=()),
+            ],
+            findings=[
+                AuditFinding("ERROR", "ADDR_OVERLAP", "Leg_A", 0x80000100, 10, "Legacy overlap 1"),
+                AuditFinding("ERROR", "ADDR_OVERLAP", "Leg_B", 0x80000100, 11, "Legacy overlap 2"),
+                AuditFinding("INFO", "ADDR_OVERLAP_ALIAS", "Al_A", 0x20000100, 12, "Alias info"),
+            ],
+            total_overlap_pairs=0,
+            total_alias_pairs=0,
+            actionable_overlap_symbols=0,
+            alias_overlap_symbols=0,
+        )
+        md = render_markdown_report(legacy_rep)
+>       assert (
+            "Totals: 2 actionable overlap pair(s) (2 symbol(s)) | "
+            "1 informational alias pair(s) (1 symbol(s)) | 0 parse error(s)"
+        ) in md
+E       AssertionError: assert 'Totals: 2 actionable overlap pair(s) (2 symbol(s)) | 1 informational alias pair(s) (1 symbol(s)) | 0 parse error(s)' in '# A2L Analysis Report: legacy.a2l\n\n## ECU Identity\n\n| Field | Value |\n| --- | --- |\n| Filename | legacy.a2l |\n| Path | - |\n| Size (bytes) | 0 |\n| Line Count | 0 |\n| Parse Time (ms) | 0.00 |\n| ASAP2 Version | - |\n| Project Name | - |\n| Project Comment | - |\n| Header Version | - |\n| Header Comment | - |\n| Project No | - |\n| Module Name | - |\n| Memory Segments | 0 |\n| Unmapped Clusters | 0 |\n| Symbols | 3 |\n| Groups | 0 |\n| Functions | 0 |\n| COMPU_METHODs | 0 |\n| RECORD_LAYOUTs | 0 |\n| Audit Findings | 3 |\n\n## MOD_COMMON & MOD_PAR\n\nNo MOD_COMMON or MOD_PAR metadata declared.\n\n## Memory Segments & Unmapped Clusters\n\nNo MEMORY_SEGMENT blocks declared.\n\n## Symbol Kind Breakdown\n\nNo symbol breakdown counts recorded.\n\n## Symbols Table\n\n| Name | Section | Kind | Address | Length | Datatype | Segment | Region | Compu Method | Record Layout | Unit | Limits | Groups | Functions | Issues | Description |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| Leg_A | CHARACTERISTIC | VALUE | 0x80000100 | 4 | ULONG | CAL_FLASH | FLASH | CM_RPM | RL_U32 | rpm | [0, 1000] | - | - | ADDR_OVERLAP | Default symbo...ULONG | CAL_FLASH | FLASH | CM_RPM | RL_U32 | rpm | [0, 1000] | - | - | ADDR_OVERLAP | Default symbol |\n| Al_A | CHARACTERISTIC | VALUE | 0x80000100 | 4 | ULONG | CAL_FLASH | FLASH | CM_RPM | RL_U32 | rpm | [0, 1000] | - | - | - | Default symbol |\n\n## Groups & Functions Summary\n\n### Groups\n\nNo GROUP blocks declared.\n\n### Functions\n\nNo FUNCTION blocks declared.\n\n## COMPU_METHOD & RECORD_LAYOUT Summary\n\n### COMPU_METHOD\n\nNo COMPU_METHOD definitions found.\n\n### RECORD_LAYOUT\n\nNo RECORD_LAYOUT definitions found.\n\n## XCP / IF_DATA & ASAP2 1.7 Summary\n\n| Property | Value |\n| --- | --- |\n| A2ML Present | no |\n| IF_DATA Blocks | 0 |\n| Protocol Layer | - |\n| DAQ Summary | - |\n| Events | - |\n| TYPEDEF_* Count | 0 |\n| INSTANCE Count | 0 |\n| BLOB Count | 0 |\n| TRANSFORMER Count | 0 |\n\n## Integrity Audit Findings\n\nSummary: 2 ERROR, 0 WARNING, 1 INFO\n\n| Severity | Code | Symbol | Address | Line | Message |\n| --- | --- | --- | --- | --- | --- |\n| ERROR | ADDR_OVERLAP | Leg_A | 0x80000100 | 10 | Legacy overlap 1 |\n| ERROR | ADDR_OVERLAP | Leg_B | 0x80000100 | 11 | Legacy overlap 2 |\n| INFO | ADDR_OVERLAP_ALIAS | Al_A | 0x20000100 | 12 | Alias info |\n'
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2204: AssertionError
+___________ test_r_val_018_1_cli_summary_actionable_vs_alias_counts ____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_018_1_cli_summary_a0')
+capsys = <_pytest.capture.CaptureFixture object at 0x70c674e3a030>
+
+    def test_r_val_018_1_cli_summary_actionable_vs_alias_counts(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """R-VAL-018 (R-VAL-018/1, T-11): CLI summary reports actionable overlaps separately from informational aliases."""
+        # 1. Classified report (4 actionable overlap pairs, 3 alias pairs, 1 unmapped, 3 orphans)
+        class_path, class_rep = _write_and_analyze(tmp_path, "classified.a2l", CLASSIFIED_A2L_TEXT)
+        summary = format_cli_summary(class_rep)
+        lines = summary.splitlines()
+        assert len(lines) == 5, f"Expected 5-line CLI summary, got {len(lines)} lines:\n{summary}"
+        audit_line = next((ln for ln in lines if ln.startswith("Audit:")), "")
+        assert audit_line, f"Missing 'Audit:' line in CLI summary:\n{summary}"
+>       assert "overlaps: 4" in audit_line, f"Expected 'overlaps: 4' in Audit line: {audit_line!r}"
+E       AssertionError: Expected 'overlaps: 4' in Audit line: 'Audit:    11 findings (1 ERROR, 4 WARNING, 6 INFO) | overlaps: 0 | unmapped: 1 | orphans: 2'
+E       assert 'overlaps: 4' in 'Audit:    11 findings (1 ERROR, 4 WARNING, 6 INFO) | overlaps: 0 | unmapped: 1 | orphans: 2'
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2231: AssertionError
+____________ test_r_val_018_2_cli_summary_uncapped_truncated_totals ____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_018_2_cli_summary_u0')
+
+    def test_r_val_018_2_cli_summary_uncapped_truncated_totals(tmp_path: Path) -> None:
+        """R-VAL-018 (R-VAL-018/2): CLI summary reports exact uncapped totals and truncation indicators across overlap, parse, segment, and alias caps."""
+        # 1. Overlap cap (231 > 200)
+        _, ovl_rep = _write_and_analyze(tmp_path, "ovl_cap.a2l", _build_capped_overlap_a2l_text(22))
+        ovl_audit = next(ln for ln in format_cli_summary(ovl_rep).splitlines() if ln.startswith("Audit:"))
+>       assert "overlaps: 231" in ovl_audit, f"Expected uncapped overlaps: 231, got {ovl_audit!r}"
+E       AssertionError: Expected uncapped overlaps: 231, got 'Audit:    201 findings (0 ERROR, 200 WARNING, 1 INFO) | overlaps: 0 | unmapped: 0 | orphans: 0'
+E       assert 'overlaps: 231' in 'Audit:    201 findings (0 ERROR, 200 WARNING, 1 INFO) | overlaps: 0 | unmapped: 0 | orphans: 0'
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2259: AssertionError
+_______________ test_r_val_018_3_cli_summary_orphan_tab_counted ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_018_3_cli_summary_o0')
+
+    def test_r_val_018_3_cli_summary_orphan_tab_counted(tmp_path: Path) -> None:
+        """R-VAL-018 (R-VAL-018/3): CLI summary counts ORPHAN_COMPU_TAB alone and alongside ORPHAN_COMPU and ORPHAN_LAYOUT."""
+        _, tab_only = _write_and_analyze(tmp_path, "tab_only.a2l", ORPHAN_TAB_ONLY_A2L_TEXT)
+        assert [f.code for f in tab_only.findings] == ["ORPHAN_COMPU_TAB"]
+        audit_tab = next(ln for ln in format_cli_summary(tab_only).splitlines() if ln.startswith("Audit:"))
+>       assert "orphans: 1" in audit_tab, f"ORPHAN_COMPU_TAB not counted in CLI summary: {audit_tab!r}"
+E       AssertionError: ORPHAN_COMPU_TAB not counted in CLI summary: 'Audit:    1 findings (0 ERROR, 0 WARNING, 1 INFO) | overlaps: 0 | unmapped: 0 | orphans: 0'
+E       assert 'orphans: 1' in 'Audit:    1 findings (0 ERROR, 0 WARNING, 1 INFO) | overlaps: 0 | unmapped: 0 | orphans: 0'
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2287: AssertionError
+_____________ test_r_val_018_4_cli_summary_legacy_overlap_fallback _____________
+
+    def test_r_val_018_4_cli_summary_legacy_overlap_fallback() -> None:
+        """R-VAL-018 (R-VAL-018/4): CLI summary falls back to legacy ADDR_OVERLAP and ADDR_OVERLAP_ALIAS findings when uncapped counters are zero."""
+        rep = A2LReport(
+            filename="legacy_cli.a2l",
+            findings=[
+                AuditFinding("ERROR", "ADDR_OVERLAP", "S1", 0x80000100, 10, "legacy 1"),
+                AuditFinding("ERROR", "ADDR_OVERLAP", "S2", 0x80000100, 11, "legacy 2"),
+                AuditFinding("INFO", "ADDR_OVERLAP_ALIAS", "S3", 0x20000100, 12, "alias 1"),
+            ],
+            total_overlap_pairs=0,
+            total_alias_pairs=0,
+        )
+        audit_line = next(ln for ln in format_cli_summary(rep).splitlines() if ln.startswith("Audit:"))
+        assert "overlaps: 2" in audit_line, f"Legacy ADDR_OVERLAP fallback failed: {audit_line!r}"
+>       assert "aliases: 1" in audit_line, f"Legacy alias fallback failed: {audit_line!r}"
+E       AssertionError: Legacy alias fallback failed: 'Audit:    3 findings (2 ERROR, 0 WARNING, 1 INFO) | overlaps: 2 | unmapped: 0 | orphans: 0'
+E       assert 'aliases: 1' in 'Audit:    3 findings (2 ERROR, 0 WARNING, 1 INFO) | overlaps: 2 | unmapped: 0 | orphans: 0'
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2308: AssertionError
+___________ test_r_val_018_5_cli_summary_sanitized_u2028_no_textual ____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_018_5_cli_summary_s0')
+
+    def test_r_val_018_5_cli_summary_sanitized_u2028_no_textual(tmp_path: Path) -> None:
+        """R-VAL-018 (R-VAL-018/5): CLI summary strips ANSI/control/bidi/U+2028/U+2029 and isolated subprocess imports zero textual/folio/s19_app."""
+        dirty = A2LReport(
+            filename="dirty\x1b[31m\x07\x00\u2028\u2029\u202e.a2l",
+            asap2_version="1.71\u2028",
+            project_name="PRJ\u2029\x1b[1mX",
+            module_name="MOD\u2028\u202eY",
+            findings=[
+                AuditFinding("ERROR\u2028", "ADDR_OVERLAP_PARTIAL\u2029", "S\u2028", 0x80000100, 5, "m\u2028\u2029"),
+            ],
+            total_overlap_pairs=1,
+        )
+        rendered = format_cli_summary(dirty)
+        _assert_no_unsafe_chars(rendered)
+        assert "\r" not in rendered
+        assert len(rendered.splitlines()) == 5
+    
+        a2l_path, _ = _write_and_analyze(tmp_path, "iso_cli.a2l", CLASSIFIED_A2L_TEXT)
+        sub = _run_isolated_python(_CLI_ISOLATION_SCRIPT, [str(a2l_path)])
+        assert sub["rc_type"] == "int" and sub["rc"] == 0
+        assert sub["err"] == ""
+        _assert_no_unsafe_chars(sub["out"])
+>       assert "overlaps: 4" in sub["out"] and "aliases: 3" in sub["out"]
+E       AssertionError: assert ('overlaps: 4' in 'File:     iso_cli.a2l (2.8K, 42 lines, 2.0 ms)\nIdentity: ASAP2 1.71 | Project: CLASS_PROJ | Module: CLASS_MOD | Byte Order: -\nCounts:   2 segments | 16 symbols | 0 groups | 0 functions | 2 COMPU_METHOD | 3 RECORD_LAYOUT\nAudit:    11 findings (1 ERROR, 4 WARNING, 6 INFO) | overlaps: 0 | unmapped: 1 | orphans: 2\nProtocol: XCP | IF_DATA=1 | CAN(BAUDRATE=500,000 bps, CAN_ID_MASTER=0x0100, CAN_ID_SLAVE=0x0101, VERSION=0x0100)\n')
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2333: AssertionError
+________ test_r_cli_003_1_json_summary_valid_rfc8259_and_uncapped_keys _________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_cli_003_1_json_summary_0')
+capsys = <_pytest.capture.CaptureFixture object at 0x70c673f184a0>
+
+    def test_r_cli_003_1_json_summary_valid_rfc8259_and_uncapped_keys(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """R-CLI-003 (R-CLI-003/1): --json-summary emits strict RFC 8259 JSON with all 22 keys, fixed severity keys, and uncapped totals."""
+        class_path, expected = _write_and_analyze(tmp_path, "classified.a2l", CLASSIFIED_A2L_TEXT)
+        rc = main([str(class_path), "--json-summary"])
+        captured = capsys.readouterr()
+    
+        assert type(rc) is int and rc == 0
+        assert captured.err == ""
+        assert "NaN" not in captured.out and "Infinity" not in captured.out
+        data = json.loads(captured.out, parse_constant=_reject_non_finite_json)
+>       assert set(data.keys()) == EXPECTED_JSON_SUMMARY_22_KEYS
+E       AssertionError: assert {'asap2_versi...n_count', ...} == frozenset({'a...lename', ...})
+E         
+E         Extra items in the right set:
+E         'total_alias_pairs'
+E         'actionable_overlap_symbols'
+E         'total_overlap_pairs'
+E         'alias_overlap_symbols'
+E         'total_parse_errors'...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2355: AssertionError
+___________ test_r_cli_003_2_json_summary_capped_report_exact_totals ___________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_cli_003_2_json_summary_0')
+capsys = <_pytest.capture.CaptureFixture object at 0x70c674e236b0>
+
+    def test_r_cli_003_2_json_summary_capped_report_exact_totals(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """R-CLI-003 (R-CLI-003/2, T-12): --json-summary and build_json_summary preserve exact uncapped totals on capped reports."""
+        ovl_path, ovl_exp = _write_and_analyze(tmp_path, "ovl_cap.a2l", _build_capped_overlap_a2l_text(22))
+        rc = main([str(ovl_path), "--json-summary"])
+        cap = capsys.readouterr()
+        assert type(rc) is int and rc == 0 and cap.err == ""
+        data = json.loads(cap.out, parse_constant=_reject_non_finite_json)
+>       assert set(data.keys()) == EXPECTED_JSON_SUMMARY_22_KEYS
+E       AssertionError: assert {'asap2_versi...n_count', ...} == frozenset({'a...lename', ...})
+E         
+E         Extra items in the right set:
+E         'total_alias_pairs'
+E         'actionable_overlap_symbols'
+E         'total_overlap_pairs'
+E         'alias_overlap_symbols'
+E         'total_parse_errors'...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2401: AssertionError
+________ test_r_cli_003_3_json_summary_hostile_nonfinite_coerced_nonneg ________
+
+    def test_r_cli_003_3_json_summary_hostile_nonfinite_coerced_nonneg() -> None:
+        """R-CLI-003 (R-CLI-003/3): Hostile NaN/Inf, bool/negative totals, malformed collections, and U+2028/U+2029 coerce safely."""
+        hostile = A2LReport(
+            filename="bad\u2028\u2029\x1b[31m.a2l",
+            asap2_version="1.71\u2028",
+            project_name="P\u2028Q",
+            module_name="M\u2029N",
+            size_bytes=True,  # type: ignore[arg-type]
+            line_count=-5,
+            parse_ms=float("nan"),
+            kind_counts={"MAP\u2028X": -4, "VAL\u2029Y": True, "CURVE": 2},  # type: ignore[dict-item]
+            segments="not_a_list",  # type: ignore[arg-type]
+            symbols=None,  # type: ignore[arg-type]
+            protocol=None,  # type: ignore[arg-type]
+            findings=[
+                None,  # type: ignore[list-item]
+                "bad_item",  # type: ignore[list-item]
+                AuditFinding(" error\u2028 ", "CODE\u2028\x1b[31m1\u2029", "S", 0, 1, "m\u2028"),
+            ],
+            total_overlap_pairs=-10,
+            total_alias_pairs=True,  # type: ignore[arg-type]
+            total_parse_errors=float("inf"),  # type: ignore[arg-type]
+            actionable_overlap_symbols=float("nan"),  # type: ignore[arg-type]
+            alias_overlap_symbols=-3,
+        )
+        summary = build_json_summary(hostile)
+>       assert set(summary.keys()) == EXPECTED_JSON_SUMMARY_22_KEYS
+E       AssertionError: assert {'asap2_versi...n_count', ...} == frozenset({'a...lename', ...})
+E         
+E         Extra items in the right set:
+E         'total_alias_pairs'
+E         'actionable_overlap_symbols'
+E         'total_overlap_pairs'
+E         'alias_overlap_symbols'
+E         'total_parse_errors'...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2462: AssertionError
+_______________ test_r_cli_003_4_max_bytes_enforced_on_oversize ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_cli_003_4_max_bytes_enf0')
+capsys = <_pytest.capture.CaptureFixture object at 0x70c674e39a90>
+
+    def test_r_cli_003_4_max_bytes_enforced_on_oversize(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """R-CLI-003 (R-CLI-003/4): --max-bytes enforces size limits on oversize files and allows exact size and 1 GiB cap."""
+        a2l_path, _ = _write_and_analyze(tmp_path, "sample.a2l", CLEAN_A2L_TEXT)
+        size = a2l_path.stat().st_size
+        assert size > 16
+    
+        for extra in ([], ["--json-summary"]):
+            rc_over = main([str(a2l_path), *extra, "--max-bytes", "16"])
+            cap_over = capsys.readouterr()
+            assert type(rc_over) is int and rc_over == 1
+            assert cap_over.out == ""
+            assert cap_over.err.strip() and "Traceback" not in cap_over.err
+            _assert_no_unsafe_chars(cap_over.err)
+    
+        rc_exact = main([str(a2l_path), "--json-summary", "--max-bytes", str(size)])
+        cap_exact = capsys.readouterr()
+        assert type(rc_exact) is int and rc_exact == 0 and cap_exact.err == ""
+        parsed_exact = json.loads(cap_exact.out, parse_constant=_reject_non_finite_json)
+>       assert set(parsed_exact.keys()) == EXPECTED_JSON_SUMMARY_22_KEYS
+E       AssertionError: assert {'asap2_versi...n_count', ...} == frozenset({'a...lename', ...})
+E         
+E         Extra items in the right set:
+E         'total_alias_pairs'
+E         'actionable_overlap_symbols'
+E         'total_overlap_pairs'
+E         'alias_overlap_symbols'
+E         'total_parse_errors'...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2519: AssertionError
+_____________ test_r_val_019_2_strict_clean_and_info_only_exits_0 ______________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_019_2_strict_clean_0')
+capsys = <_pytest.capture.CaptureFixture object at 0x70c674e39d60>
+
+    def test_r_val_019_2_strict_clean_and_info_only_exits_0(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """R-VAL-019 (R-VAL-019/2, T-14): --strict exits 0 with empty stderr on clean and INFO-only alias/orphan/no-segment A2L files."""
+        # 1. Clean (0 findings)
+        clean_path, clean_exp = _write_and_analyze(tmp_path, "clean.a2l", CLEAN_A2L_TEXT)
+        assert clean_exp.findings == []
+        rc_clean = main([str(clean_path), "--strict"])
+        cap_clean = capsys.readouterr()
+>       assert type(rc_clean) is int and rc_clean == 0
+E       AssertionError: assert (<class 'int'> is int and 2 == 0)
+E        +  where <class 'int'> = type(2)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2582: AssertionError
+____________ test_r_val_019_3_strict_warning_exits_3_after_summary _____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_019_3_strict_warnin0')
+capsys = <_pytest.capture.CaptureFixture object at 0x70c674e2a570>
+
+    def test_r_val_019_3_strict_warning_exits_3_after_summary(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """R-VAL-019 (R-VAL-019/3): --strict on a WARNING-only A2L emits the summary first and exits 3 with exact counts on stderr."""
+        warn_path, warn_exp = _write_and_analyze(tmp_path, "warn.a2l", WARNING_ONLY_A2L_TEXT)
+        sevs = Counter(f.severity for f in warn_exp.findings)
+        assert sevs["ERROR"] == 0 and sevs["WARNING"] == 2
+    
+        rc = main([str(warn_path), "--strict"])
+        cap = capsys.readouterr()
+>       assert type(rc) is int and rc == 3
+E       AssertionError: assert (<class 'int'> is int and 2 == 3)
+E        +  where <class 'int'> = type(2)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2624: AssertionError
+__________ test_r_val_019_4_strict_error_exits_3_after_export_written __________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_019_4_strict_error_0')
+capsys = <_pytest.capture.CaptureFixture object at 0x70c674e2b170>
+
+    def test_r_val_019_4_strict_error_exits_3_after_export_written(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """R-VAL-019 (R-VAL-019/4, T-15): --strict with --format writes each export atomically first and then exits 3."""
+        err_path, err_exp = _write_and_analyze(tmp_path, "classified.a2l", CLASSIFIED_A2L_TEXT)
+        sevs = Counter(f.severity for f in err_exp.findings)
+        expected_diag = (
+            f"folio-a2l: error: Strict audit failed: {sevs['ERROR']} ERROR and "
+            f"{sevs['WARNING']} WARNING finding(s) found."
+        )
+    
+        for fmt, ext in (("json", ".json"), ("md", ".md"), ("csv", ".csv"), ("html", ".html")):
+            out_dir = tmp_path / f"strict_{fmt}"
+            out_dir.mkdir()
+            out_file = out_dir / f"report{ext}"
+            rc = main([str(err_path), "--format", fmt, "--out", str(out_file), "--strict"])
+            cap = capsys.readouterr()
+    
+>           assert type(rc) is int and rc == 3
+E           AssertionError: assert (<class 'int'> is int and 2 == 3)
+E            +  where <class 'int'> = type(2)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2651: AssertionError
+___________ test_r_val_019_5_strict_json_summary_stdout_valid_exit_3 ___________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_019_5_strict_json_s0')
+capsys = <_pytest.capture.CaptureFixture object at 0x70c6754595b0>
+
+    def test_r_val_019_5_strict_json_summary_stdout_valid_exit_3(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """R-VAL-019 (R-VAL-019/5): --json-summary --strict emits pure RFC 8259 JSON on stdout, diagnostic on stderr, and exits 3."""
+        err_path, err_exp = _write_and_analyze(tmp_path, "classified.a2l", CLASSIFIED_A2L_TEXT)
+        sevs = Counter(f.severity for f in err_exp.findings)
+    
+        rc = main([str(err_path), "--json-summary", "--strict"])
+        cap = capsys.readouterr()
+    
+>       assert type(rc) is int and rc == 3
+E       AssertionError: assert (<class 'int'> is int and 2 == 3)
+E        +  where <class 'int'> = type(2)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2674: AssertionError
+____________ test_r_val_019_6_strict_stderr_sanitized_exact_counts _____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_019_6_strict_stderr0')
+capsys = <_pytest.capture.CaptureFixture object at 0x70c674e381d0>
+
+    def test_r_val_019_6_strict_stderr_sanitized_exact_counts(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """R-VAL-019 (R-VAL-019/6, T-13): _build_parser exposes --strict and strict stderr emits one sanitized ASD-STE100 line with exact counts."""
+        from folio_a2l.cli import _build_parser
+    
+        parser = _build_parser()
+>       assert parser.parse_args(["sample.a2l", "--strict"]).strict is True
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2697: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/javiergranados/miniforge3/envs/deskenv/lib/python3.12/argparse.py:1908: in parse_args
+    self.error(msg)
+src/folio_a2l/cli.py:548: in error
+    self.exit(2)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = _SanitizingArgumentParser(prog='folio-a2l', usage=None, description='Analyze ASAP2 (.a2l) ECU calibration files, expor...aunch the interactive TUI.', formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)
+status = 2, message = None
+
+    def exit(self, status=0, message=None):
+        if message:
+            self._print_message(message, _sys.stderr)
+>       _sys.exit(status)
+E       SystemExit: 2
+
+/home/javiergranados/miniforge3/envs/deskenv/lib/python3.12/argparse.py:2637: SystemExit
+----------------------------- Captured stderr call -----------------------------
+folio-a2l: error: unrecognized arguments: --strict
+_________ test_r_val_019_7_strict_plus_tui_conflict_exit_2_no_textual __________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_019_7_strict_plus_t0')
+capsys = <_pytest.capture.CaptureFixture object at 0x70c674e3bbc0>
+
+    def test_r_val_019_7_strict_plus_tui_conflict_exit_2_no_textual(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """R-VAL-019 (R-VAL-019/7, T-16): --strict --tui exits 2 without SystemExit or importing textual/folio/s19_app."""
+        clean_path, _ = _write_and_analyze(tmp_path, "clean.a2l", CLEAN_A2L_TEXT)
+    
+        # In-process check (no SystemExit raised)
+        rc = main([str(clean_path), "--tui", "--strict"])
+        cap = capsys.readouterr()
+        assert type(rc) is int and rc == 2
+        assert cap.out == ""
+>       assert "--strict" in cap.err and "--tui" in cap.err
+E       AssertionError: assert ('--strict' in 'folio-a2l: error: unrecognized arguments: --strict\n' and '--tui' in 'folio-a2l: error: unrecognized arguments: --strict\n')
+E        +  where 'folio-a2l: error: unrecognized arguments: --strict\n' = CaptureResult(out='', err='folio-a2l: error: unrecognized arguments: --strict\n').err
+E        +  and   'folio-a2l: error: unrecognized arguments: --strict\n' = CaptureResult(out='', err='folio-a2l: error: unrecognized arguments: --strict\n').err
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2745: AssertionError
+_____________ test_r_val_020_1_live_analyzed_report_exact_metrics ______________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_020_1_live_analyzed0')
+
+    def test_r_val_020_1_live_analyzed_report_exact_metrics(tmp_path: Path) -> None:
+        """R-VAL-020 (R-VAL-020/1): summarize_audit_metrics matches analyzed multi-tier report exactly and never mutates input."""
+        import folio_a2l.export_text as et_mod
+>       from folio_a2l.export_text import (
+            ACTIONABLE_OVERLAP_CODES,
+            ALIAS_OVERLAP_CODES,
+            summarize_audit_metrics,
+        )
+E       ImportError: cannot import name 'ACTIONABLE_OVERLAP_CODES' from 'folio_a2l.export_text' (/tmp/folio-a2l-inc3-base-RBoF09/src/folio_a2l/export_text.py)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2768: ImportError
+______ test_r_val_020_2_synthetic_legacy_overlap_and_issue_code_fallback _______
+
+    def test_r_val_020_2_synthetic_legacy_overlap_and_issue_code_fallback() -> None:
+        """R-VAL-020 (R-VAL-020/2): Synthetic reports fall back to legacy ADDR_OVERLAP, issue_codes, unmapped_ranges, and unused metadata with disjoint symbol counts."""
+>       from folio_a2l.export_text import summarize_audit_metrics
+E       ImportError: cannot import name 'summarize_audit_metrics' from 'folio_a2l.export_text' (/tmp/folio-a2l-inc3-base-RBoF09/src/folio_a2l/export_text.py)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2805: ImportError
+____________ test_r_val_020_3_alias_only_zero_actionable_conflicts _____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_020_3_alias_only_ze0')
+
+    def test_r_val_020_3_alias_only_zero_actionable_conflicts(tmp_path: Path) -> None:
+        """R-VAL-020 (R-VAL-020/3): Alias-only report yields zero actionable overlap pairs and symbols while counting aliases accurately."""
+>       from folio_a2l.export_text import summarize_audit_metrics
+E       ImportError: cannot import name 'summarize_audit_metrics' from 'folio_a2l.export_text' (/tmp/folio-a2l-inc3-base-RBoF09/src/folio_a2l/export_text.py)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2862: ImportError
+______________ test_r_val_020_4_truncated_report_flag_and_totals _______________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4839/test_r_val_020_4_truncated_rep0')
+
+    def test_r_val_020_4_truncated_report_flag_and_totals(tmp_path: Path) -> None:
+        """R-VAL-020 (R-VAL-020/4, T-1): Truncation flag and exact uncapped totals work across overlap, segment, parse, and alias caps."""
+>       from folio_a2l.export_text import summarize_audit_metrics
+E       ImportError: cannot import name 'summarize_audit_metrics' from 'folio_a2l.export_text' (/tmp/folio-a2l-inc3-base-RBoF09/src/folio_a2l/export_text.py)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2880: ImportError
+______ test_r_val_020_5_hostile_iterables_nonfindings_bool_negative_safe _______
+
+    def test_r_val_020_5_hostile_iterables_nonfindings_bool_negative_safe() -> None:
+        """R-VAL-020 (R-VAL-020/5, T-2): summarize_audit_metrics guards None, string/bytes/dict/non-iterable collections, non-findings, and bool/negative counts."""
+>       from folio_a2l.export_text import summarize_audit_metrics
+E       ImportError: cannot import name 'summarize_audit_metrics' from 'folio_a2l.export_text' (/tmp/folio-a2l-inc3-base-RBoF09/src/folio_a2l/export_text.py)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2920: ImportError
+_______________ test_r_val_020_6_u2028_u2029_stripped_from_keys ________________
+
+    def test_r_val_020_6_u2028_u2029_stripped_from_keys() -> None:
+        """R-VAL-020 (R-VAL-020/6, T-2): Control, bidi, CR/LF, and U+2028/U+2029 characters are stripped from metric keys."""
+>       from folio_a2l.export_text import summarize_audit_metrics
+E       ImportError: cannot import name 'summarize_audit_metrics' from 'folio_a2l.export_text' (/tmp/folio-a2l-inc3-base-RBoF09/src/folio_a2l/export_text.py)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:2977: ImportError
+______________ test_r_val_020_7_zero_circular_or_textual_imports _______________
+
+    def test_r_val_020_7_zero_circular_or_textual_imports() -> None:
+        """R-VAL-020 (R-VAL-020/7): Isolated subprocesses prove export_text/export_html never import audit/textual/host and cli never imports textual/host."""
+        # Load export_text and export_html inside a stub namespace package so folio_a2l/__init__.py
+        # (which re-exports analyze_a2l from .audit) does not pre-populate folio_a2l.audit.
+        probe_export_text = """\
+    import ast, json, os, pathlib, sys, types
+    pkg_dir = pathlib.Path(os.environ["PYTHONPATH"].split(os.pathsep)[0]) / "folio_a2l"
+    stub = types.ModuleType("folio_a2l")
+    stub.__path__ = [str(pkg_dir)]
+    sys.modules["folio_a2l"] = stub
+    
+    from folio_a2l.model import A2LReport
+    import folio_a2l.export_text as et
+    
+    rep = A2LReport(filename="iso.a2l")
+    metrics = et.summarize_audit_metrics(rep)
+    et.render_markdown_report(rep)
+    et.render_csv_symbols(rep)
+    et.render_json_report(rep)
+    
+    FORBIDDEN = ("folio_a2l.audit", "textual", "folio", "s19_app")
+    bad = sorted(m for m in sys.modules if any(m == f or m.startswith(f + ".") for f in FORBIDDEN))
+    tree = ast.parse(pathlib.Path(et.__file__).read_text(encoding="utf-8"))
+    ast_audit = [
+        n.module for n in ast.walk(tree)
+        if isinstance(n, ast.ImportFrom) and n.module and "audit" in n.module
+    ]
+    print(json.dumps({"bad": bad, "ast_audit": ast_audit, "has_metrics": isinstance(metrics, dict), "file": et.__file__}))
+    """
+>       res_et = _run_isolated_python(probe_export_text)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:3025: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+script = 'import ast, json, os, pathlib, sys, types\npkg_dir = pathlib.Path(os.environ["PYTHONPATH"].split(os.pathsep)[0]) / "f...int(json.dumps({"bad": bad, "ast_audit": ast_audit, "has_metrics": isinstance(metrics, dict), "file": et.__file__}))\n'
+args = None
+
+    def _run_isolated_python(script: str, args: list[str] | None = None) -> dict[str, Any]:
+        """Run ``script`` in a clean subprocess pointing PYTHONPATH at the active folio_a2l src root."""
+        src_root = str(Path(folio_a2l.__file__).resolve().parents[1])
+        env = os.environ.copy()
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = f"{src_root}{os.pathsep}{existing}" if existing else src_root
+        proc = subprocess.run(
+            [sys.executable, "-B", "-c", script, *(args or [])],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            timeout=30,
+            check=False,
+        )
+>       assert proc.returncode == 0, (
+            f"Isolated subprocess crashed (rc={proc.returncode}):\n"
+            f"stdout={proc.stdout!r}\nstderr={proc.stderr!r}"
+        )
+E       AssertionError: Isolated subprocess crashed (rc=1):
+E         stdout=''
+E         stderr='Traceback (most recent call last):\n  File "<string>", line 11, in <module>\nAttributeError: module \'folio_a2l.export_text\' has no attribute \'summarize_audit_metrics\'\n'
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/home/javiergranados/miniforge3/envs/deskenv/bin/python', '-B', '-c', 'import ast, json, os, pathlib, sys, types\npkg_dir = pathlib.Path(os.environ["PYTHONPATH"].split(os.pathsep)[0]) / "folio_a2l"\nstub = types.ModuleType("folio_a2l")\nstub.__path__ = [str(pkg_dir)]\nsys.modules["folio_a2l"] = stub\n\nfrom folio_a2l.model import A2LReport\nimport folio_a2l.export_text as et\n\nrep = A2LReport(filename="iso.a2l")\nmetrics = et.summarize_audit_metrics(rep)\net.render_markdown_report(rep)\net.render_csv_symbols(rep)\net.render_json_report(rep)\n\nFORBIDDEN = ("folio_a2l.audit", "textual", "folio", "s19_app")\nbad = sorted(m for m in sys.modules if any(m == f or m.startswith(f + ".") for f in FORBIDDEN))\ntree = ast.parse(pathlib.Path(et.__file__).read_text(encoding="utf-8"))\nast_audit = [\n    n.module for n in ast.walk(tree)\n    if isinstance(n, ast.ImportFrom) and n.module and "audit" in n.module\n]\nprint(json.dumps({"bad": bad, "ast_audit": ast_audit, "has_metrics": isinstance(metrics, dict), "file": et.__file__}))\n'], returncode=1, stdout='', stderr='Traceback (most recent call last):\n  File "<string>", line 11, in <module>\nAttributeError: module \'folio_a2l.export_text\' has no attribute \'summarize_audit_metrics\'\n').returncode
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc3_export_cli.py:947: AssertionError
+=========================== short test summary info ============================
+FAILED ::test_r_val_016_1_uncapped_meta_payload_totals - AssertionError: Miss...
+FAILED ::test_r_val_016_2_kpi_toc_and_actionable_vs_alias_display - Assertion...
+FAILED ::test_r_val_016_3_client_js_severity_styling_no_red_alias - Assertion...
+FAILED ::test_r_val_016_4_svg_scoped_unmapped_badge_excludes_mapped_and_aliases
+FAILED ::test_r_val_016_5_drawer_v12_metadata_escaped_no_bool_hex - Assertion...
+FAILED ::test_r_val_016_6_audit_summary_server_and_empty_state - AssertionErr...
+FAILED ::test_r_val_016_7_client_csv_and_ovl_filter_safe - AssertionError: sy...
+FAILED ::test_r_val_016_8_xss_and_offline_invariants_preserved - AttributeErr...
+FAILED ::test_r_val_017_1_markdown_uncapped_totals_and_severity_summary - Ass...
+FAILED ::test_r_val_017_2_markdown_truncation_callout_including_segment_cap
+FAILED ::test_r_val_017_3_markdown_cell_escaping_u2028_and_readonly - Asserti...
+FAILED ::test_r_val_017_4_markdown_empty_rows_with_nonzero_totals - Assertion...
+FAILED ::test_r_val_017_5_csv_exact_16_columns_actionable_only_no_bool_hex - ...
+FAILED ::test_r_val_017_7_synthetic_legacy_overlap_fallback - AssertionError:...
+FAILED ::test_r_val_018_1_cli_summary_actionable_vs_alias_counts - AssertionE...
+FAILED ::test_r_val_018_2_cli_summary_uncapped_truncated_totals - AssertionEr...
+FAILED ::test_r_val_018_3_cli_summary_orphan_tab_counted - AssertionError: OR...
+FAILED ::test_r_val_018_4_cli_summary_legacy_overlap_fallback - AssertionErro...
+FAILED ::test_r_val_018_5_cli_summary_sanitized_u2028_no_textual - AssertionE...
+FAILED ::test_r_cli_003_1_json_summary_valid_rfc8259_and_uncapped_keys - Asse...
+FAILED ::test_r_cli_003_2_json_summary_capped_report_exact_totals - Assertion...
+FAILED ::test_r_cli_003_3_json_summary_hostile_nonfinite_coerced_nonneg - Ass...
+FAILED ::test_r_cli_003_4_max_bytes_enforced_on_oversize - AssertionError: as...
+FAILED ::test_r_val_019_2_strict_clean_and_info_only_exits_0 - AssertionError...
+FAILED ::test_r_val_019_3_strict_warning_exits_3_after_summary - AssertionErr...
+FAILED ::test_r_val_019_4_strict_error_exits_3_after_export_written - Asserti...
+FAILED ::test_r_val_019_5_strict_json_summary_stdout_valid_exit_3 - Assertion...
+FAILED ::test_r_val_019_6_strict_stderr_sanitized_exact_counts - SystemExit: 2
+FAILED ::test_r_val_019_7_strict_plus_tui_conflict_exit_2_no_textual - Assert...
+FAILED ::test_r_val_020_1_live_analyzed_report_exact_metrics - ImportError: c...
+FAILED ::test_r_val_020_2_synthetic_legacy_overlap_and_issue_code_fallback - ...
+FAILED ::test_r_val_020_3_alias_only_zero_actionable_conflicts - ImportError:...
+FAILED ::test_r_val_020_4_truncated_report_flag_and_totals - ImportError: can...
+FAILED ::test_r_val_020_5_hostile_iterables_nonfindings_bool_negative_safe - ...
+FAILED ::test_r_val_020_6_u2028_u2029_stripped_from_keys - ImportError: canno...
+FAILED ::test_r_val_020_7_zero_circular_or_textual_imports - AssertionError: ...
+========================= 36 failed, 3 passed in 1.15s =========================

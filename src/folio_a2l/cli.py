@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 import json
 import math
 import os
@@ -21,7 +21,11 @@ from types import MappingProxyType
 from typing import Any, NoReturn
 
 from .audit import analyze_a2l
-from .export_text import SUPPORTED_EXPORT_FORMATS, export_report
+from .export_text import (
+    SUPPORTED_EXPORT_FORMATS,
+    export_report,
+    summarize_audit_metrics,
+)
 from .firmware import attach_firmware, parse_firmware_file
 from .model import (
     A2LReport,
@@ -34,6 +38,7 @@ from .render import DEFAULT_PALETTE, format_bytes, resolve_palette
 __all__ = [
     "BUILTIN_THEMES",
     "MAX_CLI_BYTES",
+    "STRICT_AUDIT_EXIT_CODE",
     "build_json_summary",
     "default_export_path",
     "format_cli_summary",
@@ -43,6 +48,8 @@ __all__ = [
 
 # Safe 1 GiB upper bound preventing OverflowError on fh.read(max_bytes + 1).
 MAX_CLI_BYTES: int = 1 << 30
+# Exit code returned under --strict when at least one ERROR or WARNING finding is present.
+STRICT_AUDIT_EXIT_CODE: int = 3
 
 # Exact 12-token built-in theme palettes.
 BUILTIN_THEMES: MappingProxyType[str, MappingProxyType[str, str]] = MappingProxyType(
@@ -112,6 +119,20 @@ def _clean_line(raw: object, *, max_len: int | None = None) -> str:
     return cleaned
 
 
+def _safe_seq(value: object) -> tuple[Any, ...]:
+    """Return a read-only tuple for iterable collections, excluding strings, bytes, and mappings."""
+    if value is None or isinstance(value, (str, bytes, bytearray, memoryview, Mapping)):
+        return ()
+    if isinstance(value, tuple):
+        return value
+    if not isinstance(value, Iterable):
+        return ()
+    try:
+        return tuple(value)
+    except TypeError:
+        return ()
+
+
 def _safe_nonneg_int(value: object) -> int:
     """Coerce a non-bool finite integer or float to a non-negative ``int``."""
     if isinstance(value, bool):
@@ -171,16 +192,12 @@ def _has_xcp(protocol: Any) -> bool:
     if protocol is None:
         return False
     xcp_can = getattr(protocol, "xcp_can", None)
-    protocol_layer = getattr(protocol, "protocol_layer", "")
-    daq_summary = getattr(protocol, "daq_summary", "")
-    events = getattr(protocol, "events", ())
-    if_data_count = getattr(protocol, "if_data_count", 0)
-    has_if_data = (
-        not isinstance(if_data_count, bool)
-        and isinstance(if_data_count, int)
-        and if_data_count > 0
-    )
-    return bool(xcp_can or protocol_layer or daq_summary or events or has_if_data)
+    has_xcp_can = isinstance(xcp_can, Mapping) and bool(xcp_can)
+    protocol_layer = _clean_line(getattr(protocol, "protocol_layer", "")).strip()
+    daq_summary = _clean_line(getattr(protocol, "daq_summary", "")).strip()
+    events = _safe_seq(getattr(protocol, "events", None))
+    if_data_count = _safe_nonneg_int(getattr(protocol, "if_data_count", 0))
+    return bool(has_xcp_can or protocol_layer or daq_summary or events or if_data_count > 0)
 
 
 def theme_palette_for_name(name: str) -> dict[str, str]:
@@ -299,33 +316,6 @@ def default_export_path(input_path: Path, fmt: str) -> Path:
     return clean_input.parent / f"{stem}{suffix}"
 
 
-def _collect_finding_counts(
-    report: A2LReport,
-) -> tuple[dict[str, int], dict[str, int]]:
-    """Return ``(severity_counts, code_counts)`` with fixed ERROR/WARNING/INFO keys."""
-    severity_counts: dict[str, int] = {"ERROR": 0, "WARNING": 0, "INFO": 0}
-    code_counter: Counter[str] = Counter()
-
-    findings = getattr(report, "findings", ()) or ()
-    for finding in findings:
-        raw_sev = _clean_line(getattr(finding, "severity", "")).strip()
-        upper_sev = raw_sev.upper()
-        if upper_sev in ("ERROR", "WARNING", "INFO"):
-            sev_key = upper_sev
-        elif raw_sev:
-            sev_key = raw_sev
-        else:
-            sev_key = "INFO"
-        severity_counts[sev_key] = severity_counts.get(sev_key, 0) + 1
-
-        code_key = _clean_line(getattr(finding, "code", "")).strip()
-        if code_key:
-            code_counter[code_key] += 1
-
-    code_counts = dict(sorted(code_counter.items()))
-    return severity_counts, code_counts
-
-
 def _format_protocol_line(report: A2LReport) -> str:
     """Format a concise sanitized single-line XCP/CAN and ASAP2 1.7 protocol summary."""
     proto = getattr(report, "protocol", None)
@@ -342,7 +332,7 @@ def _format_protocol_line(report: A2LReport) -> str:
         if layer:
             parts.append(f"layer={layer}")
         xcp_can = getattr(proto, "xcp_can", None)
-        if isinstance(xcp_can, dict) and xcp_can:
+        if isinstance(xcp_can, Mapping) and xcp_can:
             can_items = [
                 f"{_clean_line(k)}={_clean_line(v)}"
                 for k, v in sorted(xcp_can.items(), key=lambda kv: str(kv[0]))
@@ -351,7 +341,7 @@ def _format_protocol_line(report: A2LReport) -> str:
         daq = _clean_line(getattr(proto, "daq_summary", "")).strip()
         if daq:
             parts.append(f"DAQ={daq}")
-        events = getattr(proto, "events", ()) or ()
+        events = _safe_seq(getattr(proto, "events", None))
         if events:
             parts.append(f"events={len(events)}")
     else:
@@ -374,9 +364,8 @@ def _format_protocol_line(report: A2LReport) -> str:
 
 
 def format_cli_summary(report: A2LReport) -> str:
-    """Format a concise multi-line sanitized UTF-8 terminal summary of ``report``."""
-    if report is None:
-        raise ValueError("A2L report must not be None")
+    """Format a concise 5-line sanitized UTF-8 terminal summary of ``report``."""
+    metrics = summarize_audit_metrics(report)
 
     filename = _clean_line(getattr(report, "filename", "")) or "(unnamed)"
     asap2_ver = _clean_line(getattr(report, "asap2_version", "")) or "-"
@@ -385,7 +374,7 @@ def format_cli_summary(report: A2LReport) -> str:
 
     mod_common = getattr(report, "mod_common", None)
     byte_order_raw = ""
-    if isinstance(mod_common, dict):
+    if isinstance(mod_common, Mapping):
         byte_order_raw = mod_common.get("BYTE_ORDER") or mod_common.get("byte_order") or ""
     byte_order = _clean_line(byte_order_raw) or "-"
 
@@ -393,29 +382,26 @@ def format_cli_summary(report: A2LReport) -> str:
     line_count = _safe_nonneg_int(getattr(report, "line_count", 0))
     parse_ms = _safe_nonneg_float(getattr(report, "parse_ms", 0.0))
 
-    segments = getattr(report, "segments", ()) or ()
-    symbols = getattr(report, "symbols", ()) or ()
-    groups = getattr(report, "groups", ()) or ()
-    functions = getattr(report, "functions", ()) or ()
-    compu_methods = getattr(report, "compu_methods", ()) or ()
-    record_layouts = getattr(report, "record_layouts", ()) or ()
-    findings = getattr(report, "findings", ()) or ()
+    segments = _safe_seq(getattr(report, "segments", None))
+    symbols = _safe_seq(getattr(report, "symbols", None))
+    groups = _safe_seq(getattr(report, "groups", None))
+    functions = _safe_seq(getattr(report, "functions", None))
+    compu_methods = _safe_seq(getattr(report, "compu_methods", None))
+    record_layouts = _safe_seq(getattr(report, "record_layouts", None))
 
-    severity_counts, code_counts = _collect_finding_counts(report)
-    overlaps = code_counts.get("ADDR_OVERLAP", 0)
-    unmapped = code_counts.get("UNMAPPED_ADDR", 0)
-    if unmapped == 0:
-        unmapped_ranges = getattr(report, "unmapped_ranges", ()) or ()
-        unmapped = sum(
-            _safe_nonneg_int(entry.get("count", 0))
-            for entry in unmapped_ranges
-            if isinstance(entry, dict)
-        )
-    orphans = code_counts.get("ORPHAN_COMPU", 0) + code_counts.get("ORPHAN_LAYOUT", 0)
-    if orphans == 0:
-        orphans = sum(1 for cm in compu_methods if getattr(cm, "unused", False)) + sum(
-            1 for rl in record_layouts if getattr(rl, "unused", False)
-        )
+    severity_counts = metrics["severity_counts"]
+    finding_count = metrics["finding_count"]
+    overlaps = metrics["total_overlap_pairs"]
+    aliases = metrics["total_alias_pairs"]
+    unmapped = metrics["unmapped_count"]
+    orphans = metrics["orphan_count"]
+
+    trunc_suffix = ""
+    if metrics["has_truncation"]:
+        if metrics["total_parse_errors"] > metrics["emitted_parse_errors"]:
+            trunc_suffix = f" | truncated (parse: {metrics['total_parse_errors']})"
+        else:
+            trunc_suffix = " | truncated"
 
     lines = [
         (
@@ -432,10 +418,11 @@ def format_cli_summary(report: A2LReport) -> str:
             f"{len(compu_methods)} COMPU_METHOD | {len(record_layouts)} RECORD_LAYOUT"
         ),
         (
-            f"Audit:    {len(findings)} findings "
+            f"Audit:    {finding_count} findings "
             f"({severity_counts['ERROR']} ERROR, {severity_counts['WARNING']} WARNING, "
             f"{severity_counts['INFO']} INFO) | "
-            f"overlaps: {overlaps} | unmapped: {unmapped} | orphans: {orphans}"
+            f"overlaps: {overlaps} | aliases: {aliases} | "
+            f"unmapped: {unmapped} | orphans: {orphans}{trunc_suffix}"
         ),
         _format_protocol_line(report),
     ]
@@ -458,29 +445,27 @@ def format_cli_summary(report: A2LReport) -> str:
 
 
 def build_json_summary(report: A2LReport) -> dict[str, Any]:
-    """Build a strict RFC 8259 JSON-safe summary dictionary for ``report``."""
-    if report is None:
-        raise ValueError("A2L report must not be None")
+    """Build a strict RFC 8259 22-key JSON-safe summary dictionary for ``report``."""
+    metrics = summarize_audit_metrics(report)
 
-    segments = getattr(report, "segments", ()) or ()
-    symbols = getattr(report, "symbols", ()) or ()
-    groups = getattr(report, "groups", ()) or ()
-    functions = getattr(report, "functions", ()) or ()
-    compu_methods = getattr(report, "compu_methods", ()) or ()
-    record_layouts = getattr(report, "record_layouts", ()) or ()
-    findings = getattr(report, "findings", ()) or ()
-
-    severity_counts, code_counts = _collect_finding_counts(report)
+    segments = _safe_seq(getattr(report, "segments", None))
+    symbols = _safe_seq(getattr(report, "symbols", None))
+    groups = _safe_seq(getattr(report, "groups", None))
+    functions = _safe_seq(getattr(report, "functions", None))
+    compu_methods = _safe_seq(getattr(report, "compu_methods", None))
+    record_layouts = _safe_seq(getattr(report, "record_layouts", None))
 
     kind_merged: Counter[str] = Counter()
     raw_kind_counts = getattr(report, "kind_counts", None)
-    if isinstance(raw_kind_counts, dict) and raw_kind_counts:
+    if isinstance(raw_kind_counts, Mapping) and raw_kind_counts:
         for k, v in raw_kind_counts.items():
             clean_k = _clean_line(k).strip()
             if clean_k:
                 kind_merged[clean_k] += _safe_nonneg_int(v)
     elif symbols:
         for sym in symbols:
+            if sym is None:
+                continue
             raw_kind = getattr(sym, "kind", "") or getattr(sym, "section", "") or "UNKNOWN"
             clean_k = _clean_line(raw_kind).strip() or "UNKNOWN"
             kind_merged[clean_k] += 1
@@ -499,11 +484,16 @@ def build_json_summary(report: A2LReport) -> dict[str, Any]:
         "function_count": len(functions),
         "compu_method_count": len(compu_methods),
         "record_layout_count": len(record_layouts),
-        "finding_count": len(findings),
-        "severity_counts": severity_counts,
-        "code_counts": code_counts,
+        "finding_count": metrics["finding_count"],
+        "severity_counts": metrics["severity_counts"],
+        "code_counts": metrics["code_counts"],
         "kind_counts": kind_counts,
         "has_xcp": _has_xcp(getattr(report, "protocol", None)),
+        "total_overlap_pairs": metrics["total_overlap_pairs"],
+        "total_alias_pairs": metrics["total_alias_pairs"],
+        "total_parse_errors": metrics["total_parse_errors"],
+        "actionable_overlap_symbols": metrics["actionable_overlap_symbols"],
+        "alias_overlap_symbols": metrics["alias_overlap_symbols"],
     }
     fw = getattr(report, "firmware", None)
     if fw is not None:
@@ -649,16 +639,26 @@ def _build_parser() -> _SanitizingArgumentParser:
         default=DEFAULT_MAX_A2L_BYTES,
         help=f"Maximum A2L input size in bytes (1..{MAX_CLI_BYTES}; default: {DEFAULT_MAX_A2L_BYTES}).",
     )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help=(
+            f"Exit with code {STRICT_AUDIT_EXIT_CODE} when at least one ERROR "
+            "or WARNING audit finding is present."
+        ),
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Standalone CLI entry point for ``folio-a2l`` returning exit code 0, 1, or 2."""
+    """Standalone CLI entry point for ``folio-a2l`` returning exit code 0, 1, 2, or 3."""
     _configure_stdio()
     parser = _build_parser()
 
     try:
         args = parser.parse_args(list(argv) if argv is not None else None)
+        if args.strict and args.tui:
+            parser.error("--strict cannot be combined with --tui")
         if args.tui and (
             args.format is not None or args.out is not None or args.json_summary
         ):
@@ -727,9 +727,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.json_summary:
             summary = build_json_summary(report)
             print(json.dumps(summary, indent=2, ensure_ascii=False, allow_nan=False))
-            return 0
-
-        if args.format is not None:
+        elif args.format is not None:
             if args.out is not None:
                 _validate_raw_path_text(args.out, label="Output path")
                 out_path = Path(args.out)
@@ -742,9 +740,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"Exported {args.format.upper()} report "
                 f"({byte_count} bytes, {format_bytes(byte_count)}) to {clean_out}"
             )
-            return 0
+        else:
+            print(format_cli_summary(report))
 
-        print(format_cli_summary(report))
+        if args.strict:
+            metrics = summarize_audit_metrics(report)
+            sev = metrics["severity_counts"]
+            err_count = sev["ERROR"]
+            warn_count = sev["WARNING"]
+            if err_count > 0 or warn_count > 0:
+                _emit_error(
+                    f"Strict audit failed: {err_count} ERROR and {warn_count} WARNING finding(s) found."
+                )
+                return STRICT_AUDIT_EXIT_CODE
         return 0
     except (OSError, ValueError) as exc:
         _emit_error(exc)

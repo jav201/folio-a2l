@@ -1,0 +1,56 @@
+{
+ "form": 2,
+ "skill": "dev-flow",
+ "stage": "E1",
+ "unit": "inc-1",
+ "title": "Requirements",
+ "result": "PASS",
+ "summary": "dev-flow E1 inc-1 Requirements \u00b7 checks 4 ran \u00b7 4 pass \u00b7 0 fail \u00b7 increments 4 \u00b7 stories 4 \u00b7 us 2 \u00b7 req 11 \u00b7 ears 11 \u00b7 slice 13 \u00b7 warnings 0 \u00b7 links 1 \u00b7 gaps 0 \u00b7 collisions 0 \u00b7 after E0 \u00b7 PASS",
+ "time": "2026-12-17T15:36:16Z",
+ "checks_sha256": "1493e0ea52e273b86aad291516e5bcfb6dedf395f48f0b01915ed951d7f844c4",
+ "inputs_sha256": "402122c6ae438a8ad8340202c211915d62a22e6e4c81070f1e85c951acd785cf",
+ "requires": [
+  "E0"
+ ],
+ "results": [
+  {
+   "id": "E1-plan",
+   "exit": 0,
+   "passed": true,
+   "counts": {
+    "increments": 4,
+    "stories": 4
+   }
+  },
+  {
+   "id": "E1-req-lint",
+   "exit": 0,
+   "passed": true,
+   "counts": {
+    "us": 2,
+    "req": 11,
+    "ears": 11,
+    "slice": 13,
+    "warnings": 0
+   }
+  },
+  {
+   "id": "E1-trace",
+   "exit": 0,
+   "passed": true,
+   "counts": {
+    "links": 1,
+    "gaps": 0
+   }
+  },
+  {
+   "id": "E1-canon",
+   "exit": 0,
+   "passed": true,
+   "counts": {
+    "collisions": 0
+   }
+  }
+ ],
+ "seal": "761fc67e53ad05798e9743914bc58a8a56a886734ae64a779826c1ff3b51b3ed"
+}

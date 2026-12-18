@@ -19,7 +19,6 @@ from typing import Any
 from folio_a2l.model import (
     A2LReport,
     CompuMethodReport,
-    MAX_ADDRESS_SPACE,
     MAX_PARSE_ERRORS,
     RecordLayoutReport,
     SymbolReport,
@@ -27,6 +26,8 @@ from folio_a2l.model import (
 )
 
 # Public constants (pinned by interfaces.md)
+# S-record (S1/S2/S3) and Intel HEX (00/02/04) are strictly 32-bit address space.
+MAX_FIRMWARE_ADDRESS_SPACE: int = 1 << 32
 SUPPORTED_SREC_EXTENSIONS: frozenset[str] = frozenset(
     {".s19", ".s28", ".s37", ".srec", ".mot"}
 )
@@ -285,15 +286,15 @@ class FirmwareSegment:
             isinstance(self.start, bool)
             or not isinstance(self.start, int)
             or self.start < 0
-            or self.start >= MAX_ADDRESS_SPACE
+            or self.start >= MAX_FIRMWARE_ADDRESS_SPACE
         ):
             raise ValueError(
-                f"FirmwareSegment start must be an int in [0, 0x{MAX_ADDRESS_SPACE:X}), "
+                f"FirmwareSegment start must be an int in [0, 0x{MAX_FIRMWARE_ADDRESS_SPACE:X}), "
                 f"got {_clean_fw_text(self.start, max_len=64)}"
             )
         if not isinstance(self.data, bytes) or len(self.data) == 0:
             raise ValueError("FirmwareSegment data must be non-empty bytes")
-        if self.start + len(self.data) > MAX_ADDRESS_SPACE:
+        if self.start + len(self.data) > MAX_FIRMWARE_ADDRESS_SPACE:
             raise ValueError(
                 f"FirmwareSegment [0x{self.start:08X}..0x{self.start + len(self.data):X}) "
                 f"exceeds 32-bit address space"
@@ -367,7 +368,7 @@ class FirmwareImage:
             isinstance(address, bool)
             or not isinstance(address, int)
             or address < 0
-            or address >= MAX_ADDRESS_SPACE
+            or address >= MAX_FIRMWARE_ADDRESS_SPACE
             or isinstance(length, bool)
             or not isinstance(length, int)
             or length <= 0
@@ -717,7 +718,7 @@ def _parse_srec(
         elif rec_digit in ("1", "2", "3"):
             record_count += 1
             if data:
-                if addr + len(data) > MAX_ADDRESS_SPACE:
+                if addr + len(data) > MAX_FIRMWARE_ADDRESS_SPACE:
                     raise ValueError(
                         f"S{rec_digit} record on line {line_no} overflows 32-bit address space "
                         f"(0x{addr:08X} + {len(data)} bytes)"
@@ -862,7 +863,7 @@ def _parse_ihex(
                 if addr_mode == "segment":
                     if addr16 + len(data) <= 0x10000:
                         full_addr = seg_base + addr16
-                        if full_addr + len(data) > MAX_ADDRESS_SPACE:
+                        if full_addr + len(data) > MAX_FIRMWARE_ADDRESS_SPACE:
                             raise ValueError(
                                 f"Intel HEX record on line {line_no} overflows 32-bit address space"
                             )
@@ -875,8 +876,8 @@ def _parse_ihex(
                         addr1 = seg_base + addr16
                         addr2 = seg_base
                         if (
-                            addr1 + len(part1) > MAX_ADDRESS_SPACE
-                            or addr2 + len(part2) > MAX_ADDRESS_SPACE
+                            addr1 + len(part1) > MAX_FIRMWARE_ADDRESS_SPACE
+                            or addr2 + len(part2) > MAX_FIRMWARE_ADDRESS_SPACE
                         ):
                             raise ValueError(
                                 f"Intel HEX record on line {line_no} overflows 32-bit address space"
@@ -887,7 +888,7 @@ def _parse_ihex(
                         seq_idx += 1
                 else:
                     full_addr = lin_base + addr16
-                    if full_addr + len(data) > MAX_ADDRESS_SPACE:
+                    if full_addr + len(data) > MAX_FIRMWARE_ADDRESS_SPACE:
                         raise ValueError(
                             f"Intel HEX record on line {line_no} overflows 32-bit address space "
                             f"(0x{full_addr:08X} + {len(data)} bytes)"
@@ -1508,7 +1509,7 @@ def _decode_symbol(
         or isinstance(addr, bool)
         or not isinstance(addr, int)
         or addr < 0
-        or addr >= MAX_ADDRESS_SPACE
+        or addr >= MAX_FIRMWARE_ADDRESS_SPACE
     ):
         return SymbolValueReport(
             name=sym.name,

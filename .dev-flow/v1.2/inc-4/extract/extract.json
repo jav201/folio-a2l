@@ -1,0 +1,2580 @@
+{
+  "marks": [
+    {
+      "name": "_bitmask_byte_bits",
+      "reqs": [
+        "R-VAL-011"
+      ],
+      "file": "src/folio_a2l/audit.py",
+      "line": 320,
+      "def": {
+        "qualname": "_bitmask_byte_bits",
+        "line": 321,
+        "params": [
+          {
+            "name": "address",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "byte_length",
+            "type": "int",
+            "default": null
+          },
+          {
+            "name": "endian",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "bit_mask",
+            "type": "int",
+            "default": null
+          }
+        ],
+        "returns": "dict[int, int] | None"
+      }
+    },
+    {
+      "name": "_classify_overlap_pair",
+      "reqs": [
+        "R-A2L-009",
+        "R-VAL-011",
+        "R-VAL-012",
+        "R-VAL-014"
+      ],
+      "file": "src/folio_a2l/audit.py",
+      "line": 384,
+      "def": {
+        "qualname": "_classify_overlap_pair",
+        "line": 385,
+        "params": [
+          {
+            "name": "a",
+            "type": "dict[str, Any]",
+            "default": null
+          },
+          {
+            "name": "b",
+            "type": "dict[str, Any]",
+            "default": null
+          },
+          {
+            "name": "seg_name",
+            "type": "str",
+            "default": null
+          }
+        ],
+        "returns": "tuple[str, str, str] | None"
+      }
+    },
+    {
+      "name": "_detect_overlaps",
+      "reqs": [
+        "R-A2L-009",
+        "R-VAL-011",
+        "R-VAL-012",
+        "R-VAL-014",
+        "R-VAL-015"
+      ],
+      "file": "src/folio_a2l/audit.py",
+      "line": 3671,
+      "def": {
+        "qualname": "_detect_overlaps",
+        "line": 3672,
+        "params": [
+          {
+            "name": "spans",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          }
+        ],
+        "returns": "tuple[dict[int, int], dict[int, str], dict[int, tuple[str, ...]], list[AuditFinding], dict[str, int]]"
+      }
+    },
+    {
+      "name": "audit_a2l_data",
+      "reqs": [
+        "R-A2L-009",
+        "R-A2L-010",
+        "R-A2L-011",
+        "R-A2L-012",
+        "R-A2L-015",
+        "R-VAL-011",
+        "R-VAL-012",
+        "R-VAL-013",
+        "R-VAL-014",
+        "R-VAL-015"
+      ],
+      "file": "src/folio_a2l/audit.py",
+      "line": 3691,
+      "def": {
+        "qualname": "audit_a2l_data",
+        "line": 3692,
+        "params": [
+          {
+            "name": "raw_symbols",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "seg_defs",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "groups",
+            "type": "list[HierarchyNode]",
+            "default": null
+          },
+          {
+            "name": "functions",
+            "type": "list[HierarchyNode]",
+            "default": null
+          },
+          {
+            "name": "sym_groups",
+            "type": "dict[str, list[str]]",
+            "default": null
+          },
+          {
+            "name": "sym_funcs",
+            "type": "dict[str, list[str]]",
+            "default": null
+          },
+          {
+            "name": "compu_methods_raw",
+            "type": "dict[str, dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "record_layouts_raw",
+            "type": "dict[str, dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "parse_errors",
+            "type": "list[tuple[int | None, str]]",
+            "default": null
+          },
+          {
+            "name": "compu_tabs_raw",
+            "type": "dict[str, dict[str, Any]] | None",
+            "default": "None"
+          },
+          {
+            "name": "scoped_compu",
+            "type": "dict[tuple[int, str], dict[str, Any]] | None",
+            "default": "None"
+          },
+          {
+            "name": "scoped_tabs",
+            "type": "dict[tuple[int, str], dict[str, Any]] | None",
+            "default": "None"
+          },
+          {
+            "name": "scoped_layouts",
+            "type": "dict[tuple[int, str], dict[str, Any]] | None",
+            "default": "None"
+          },
+          {
+            "name": "scoped_sym_groups",
+            "type": "dict[tuple[int, str], list[str]] | None",
+            "default": "None"
+          },
+          {
+            "name": "scoped_sym_funcs",
+            "type": "dict[tuple[int, str], list[str]] | None",
+            "default": "None"
+          },
+          {
+            "name": "modules_meta",
+            "type": "list[dict[str, Any]] | None",
+            "default": "None"
+          },
+          {
+            "name": "protocol",
+            "type": "ProtocolReport | None",
+            "default": "None"
+          },
+          {
+            "name": "includes",
+            "type": "list[tuple[int, str]] | None",
+            "default": "None"
+          },
+          {
+            "name": "parser_diagnostics",
+            "type": "list[ParserDiagnostic] | None",
+            "default": "None"
+          },
+          {
+            "name": "parse_error_total",
+            "type": "int | None",
+            "default": "None"
+          },
+          {
+            "name": "audit_stats",
+            "type": "dict[str, int] | None",
+            "default": "None"
+          }
+        ],
+        "returns": "tuple[list[MemorySegmentReport], list[dict[str, Any]], list[SymbolReport], list[CompuMethodReport], list[RecordLayoutReport], list[AuditFinding]]"
+      }
+    },
+    {
+      "name": "analyze_a2l",
+      "reqs": [
+        "R-A2L-009",
+        "R-A2L-010",
+        "R-A2L-011",
+        "R-A2L-012",
+        "R-A2L-015",
+        "R-VAL-013",
+        "R-VAL-014",
+        "R-VAL-015"
+      ],
+      "file": "src/folio_a2l/audit.py",
+      "line": 5205,
+      "def": {
+        "qualname": "analyze_a2l",
+        "line": 5206,
+        "params": [
+          {
+            "name": "path",
+            "type": "str | os.PathLike[str]",
+            "default": null
+          },
+          {
+            "name": "max_bytes",
+            "type": "int",
+            "default": "DEFAULT_MAX_A2L_BYTES"
+          }
+        ],
+        "returns": "A2LReport"
+      }
+    },
+    {
+      "name": "format_cli_summary",
+      "reqs": [
+        "R-VAL-018",
+        "R-VAL-020"
+      ],
+      "file": "src/folio_a2l/cli.py",
+      "line": 353,
+      "def": {
+        "qualname": "format_cli_summary",
+        "line": 354,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "build_json_summary",
+      "reqs": [
+        "R-CLI-003",
+        "R-VAL-020"
+      ],
+      "file": "src/folio_a2l/cli.py",
+      "line": 420,
+      "def": {
+        "qualname": "build_json_summary",
+        "line": 421,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "dict[str, Any]"
+      }
+    },
+    {
+      "name": "_build_parser",
+      "reqs": [
+        "R-VAL-019"
+      ],
+      "file": "src/folio_a2l/cli.py",
+      "line": 543,
+      "def": {
+        "qualname": "_build_parser",
+        "line": 544,
+        "params": [],
+        "returns": "_SanitizingArgumentParser"
+      }
+    },
+    {
+      "name": "main",
+      "reqs": [
+        "R-CLI-003",
+        "R-VAL-019"
+      ],
+      "file": "src/folio_a2l/cli.py",
+      "line": 601,
+      "def": {
+        "qualname": "main",
+        "line": 602,
+        "params": [
+          {
+            "name": "argv",
+            "type": "Sequence[str] | None",
+            "default": "None"
+          }
+        ],
+        "returns": "int"
+      }
+    },
+    {
+      "name": "build_memory_svg",
+      "reqs": [
+        "R-VAL-016"
+      ],
+      "file": "src/folio_a2l/export_html.py",
+      "line": 157,
+      "def": {
+        "qualname": "build_memory_svg",
+        "line": 158,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "_build_payload",
+      "reqs": [
+        "R-VAL-016",
+        "R-VAL-020"
+      ],
+      "file": "src/folio_a2l/export_html.py",
+      "line": 417,
+      "def": {
+        "qualname": "_build_payload",
+        "line": 418,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          },
+          {
+            "name": "sev_counts",
+            "type": "Counter[str]",
+            "default": null
+          },
+          {
+            "name": "code_counts",
+            "type": "Counter[str]",
+            "default": null
+          }
+        ],
+        "returns": "dict[str, Any]"
+      }
+    },
+    {
+      "name": "render_html_report",
+      "reqs": [
+        "R-VAL-016",
+        "R-VAL-020"
+      ],
+      "file": "src/folio_a2l/export_html.py",
+      "line": 1762,
+      "def": {
+        "qualname": "render_html_report",
+        "line": 1763,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "summarize_audit_metrics",
+      "reqs": [
+        "R-VAL-016",
+        "R-VAL-017",
+        "R-VAL-018",
+        "R-CLI-003",
+        "R-VAL-020"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 422,
+      "def": {
+        "qualname": "summarize_audit_metrics",
+        "line": 423,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "dict[str, Any]"
+      }
+    },
+    {
+      "name": "_append_audit_findings",
+      "reqs": [
+        "R-VAL-017",
+        "R-VAL-020"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 1094,
+      "def": {
+        "qualname": "_append_audit_findings",
+        "line": 1095,
+        "params": [
+          {
+            "name": "lines",
+            "type": "list[str]",
+            "default": null
+          },
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "None"
+      }
+    },
+    {
+      "name": "render_markdown_report",
+      "reqs": [
+        "R-VAL-017"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 1105,
+      "def": {
+        "qualname": "render_markdown_report",
+        "line": 1106,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "render_csv_symbols",
+      "reqs": [
+        "R-VAL-017"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 1159,
+      "def": {
+        "qualname": "render_csv_symbols",
+        "line": 1160,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "render_json_report",
+      "reqs": [
+        "R-VAL-017"
+      ],
+      "file": "src/folio_a2l/export_text.py",
+      "line": 1219,
+      "def": {
+        "qualname": "render_json_report",
+        "line": 1220,
+        "params": [
+          {
+            "name": "report",
+            "type": "A2LReport",
+            "default": null
+          }
+        ],
+        "returns": "str"
+      }
+    },
+    {
+      "name": "A2LReport.to_dict",
+      "reqs": [
+        "R-VAL-010"
+      ],
+      "file": "src/folio_a2l/model.py",
+      "line": 378,
+      "def": {
+        "qualname": "A2LReport.to_dict",
+        "line": 379,
+        "params": [],
+        "returns": "dict[str, Any]"
+      }
+    },
+    {
+      "name": "detect_binary_or_utf16",
+      "reqs": [
+        "R-VAL-001"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 441,
+      "def": {
+        "qualname": "detect_binary_or_utf16",
+        "line": 442,
+        "params": [
+          {
+            "name": "raw_bytes",
+            "type": "bytes",
+            "default": null
+          }
+        ],
+        "returns": "tuple[str, list[tuple[int | None, str]]]"
+      }
+    },
+    {
+      "name": "strip_a2l_comments",
+      "reqs": [
+        "R-VAL-002"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 475,
+      "def": {
+        "qualname": "strip_a2l_comments",
+        "line": 476,
+        "params": [
+          {
+            "name": "text",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "max_errors",
+            "type": "int",
+            "default": "MAX_PARSE_ERRORS"
+          },
+          {
+            "name": "error_stats",
+            "type": "dict[str, int] | None",
+            "default": "None"
+          }
+        ],
+        "returns": "tuple[str, list[tuple[int | None, str]]]"
+      }
+    },
+    {
+      "name": "extract_includes",
+      "reqs": [
+        "R-VAL-003"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 621,
+      "def": {
+        "qualname": "extract_includes",
+        "line": 622,
+        "params": [
+          {
+            "name": "text",
+            "type": "str",
+            "default": null
+          }
+        ],
+        "returns": "list[tuple[int, str]]"
+      }
+    },
+    {
+      "name": "build_section_tree",
+      "reqs": [
+        "R-VAL-003",
+        "R-VAL-004"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 794,
+      "def": {
+        "qualname": "build_section_tree",
+        "line": 795,
+        "params": [
+          {
+            "name": "text",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "max_depth",
+            "type": "int",
+            "default": "MAX_SECTION_DEPTH"
+          },
+          {
+            "name": "max_errors",
+            "type": "int",
+            "default": "MAX_PARSE_ERRORS"
+          },
+          {
+            "name": "error_stats",
+            "type": "dict[str, int] | None",
+            "default": "None"
+          }
+        ],
+        "returns": "tuple[list[dict[str, Any]], list[tuple[int | None, str]], dict[str, int]]"
+      }
+    },
+    {
+      "name": "flatten_sections",
+      "reqs": [
+        "R-VAL-004"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 1059,
+      "def": {
+        "qualname": "flatten_sections",
+        "line": 1060,
+        "params": [
+          {
+            "name": "sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          }
+        ],
+        "returns": "list[dict[str, Any]]"
+      }
+    },
+    {
+      "name": "extract_metadata",
+      "reqs": [
+        "R-VAL-004"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 1139,
+      "def": {
+        "qualname": "extract_metadata",
+        "line": 1140,
+        "params": [
+          {
+            "name": "raw_text",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          }
+        ],
+        "returns": "dict[str, Any]"
+      }
+    },
+    {
+      "name": "extract_memory_segments",
+      "reqs": [
+        "R-A2L-003",
+        "R-VAL-005"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 1282,
+      "def": {
+        "qualname": "extract_memory_segments",
+        "line": 1283,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "diagnostics",
+            "type": "list[ParserDiagnostic] | None",
+            "default": "None"
+          }
+        ],
+        "returns": "list[dict[str, Any]]"
+      }
+    },
+    {
+      "name": "extract_compu_and_layouts",
+      "reqs": [
+        "R-VAL-007",
+        "R-VAL-010"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 1626,
+      "def": {
+        "qualname": "extract_compu_and_layouts",
+        "line": 1627,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "file_lines",
+            "type": "list[str]",
+            "default": null
+          },
+          {
+            "name": "diagnostics",
+            "type": "list[ParserDiagnostic] | None",
+            "default": "None"
+          },
+          {
+            "name": "scoped_out",
+            "type": "dict[str, dict[tuple[int, str], dict[str, Any]]] | None",
+            "default": "None"
+          }
+        ],
+        "returns": "tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]"
+      }
+    },
+    {
+      "name": "compute_symbol_byte_length",
+      "reqs": [
+        "R-VAL-007",
+        "R-VAL-008",
+        "R-VAL-009"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 2139,
+      "def": {
+        "qualname": "compute_symbol_byte_length",
+        "line": 2140,
+        "params": [
+          {
+            "name": "section",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "kind",
+            "type": "str",
+            "default": null
+          },
+          {
+            "name": "layout_info",
+            "type": "dict[str, Any] | None",
+            "default": null
+          },
+          {
+            "name": "datatype",
+            "type": "str",
+            "default": "''"
+          },
+          {
+            "name": "address_type",
+            "type": "str",
+            "default": "'DIRECT'"
+          },
+          {
+            "name": "virtual",
+            "type": "bool",
+            "default": "False"
+          },
+          {
+            "name": "number_val",
+            "type": "int | None",
+            "default": "None"
+          },
+          {
+            "name": "matrix_dims",
+            "type": "list[int] | None",
+            "default": "None"
+          },
+          {
+            "name": "array_size",
+            "type": "int | None",
+            "default": "None"
+          },
+          {
+            "name": "axis_entries",
+            "type": "list[tuple[str, int | None, str]] | None",
+            "default": "None"
+          },
+          {
+            "name": "axis_pts_lookup",
+            "type": "dict[tuple[int, str], int] | None",
+            "default": "None"
+          },
+          {
+            "name": "module_index",
+            "type": "int",
+            "default": "0"
+          },
+          {
+            "name": "mod_common_alignments",
+            "type": "dict[str, int] | None",
+            "default": "None"
+          },
+          {
+            "name": "max_pts",
+            "type": "int | None",
+            "default": "None"
+          },
+          {
+            "name": "record_layout_name",
+            "type": "str",
+            "default": "''"
+          }
+        ],
+        "returns": "tuple[int | None, bool, str]"
+      }
+    },
+    {
+      "name": "extract_symbols",
+      "reqs": [
+        "R-VAL-006",
+        "R-VAL-007",
+        "R-VAL-008",
+        "R-VAL-009"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 2849,
+      "def": {
+        "qualname": "extract_symbols",
+        "line": 2850,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "file_lines",
+            "type": "list[str]",
+            "default": null
+          },
+          {
+            "name": "mod_common",
+            "type": "dict[str, str]",
+            "default": null
+          },
+          {
+            "name": "compu_methods_raw",
+            "type": "dict[str, dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "record_layouts_raw",
+            "type": "dict[str, dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "diagnostics",
+            "type": "list[ParserDiagnostic] | None",
+            "default": "None"
+          },
+          {
+            "name": "modules_meta",
+            "type": "list[dict[str, Any]] | None",
+            "default": "None"
+          },
+          {
+            "name": "scoped_compu",
+            "type": "dict[tuple[int, str], dict[str, Any]] | None",
+            "default": "None"
+          },
+          {
+            "name": "scoped_layouts",
+            "type": "dict[tuple[int, str], dict[str, Any]] | None",
+            "default": "None"
+          }
+        ],
+        "returns": "list[dict[str, Any]]"
+      }
+    },
+    {
+      "name": "extract_hierarchy",
+      "reqs": [
+        "R-VAL-010"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 3649,
+      "def": {
+        "qualname": "extract_hierarchy",
+        "line": 3650,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "scoped_maps_out",
+            "type": "dict[str, dict[tuple[int, str], list[str]]] | None",
+            "default": "None"
+          }
+        ],
+        "returns": "tuple[list[HierarchyNode], list[HierarchyNode], dict[str, list[str]], dict[str, list[str]]]"
+      }
+    },
+    {
+      "name": "extract_protocol",
+      "reqs": [
+        "R-VAL-010"
+      ],
+      "file": "src/folio_a2l/parser.py",
+      "line": 3761,
+      "def": {
+        "qualname": "extract_protocol",
+        "line": 3762,
+        "params": [
+          {
+            "name": "flat_sections",
+            "type": "list[dict[str, Any]]",
+            "default": null
+          },
+          {
+            "name": "section_counts",
+            "type": "dict[str, int]",
+            "default": null
+          }
+        ],
+        "returns": "ProtocolReport"
+      }
+    }
+  ],
+  "graph_nodes": [
+    {
+      "name": "A2LReport.to_dict",
+      "reqs": [
+        "R-VAL-010"
+      ],
+      "in": [
+        {
+          "kind": "self",
+          "type": "A2LReport",
+          "name": "self",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "dict[str, Any]",
+        "names": [
+          "payload"
+        ],
+        "raw": "dict[str, Any] payload"
+      },
+      "module": "src/folio_a2l/model.py",
+      "examples": [
+        "(T-1) A2LReport carrying SymbolReport with `bit_mask=0x04`, `address_extension=1`, `size_unknown=True` -> `json.dumps(report.to_dict(), allow_nan=False)` succeeds and preserves `bit_mask == 4` and `size_unknown is True`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "converts extended A2LReport including module_name, address_extension, bit_mask, bit_operation, address_type, symbol_link_offset, axis_refs, overlap_severity, size_unknown, size_reason, and uncapped totals into strict RFC 8259 JSON-compatible Python data",
+      "volatile": [],
+      "oracle": [],
+      "key": "A2LReport.to_dict"
+    },
+    {
+      "name": "detect_binary_or_utf16",
+      "reqs": [
+        "R-VAL-001"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "bytes",
+          "name": "raw_bytes",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[str, list[tuple[int | None, str]]]",
+        "names": [
+          "text_and_errors"
+        ],
+        "raw": "tuple[str, list[tuple[int | None, str]]] text_and_errors"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-2) raw_bytes `b\"\\xff\\xfeA\\x00S\\x00\"` -> error at line `1` containing `\"ASAP2 requires UTF-8 or ASCII text\"` and `\"\\x00\" not in text`; (T-3) UTF-32-like `b\"\\xff\\xfe\\x00\\x00A\\x00\\x00\\x00\"` -> error at line `1` and `\"\\x00\" not in text`; (T-4) raw_bytes `b\"ASAP2_VERSION 1 71\\n\"` -> errors `[]`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "inspects raw input bytes for UTF-16 LE or BE byte order marks or embedded NUL bytes, recording a line-1 ASD-STE100 parse error stating that ASAP2 requires UTF-8 or ASCII text while decoding safely and stripping all remaining NUL bytes",
+      "volatile": [],
+      "oracle": [],
+      "key": "detect_binary_or_utf16"
+    },
+    {
+      "name": "strip_a2l_comments",
+      "reqs": [
+        "R-VAL-002"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "text",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_errors",
+          "default": "200"
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, int] | None",
+          "name": "error_stats",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "tuple[str, list[tuple[int | None, str]]]",
+        "names": [
+          "stripped_and_errors"
+        ],
+        "raw": "tuple[str, list[tuple[int | None, str]]] stripped_and_errors"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-5) text `'line1\\nA \"unclosed'` -> errors `[(2, \"Unterminated quoted string\")]`; (T-6) text `'*/' * 250` with `max_errors=200` and `error_stats={}` -> `len(errors) == 200`, `error_stats == {\"total\": 250, \"omitted\": 50}`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "single-pass linear scanner that removes block and line comments outside double-quoted strings, detects unterminated block comments, unterminated double-quoted strings, and stray closing block-comment delimiters capped at max_errors, recording exact uncapped totals in error_stats when supplied",
+      "volatile": [],
+      "oracle": [],
+      "key": "strip_a2l_comments"
+    },
+    {
+      "name": "build_section_tree",
+      "reqs": [
+        "R-VAL-003",
+        "R-VAL-004"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "text",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_depth",
+          "default": "32"
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_errors",
+          "default": "200"
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, int] | None",
+          "name": "error_stats",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "tuple[list[dict[str, Any]], list[tuple[int | None, str]], dict[str, int]]",
+        "names": [
+          "tree_errors_counts"
+        ],
+        "raw": "tuple[list[dict[str, Any]], list[tuple[int | None, str]], dict[str, int]] tree_errors_counts"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-7) text `'/begin\\nPROJECT P \"\"\\n/begin MODULE\\n  M1 \"\"\\n  /include \"defs.a2l\"\\n/end\\nMODULE\\n/end\\nPROJECT'` -> errors `[]`, MODULE node has `module_index == 0`, `module_name == \"M1\"`, no `\"/include\"` token in `lines`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "iteratively parses single-line and multi-line `/begin` and `/end` directives outside quoted strings, strips unquoted `/include` directives from section body lines without filesystem I/O, resolves module_name across inline and multi-line MODULE headers and tags all descendants with module_index and module_name, enforces max_depth, and populates uncapped error_stats",
+      "volatile": [],
+      "oracle": [],
+      "key": "build_section_tree"
+    },
+    {
+      "name": "extract_includes",
+      "reqs": [
+        "R-VAL-003"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "text",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "list[tuple[int, str]]",
+        "names": [
+          "includes"
+        ],
+        "raw": "list[tuple[int, str]] includes"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-8) text `'line1\\n/include \"sub/common.a2l\"\\n/include bare.a2l\\nfoo/include x\\n\"/include fake.a2l\"\\n/include'` -> `[(2, \"sub/common.a2l\"), (3, \"bare.a2l\")]`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "scans comment-stripped ASAP2 text with multi-line string awareness and strict token boundaries without performing filesystem I/O, returning ordered `(line_no, sanitized_target)` pairs capped at 256 characters for every unquoted `/include` directive",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_includes"
+    },
+    {
+      "name": "flatten_sections",
+      "reqs": [
+        "R-VAL-004"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "sections",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "list[dict[str, Any]]",
+        "names": [
+          "flat_sections"
+        ],
+        "raw": "list[dict[str, Any]] flat_sections"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-9) PROJECT containing MODULE `M0` and multi-line MODULE `M1` with child CHARACTERISTIC nodes -> child under `M0` has `module_index == 0, module_name == \"M0\"` and child under `M1` has `module_index == 1, module_name == \"M1\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "iteratively flattens the section tree in pre-order depth-first sequence while resolving and propagating enclosing `module_index` and `module_name` from each `MODULE` block to all descendant sections",
+      "volatile": [],
+      "oracle": [],
+      "key": "flatten_sections"
+    },
+    {
+      "name": "extract_metadata",
+      "reqs": [
+        "R-VAL-004"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "raw_text",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "dict[str, Any]",
+        "names": [
+          "metadata"
+        ],
+        "raw": "dict[str, Any] metadata"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-10) text with escaped-quote string `\"foo \\\\\" ASAP2_VERSION 9 99 \\\\\"\"` and real `ASAP2_VERSION 1 71` plus two MODULEs where M2 declares `ECU_CALIBRATION_OFFSET 0x1000` -> `asap2_version == \"1.71\"` and `modules[1][\"ecu_calibration_offset\"] == 0x1000`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "masks double-quoted strings with an escape-aware linear scanner before matching ASAP2_VERSION, preserves top-level PROJECT/HEADER/first-MODULE metadata, and builds a per-module `modules` list carrying each module's MOD_COMMON, MOD_PAR, and parsed integer ECU_CALIBRATION_OFFSET",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_metadata"
+    },
+    {
+      "name": "extract_memory_segments",
+      "reqs": [
+        "R-A2L-003",
+        "R-VAL-005"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[ParserDiagnostic] | None",
+          "name": "diagnostics",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "list[dict[str, Any]]",
+        "names": [
+          "seg_defs"
+        ],
+        "raw": "list[dict[str, Any]] seg_defs"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-11) 64-bit MEMORY_SEGMENT at `0x100000000` size `0x1000` with `-1 -1 ECU_ADDRESS_EXTENSION 3` plus MEMORY_LAYOUT `PRG_DATA 0x8000 0x400` plus zero-size invalid segment -> 2 valid dicts (`offset is None`, `address_extension == 3`, `name == \"PRG_DATA_0x8000\"`) and 1 `MALFORMED_BLOCK` diagnostic"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extracts valid MEMORY_SEGMENT and MEMORY_LAYOUT blocks with base >= 0, size > 0, and base + size <= 2**64 sorted by base address with deterministic naming, module_index, module_name, source kind, and keyword-parsed address_extension without bleeding into offset, recording malformed declarations in diagnostics",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_memory_segments"
+    },
+    {
+      "name": "extract_compu_and_layouts",
+      "reqs": [
+        "R-VAL-007",
+        "R-VAL-010"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[str]",
+          "name": "file_lines",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[ParserDiagnostic] | None",
+          "name": "diagnostics",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[tuple[int, str], dict[str, Any]]] | None",
+          "name": "scoped_out",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]",
+        "names": [
+          "compu_tabs_layouts"
+        ],
+        "raw": "tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]] compu_tabs_layouts"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-12) two MODULEs each defining `RL_COMMON` (UWORD in M0, ULONG in M1) plus COMPU_METHOD with both `COMPU_TAB_REF T1` and `STATUS_STRING_REF S1` -> `scoped_out[\"record_layouts\"][(0, \"RL_COMMON\")][\"elem_size\"] == 2`, `scoped_out[\"record_layouts\"][(1, \"RL_COMMON\")][\"elem_size\"] == 4`, `compu_tab_ref == \"T1\"`, `status_string_ref == \"S1\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extracts module-scoped COMPU_METHOD (with distinct compu_tab_ref and status_string_ref), COMPU_TAB/VTAB/VTAB_RANGE (with line numbers), and structured RECORD_LAYOUT records carrying position-indexed layout_items, validated power-of-two alignments, fix_no_axis_pts, and fnc_addr_type, populating scoped_out without cross-module overwrites and emitting DUPLICATE_DEFINITION and INVALID_ALIGNMENT diagnostics",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_compu_and_layouts"
+    },
+    {
+      "name": "compute_symbol_byte_length",
+      "reqs": [
+        "R-VAL-007",
+        "R-VAL-008",
+        "R-VAL-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "section",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "kind",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, Any] | None",
+          "name": "layout_info",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "datatype",
+          "default": "\"\""
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "address_type",
+          "default": "\"DIRECT\""
+        },
+        {
+          "kind": "value",
+          "type": "bool",
+          "name": "virtual",
+          "default": "False"
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "number_val",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "list[int] | None",
+          "name": "matrix_dims",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "array_size",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "list[tuple[str, int | None, str]] | None",
+          "name": "axis_entries",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "dict[tuple[int, str], int] | None",
+          "name": "axis_pts_lookup",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "module_index",
+          "default": "0"
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, int] | None",
+          "name": "mod_common_alignments",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "max_pts",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "record_layout_name",
+          "default": "\"\""
+        }
+      ],
+      "out": {
+        "type": "tuple[int | None, bool, str]",
+        "names": [
+          "length_unknown_reason"
+        ],
+        "raw": "tuple[int | None, bool, str] length_unknown_reason"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-13) CURVE with out-of-order positions (`FNC_VALUES 3 ULONG`, `AXIS_PTS_X 2 UWORD`, `NO_AXIS_PTS_X 1 UBYTE`), `ALIGNMENT_WORD 2`, `ALIGNMENT_LONG 4`, STD_AXIS 2 pts -> `(16, False, \"\")`; (T-14) CURVE with `NO_AXIS_PTS_X 1 UWORD` and `FNC_VALUES 2 UWORD ROW_DIR PLONG` -> `(6, False, \"\")`; (T-15) VAL_BLK with no NUMBER or MATRIX_DIM -> `(None, True, ...)`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "returns `(None, False, \"\")` for virtual symbols, pointer width for whole-symbol indirect address types, or position-sorted aligned record-layout byte span honoring per-component pointer AddrType, FIX_NO_AXIS_PTS, COM_AXIS AXIS_PTS_REF, RESERVED, metadata fields, AXIS_RESCALE pair doubling, and STD_AXIS storage, returning `(None, True, reason)` when unresolvable",
+      "volatile": [],
+      "oracle": [],
+      "key": "compute_symbol_byte_length"
+    },
+    {
+      "name": "extract_symbols",
+      "reqs": [
+        "R-VAL-006",
+        "R-VAL-007",
+        "R-VAL-008",
+        "R-VAL-009"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[str]",
+          "name": "file_lines",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, str]",
+          "name": "mod_common",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[str, Any]]",
+          "name": "compu_methods_raw",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[str, Any]]",
+          "name": "record_layouts_raw",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[ParserDiagnostic] | None",
+          "name": "diagnostics",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]] | None",
+          "name": "modules_meta",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "dict[tuple[int, str], dict[str, Any]] | None",
+          "name": "scoped_compu",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "dict[tuple[int, str], dict[str, Any]] | None",
+          "name": "scoped_layouts",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "list[dict[str, Any]]",
+        "names": [
+          "raw_symbols"
+        ],
+        "raw": "list[dict[str, Any]] raw_symbols"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-16) CHARACTERISTIC with `BIT_MASK 0x0C`, nested `/begin BIT_OPERATION /begin RIGHT_SHIFT 2 /end RIGHT_SHIFT /begin SIGN_EXTEND /end SIGN_EXTEND /end BIT_OPERATION`, `ECU_ADDRESS_EXTENSION 2`, `SYMBOL_LINK \"s.x\" 4`, `/begin DEPENDENT_CHARACTERISTIC` -> `bit_mask == 0x0C`, `bit_operation == \"RIGHT_SHIFT 2 SIGN_EXTEND\"`, `address_extension == 2`, `symbol_link_offset == 4`, `virtual is True`; (T-17) CHARACTERISTIC at `-1` -> `address is None`, `address_invalid is True`, `INVALID_ADDR` diagnostic emitted"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "two-pass extractor resolving module-scoped AXIS_PTS, COMPU_METHOD, and RECORD_LAYOUT definitions in original file order, preserving bit_mask, inline and nested BIT_OPERATION, address_extension, address_type, symbol_link_offset, virtual/dependent flags, axis_refs, and computed sizing while rejecting negative or overflow addresses (`address=None, address_invalid=True`) and non-positive bitmasks into typed diagnostics",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_symbols"
+    },
+    {
+      "name": "extract_hierarchy",
+      "reqs": [
+        "R-VAL-010"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[tuple[int, str], list[str]]] | None",
+          "name": "scoped_maps_out",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "tuple[list[HierarchyNode], list[HierarchyNode], dict[str, list[str]], dict[str, list[str]]]",
+        "names": [
+          "hierarchy_and_maps"
+        ],
+        "raw": "tuple[list[HierarchyNode], list[HierarchyNode], dict[str, list[str]], dict[str, list[str]]] hierarchy_and_maps"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-18) two MODULEs each with GROUP referencing `K_Gain` -> `scoped_maps_out[\"sym_groups\"][(0, \"K_Gain\")] == [\"G0\"]` and `scoped_maps_out[\"sym_groups\"][(1, \"K_Gain\")] == [\"G1\"]`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extracts GROUP and FUNCTION HierarchyNodes carrying enclosing `module_name` and `module_index`, populating module-scoped reverse maps in scoped_maps_out without cross-module symbol contamination",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_hierarchy"
+    },
+    {
+      "name": "extract_protocol",
+      "reqs": [
+        "R-VAL-010"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "flat_sections",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, int]",
+          "name": "section_counts",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "ProtocolReport",
+        "names": [
+          "protocol"
+        ],
+        "raw": "ProtocolReport protocol"
+      },
+      "module": "src/folio_a2l/parser.py",
+      "examples": [
+        "(T-19) TYPEDEF_STRUCTURE with 2 STRUCTURE_COMPONENT children plus OVERWRITE `O1 0 CONVERSION CM_X` plus INSTANCE and BLOB -> `typedef_refs` holds both component typedefs, OVERWRITE has `compu_refs == (\"CM_X\",)` and `description == \"\"`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "extracts A2ML, IF_DATA, XCP/DAQ/EVENT metadata and ASAP2 1.7 TYPEDEF_*, INSTANCE, BLOB, TRANSFORMER, and OVERWRITE inventory carrying module_index, module_name, typedef_ref, typedef_refs, compu_refs, layout_refs, bounded address, and size without putting OVERWRITE AxisNumber into description",
+      "volatile": [],
+      "oracle": [],
+      "key": "extract_protocol"
+    },
+    {
+      "name": "_bitmask_byte_bits",
+      "reqs": [
+        "R-VAL-011"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "address",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "byte_length",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "endian",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "bit_mask",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "dict[int, int] | None",
+        "names": [
+          "byte_bits"
+        ],
+        "raw": "dict[int, int] | None byte_bits"
+      },
+      "module": "src/folio_a2l/audit.py",
+      "examples": [
+        "(T-1) `address=0x1000, byte_length=2, endian=\"MSB_LAST\", bit_mask=0x00FF` -> `{0x1000: 0xFF}`; (T-2) `address=0x1000, byte_length=4, endian=\"MSB_FIRST_MSW_LAST\", bit_mask=0x12345678` -> `{0x1000: 0x56, 0x1001: 0x78, 0x1002: 0x12, 0x1003: 0x34}`; (T-3) `byte_length=1000000000, bit_mask=1` -> `None`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "maps a positive scalar BIT_MASK (byte_length in 1..8 and bit_mask.bit_length() <= 8*byte_length) onto concrete ECU byte addresses honoring MSB_LAST/LITTLE_ENDIAN, MSB_FIRST/BIG_ENDIAN, MSB_FIRST_MSW_LAST, and MSB_LAST_MSW_FIRST, returning None as a fail-safe full-span marker on oversized arrays, overflowing masks, or unknown byte orders without large-shift allocation",
+      "volatile": [],
+      "oracle": [],
+      "key": "_bitmask_byte_bits"
+    },
+    {
+      "name": "_classify_overlap_pair",
+      "reqs": [
+        "R-A2L-009",
+        "R-VAL-011",
+        "R-VAL-012",
+        "R-VAL-014"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "dict[str, Any]",
+          "name": "a",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, Any]",
+          "name": "b",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "str",
+          "name": "seg_name",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[str, str, str] | None",
+        "names": [
+          "classified"
+        ],
+        "raw": "tuple[str, str, str] | None classified"
+      },
+      "module": "src/folio_a2l/audit.py",
+      "examples": [
+        "(T-4) two UBYTE symbols at `0x1000` with `bit_mask=0x01` and `bit_mask=0x02` -> `None`; (T-5) writable CURVE `[0x810000..0x810010)` overlapping VALUE `[0x810008..0x81000C)` -> `(\"ERROR\", \"ADDR_OVERLAP_PARTIAL\", ...)` containing `\"0x00810000\"` and `\"4 B\"`; (T-6) non-enclosed referenced AXIS_PTS partially crossing CURVE -> `(\"ERROR\", \"ADDR_OVERLAP_PARTIAL\", ...)`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "exhaustively classifies two same-scope overlapping symbols, returning None for same-name duplicates or disjoint BIT_MASK footprints, or `(severity, code, ste100_message)` across ADDR_BITFIELD_VIEW, ADDR_OVERLAP_BITFIELD_RW, ADDR_OVERLAP_ALIAS, ADDR_SUBVIEW (requiring strict enclosure), ADDR_OVERLAP_CAL_EXACT, ADDR_OVERLAP_PARTIAL_MEAS, and ADDR_OVERLAP_PARTIAL with concrete hex spans, byte counts, and masks",
+      "volatile": [],
+      "oracle": [],
+      "key": "_classify_overlap_pair"
+    },
+    {
+      "name": "_detect_overlaps",
+      "reqs": [
+        "R-A2L-009",
+        "R-VAL-011",
+        "R-VAL-012",
+        "R-VAL-014",
+        "R-VAL-015"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "spans",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "tuple[dict[int, int], dict[int, str], dict[int, tuple[str, ...]], list[AuditFinding], dict[str, int]]",
+        "names": [
+          "overlap_result"
+        ],
+        "raw": "tuple[dict[int, int], dict[int, str], dict[int, tuple[str, ...]], list[AuditFinding], dict[str, int]] overlap_result"
+      },
+      "module": "src/folio_a2l/audit.py",
+      "examples": [
+        "(T-7) 32 disjoint 1-bit flags at `0x40001000` -> `findings == []`, `stats[\"total_overlap_pairs\"] == 0`; (T-8) 5000 writable symbols piled at `0x80001000` -> completes in < 1s with 200 findings plus 1 `INFO` `FINDINGS_TRUNCATED` and `stats[\"total_overlap_pairs\"] == 12497500`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "groups non-virtual spans by `(module_index, address_extension)`, collapses exact-span equivalence classes in O(N) and counts staggered unmasked overlaps in O(N log N) with three bounded 200-entry severity buffers, tracks actionable overlap counts separately from INFO aliases, prioritizes ERROR before WARNING before INFO up to 200 findings plus one INFO FINDINGS_TRUNCATED on overflow, and records exact uncapped stats",
+      "volatile": [],
+      "oracle": [],
+      "key": "_detect_overlaps"
+    },
+    {
+      "name": "audit_a2l_data",
+      "reqs": [
+        "R-A2L-009",
+        "R-A2L-010",
+        "R-A2L-011",
+        "R-A2L-012",
+        "R-A2L-015",
+        "R-VAL-011",
+        "R-VAL-012",
+        "R-VAL-013",
+        "R-VAL-014",
+        "R-VAL-015"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "raw_symbols",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]]",
+          "name": "seg_defs",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[HierarchyNode]",
+          "name": "groups",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[HierarchyNode]",
+          "name": "functions",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, list[str]]",
+          "name": "sym_groups",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, list[str]]",
+          "name": "sym_funcs",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[str, Any]]",
+          "name": "compu_methods_raw",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[str, Any]]",
+          "name": "record_layouts_raw",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "list[tuple[int | None, str]]",
+          "name": "parse_errors",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, dict[str, Any]] | None",
+          "name": "compu_tabs_raw",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "dict[tuple[int, str], dict[str, Any]] | None",
+          "name": "scoped_compu",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "dict[tuple[int, str], dict[str, Any]] | None",
+          "name": "scoped_tabs",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "dict[tuple[int, str], dict[str, Any]] | None",
+          "name": "scoped_layouts",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "dict[tuple[int, str], list[str]] | None",
+          "name": "scoped_sym_groups",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "dict[tuple[int, str], list[str]] | None",
+          "name": "scoped_sym_funcs",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "list[dict[str, Any]] | None",
+          "name": "modules_meta",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "ProtocolReport | None",
+          "name": "protocol",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "list[tuple[int, str]] | None",
+          "name": "includes",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "list[ParserDiagnostic] | None",
+          "name": "parser_diagnostics",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "int | None",
+          "name": "parse_error_total",
+          "default": "None"
+        },
+        {
+          "kind": "value",
+          "type": "dict[str, int] | None",
+          "name": "audit_stats",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "tuple[list[MemorySegmentReport], list[dict[str, Any]], list[SymbolReport], list[CompuMethodReport], list[RecordLayoutReport], list[AuditFinding]]",
+        "names": [
+          "audited"
+        ],
+        "raw": "tuple[list[MemorySegmentReport], list[dict[str, Any]], list[SymbolReport], list[CompuMethodReport], list[RecordLayoutReport], list[AuditFinding]] audited"
+      },
+      "module": "src/folio_a2l/audit.py",
+      "examples": [
+        "(T-9) module with 0 segments and 5 addressed symbols -> 1 `INFO` `NO_MEMORY_SEGMENTS`, 0 `UNMAPPED_ADDR`, `unmapped_ranges == []`; (T-10) symbol `[0x8100F0..0x810110)` in segment `[0x810000..0x810100)` -> `ERROR` `SEGMENT_OVERFLOW` citing `0x00810100` and `16 B`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "audits `(module_index, address_extension)` segments (NO_MEMORY_SEGMENTS on non-empty 0-segment modules, UNMAPPED_ADDR with bounded ECU_CALIBRATION_OFFSET, SEGMENT_OVERFLOW, bounded SEGMENT_OVERLAP), virtual and UNLINKED_ZERO_ADDR rules, deduplicated INVALID_ADDR, scoped classified overlaps, per-module case-sensitive DUPLICATE_SYMBOL and CASE_COLLISION_SYMBOL, complete mandatory and hierarchy references including CURVE_AXIS_REF and SUB_GROUP/SUB_FUNCTION, module-scoped orphans across TYPEDEF/OVERWRITE/S_REC_LAYOUT, UNRESOLVED_INCLUDE, UNKNOWN_SIZE, INVERTED_LIMITS, and unified 200-capped PARSE_ERROR with separate INFO FINDINGS_TRUNCATED sorted deterministically",
+      "volatile": [],
+      "oracle": [],
+      "key": "audit_a2l_data"
+    },
+    {
+      "name": "analyze_a2l",
+      "reqs": [
+        "R-A2L-009",
+        "R-A2L-010",
+        "R-A2L-011",
+        "R-A2L-012",
+        "R-A2L-015",
+        "R-VAL-013",
+        "R-VAL-014",
+        "R-VAL-015"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "str | os.PathLike[str]",
+          "name": "path",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "int",
+          "name": "max_bytes",
+          "default": "DEFAULT_MAX_A2L_BYTES"
+        }
+      ],
+      "out": {
+        "type": "A2LReport",
+        "names": [
+          "report"
+        ],
+        "raw": "A2LReport report"
+      },
+      "module": "src/folio_a2l/audit.py",
+      "examples": [
+        "(T-11) UTF-16 BOM A2L file -> `PARSE_ERROR` at line 1 without exception; (T-12) production A2L with 32 disjoint BIT_MASK flags, 1 `/include \"defs.a2l\"`, 1 commented `/* /include \"x.a2l\" */`, and 1 partial writable overlap -> `actionable_overlap_symbols == 2`, `total_overlap_pairs == 1`, 1 `UNRESOLVED_INCLUDE` WARNING, and 1 `ADDR_OVERLAP_PARTIAL` ERROR"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "validates input path, reads bounded raw bytes, runs detect_binary_or_utf16, strips UTF-8 BOM and normalizes newlines, runs comment stripping with error_stats, extract_includes on comment-stripped text, build_section_tree with error_stats, module-scoped metadata/segment/compu/layout/symbol/hierarchy/protocol extraction with typed diagnostics, and audit_a2l_data, returning a sanitized strict-JSON-safe A2LReport carrying exact uncapped overlap, alias, and parse error totals",
+      "volatile": [],
+      "oracle": [],
+      "key": "analyze_a2l"
+    },
+    {
+      "name": "summarize_audit_metrics",
+      "reqs": [
+        "R-VAL-016",
+        "R-VAL-017",
+        "R-VAL-018",
+        "R-CLI-003",
+        "R-VAL-020"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "dict[str, Any]",
+        "names": [
+          "metrics"
+        ],
+        "raw": "dict[str, Any] metrics"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-1) analyzed report with 250 overlaps (200 emitted + FINDINGS_TRUNCATED) and 12 aliases -> `total_overlap_pairs == 250`, `total_alias_pairs == 12`, `has_truncation is True`; (T-2) hostile synthetic report with `findings=[None, AuditFinding(\"WARNING\", \"CODE\\u2028X\", \"S\", 0, 1, \"m\")]` and `total_overlap_pairs=True` -> skips `None`, strips `\\u2028` from key, clamps bool to `0`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "validates report collections safely (excluding str/bytes/Mapping/non-iterables and skipping non-finding items), strips control/bidi/U+2028/U+2029 characters from metric keys, computes normalized severity counts, sorted code counts, valid finding count, exact uncapped actionable overlap pair, informational alias pair, and parse-error totals (with fallback to classified finding counts including legacy ADDR_OVERLAP), strictly disjoint actionable versus alias symbol counts recognizing legacy issue-code overlaps, unmapped and orphan counts including ORPHAN_COMPU_TAB, and truncation status in read-only mode without importing audit or textual",
+      "volatile": [],
+      "oracle": [],
+      "key": "summarize_audit_metrics"
+    },
+    {
+      "name": "_append_audit_findings",
+      "reqs": [
+        "R-VAL-017",
+        "R-VAL-020"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "list[str]",
+          "name": "lines",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "None",
+        "names": [
+          "result"
+        ],
+        "raw": "None result"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-3) report with 2 actionable overlap pairs, 3 alias pairs, and 0 parse errors -> emits `Summary:` line, `Totals:` line citing `2` and `3`, and escaped finding rows; (T-4) report with 0 finding rows and `total_overlap_pairs=5` -> emits totals and no-rows notice without an empty table"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "appends the Markdown Integrity Audit Findings section using summarize_audit_metrics, fast-pathing to clean text only when valid findings and all five uncapped totals are zero, otherwise emitting severity counts, uncapped actionable overlap and informational alias totals, accurate truncation callout for overlap/alias/parse/segment caps, and GFM-escaped single-line ASD-STE100 finding rows (or no-rows notice when valid findings are empty)",
+      "volatile": [],
+      "oracle": [],
+      "key": "_append_audit_findings"
+    },
+    {
+      "name": "render_markdown_report",
+      "reqs": [
+        "R-VAL-017"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "markdown_doc"
+        ],
+        "raw": "str markdown_doc"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-5) report with pipe, backslash, and `\\u2028` in finding message -> emits single-line escaped `\\|` and `\\\\` cells with zero broken table rows without mutating `report`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders a complete read-only UTF-8 Markdown report across all nine sections replacing CR/LF/U+2028/U+2029 inside inline cells and escaping backslashes and pipes plus uncapped integrity audit totals without mutating the input report",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_markdown_report"
+    },
+    {
+      "name": "render_csv_symbols",
+      "reqs": [
+        "R-VAL-017"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "csv_doc"
+        ],
+        "raw": "str csv_doc"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-6) synthetic report with `issue_codes=(\"ADDR_OVERLAP_ALIAS\", \"ADDR_OVERLAP_PARTIAL\")` and `address=True` -> 16-column CSV emits `ADDR_OVERLAP_PARTIAL` only in `issues` and empty `address`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders RFC 4180 CRLF-terminated UTF-8 CSV with the exact 16-column header and formula neutralization while preserving finite signed numeric limits, filtering ALIAS_OVERLAP_CODES out of the issues column, and rejecting bool values on address and length",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_csv_symbols"
+    },
+    {
+      "name": "render_json_report",
+      "reqs": [
+        "R-VAL-017"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "json_doc"
+        ],
+        "raw": "str json_doc"
+      },
+      "module": "src/folio_a2l/export_text.py",
+      "examples": [
+        "(T-7) report with `total_overlap_pairs=250`, `total_alias_pairs=5`, `parse_ms=float(\"nan\")` -> strict JSON with `parse_ms == 0.0` and exact uncapped counts"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "serializes the full A2LReport into strict RFC 8259 indented UTF-8 JSON disallowing NaN/Infinity and retaining all five uncapped audit total fields and extended symbol/segment fields",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_json_report"
+    },
+    {
+      "name": "_build_payload",
+      "reqs": [
+        "R-VAL-016",
+        "R-VAL-020"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Counter[str]",
+          "name": "sev_counts",
+          "default": null
+        },
+        {
+          "kind": "value",
+          "type": "Counter[str]",
+          "name": "code_counts",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "dict[str, Any]",
+        "names": [
+          "payload"
+        ],
+        "raw": "dict[str, Any] payload"
+      },
+      "module": "src/folio_a2l/export_html.py",
+      "examples": [
+        "(T-8) capped report -> `payload[\"meta\"][\"total_overlap_pairs\"] == 250` and `payload[\"meta\"][\"has_truncation\"] is True`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "builds the read-only JSON-safe HTML explorer payload preserving all top-level keys and embedding exact uncapped overlap, alias, parse-error, overlap-symbol totals, and truncation state inside meta via summarize_audit_metrics",
+      "volatile": [],
+      "oracle": [],
+      "key": "_build_payload"
+    },
+    {
+      "name": "build_memory_svg",
+      "reqs": [
+        "R-VAL-016"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "svg_html"
+        ],
+        "raw": "str svg_html"
+      },
+      "module": "src/folio_a2l/export_html.py",
+      "examples": [
+        "(T-9) multi-module report where Module M0 has mapped overlap at `0x20000000` and Module M1 has alias-only unmapped cluster at `0x20000000` -> M1 unmapped cluster renders zero `seg-ovl-pill` red badges"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "generates an offline zero-URL inline HTML5 SVG proportional memory segment and unmapped-cluster map with per-box clip paths, positive bounded box widths, safe non-bool numeric coercion, and unmapped actionable overlap badges scoped strictly to matching unmapped symbols by `(module_name, address_extension)` so mapped, cross-module, and alias-only symbols never leak red badges",
+      "volatile": [],
+      "oracle": [],
+      "key": "build_memory_svg"
+    },
+    {
+      "name": "render_html_report",
+      "reqs": [
+        "R-VAL-016",
+        "R-VAL-020"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "html_doc"
+        ],
+        "raw": "str html_doc"
+      },
+      "module": "src/folio_a2l/export_html.py",
+      "examples": [
+        "(T-10) report with 1 `ADDR_OVERLAP_PARTIAL`, 1 `ADDR_OVERLAP_CAL_EXACT`, and 2 `ADDR_OVERLAP_ALIAS` -> KPI card shows `2` overlaps and `2 alias pair(s)`, JS styles PARTIAL `p-alert`, CAL_EXACT `p-warn`, and ALIAS `p-dim`, and `#auditSummary` renders server-side"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "renders the standalone zero-CDN 8-section HTML5 report using summarize_audit_metrics with safe numeric coercion, uncapped actionable-vs-alias overview KPI cards, severity-driven §8 TOC badge, server-rendered and client-updated `#auditSummary` banner (updated before empty-list return), severity-accurate client JS `issuePillClass` / `renderSymbols` / `renderAudit` / `symOvlOnly` / `buildCsvSlice` that never paint INFO aliases or WARNING overlaps red, boolean-safe hex formatting and escaped v1.2 drawer metadata, and full HTML/Unicode-JSON/DOM XSS escaping",
+      "volatile": [],
+      "oracle": [],
+      "key": "render_html_report"
+    },
+    {
+      "name": "format_cli_summary",
+      "reqs": [
+        "R-VAL-018",
+        "R-VAL-020"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "str",
+        "names": [
+          "summary_text"
+        ],
+        "raw": "str summary_text"
+      },
+      "module": "src/folio_a2l/cli.py",
+      "examples": [
+        "(T-11) report with 1 actionable overlap, 2 aliases, and 1 orphan compu tab -> `Audit:` line reports `overlaps: 1`, `aliases: 2`, and `orphans: 1`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "formats the 5-line sanitized UTF-8 terminal summary free of Unicode line separators using summarize_audit_metrics to report exact uncapped actionable overlaps separately from informational aliases alongside normalized severity counts, unmapped counts, orphan counts including ORPHAN_COMPU_TAB, and truncation status",
+      "volatile": [],
+      "oracle": [],
+      "key": "format_cli_summary"
+    },
+    {
+      "name": "build_json_summary",
+      "reqs": [
+        "R-CLI-003",
+        "R-VAL-020"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "A2LReport",
+          "name": "report",
+          "default": null
+        }
+      ],
+      "out": {
+        "type": "dict[str, Any]",
+        "names": [
+          "summary_dict"
+        ],
+        "raw": "dict[str, Any] summary_dict"
+      },
+      "module": "src/folio_a2l/cli.py",
+      "examples": [
+        "(T-12) report with `total_overlap_pairs=300` and `total_alias_pairs=4` -> JSON summary carries exact 22 keys with `total_overlap_pairs == 300` and `total_alias_pairs == 4`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "builds the strict RFC 8259 22-key CLI summary dictionary using summarize_audit_metrics, preserving all 17 baseline keys with sanitized single-line keys and consistent valid finding_count while adding non-negative uncapped total_overlap_pairs, total_alias_pairs, total_parse_errors, actionable_overlap_symbols, and alias_overlap_symbols",
+      "volatile": [],
+      "oracle": [],
+      "key": "build_json_summary"
+    },
+    {
+      "name": "_build_parser",
+      "reqs": [
+        "R-VAL-019"
+      ],
+      "in": [],
+      "out": {
+        "type": "_SanitizingArgumentParser",
+        "names": [
+          "parser"
+        ],
+        "raw": "_SanitizingArgumentParser parser"
+      },
+      "module": "src/folio_a2l/cli.py",
+      "examples": [
+        "(T-13) parsing `[\"sample.a2l\", \"--strict\"]` -> `args.strict is True`; parsing `[\"sample.a2l\"]` -> `args.strict is False`"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "constructs the sanitizing CLI argument parser for folio-a2l including optional `--strict` exit gating alongside `--format`, `--out`, `--json-summary`, `--tui`, `--theme`, and `--max-bytes`",
+      "volatile": [],
+      "oracle": [],
+      "key": "_build_parser"
+    },
+    {
+      "name": "main",
+      "reqs": [
+        "R-CLI-003",
+        "R-VAL-019"
+      ],
+      "in": [
+        {
+          "kind": "value",
+          "type": "Sequence[str] | None",
+          "name": "argv",
+          "default": "None"
+        }
+      ],
+      "out": {
+        "type": "int",
+        "names": [
+          "exit_code"
+        ],
+        "raw": "int exit_code"
+      },
+      "module": "src/folio_a2l/cli.py",
+      "examples": [
+        "(T-14) `main([\"alias_only.a2l\", \"--strict\"])` -> `0`; (T-15) `main([\"warn.a2l\", \"--format\", \"json\", \"--out\", \"out.json\", \"--strict\"])` -> writes `out.json` and returns `3`; (T-16) `main([\"sample.a2l\", \"--tui\", \"--strict\"])` -> `2` with zero textual import"
+      ],
+      "modify": [],
+      "assign": [],
+      "func": "runs the standalone CLI returning exit 0 on default readable runs or clean/INFO-only `--strict` runs, exit 3 with sanitized ASD-STE100 stderr counts after emitting requested output on `--strict` runs with ERROR or WARNING findings, exit 2 on invalid or conflicting flags including `--strict --tui` before importing Textual, and exit 1 on runtime/IO failures",
+      "volatile": [],
+      "oracle": [],
+      "key": "main"
+    }
+  ],
+  "calls": [
+    {
+      "caller": "_build_payload",
+      "callee": "A2LReport.to_dict",
+      "sites": [
+        "src/folio_a2l/export_html.py:425"
+      ]
+    },
+    {
+      "caller": "_build_payload",
+      "callee": "summarize_audit_metrics",
+      "sites": [
+        "src/folio_a2l/export_html.py:424"
+      ]
+    },
+    {
+      "caller": "_classify_overlap_pair",
+      "callee": "_bitmask_byte_bits",
+      "sites": [
+        "src/folio_a2l/audit.py:423",
+        "src/folio_a2l/audit.py:429"
+      ]
+    },
+    {
+      "caller": "_detect_overlaps",
+      "callee": "_bitmask_byte_bits",
+      "sites": [
+        "src/folio_a2l/audit.py:714"
+      ]
+    },
+    {
+      "caller": "_detect_overlaps",
+      "callee": "_classify_overlap_pair",
+      "sites": [
+        "src/folio_a2l/audit.py:1091"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "audit_a2l_data",
+      "sites": [
+        "src/folio_a2l/audit.py:5304"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "build_section_tree",
+      "sites": [
+        "src/folio_a2l/audit.py:5247"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "detect_binary_or_utf16",
+      "sites": [
+        "src/folio_a2l/audit.py:5227"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_compu_and_layouts",
+      "sites": [
+        "src/folio_a2l/audit.py:5261"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_hierarchy",
+      "sites": [
+        "src/folio_a2l/audit.py:5280"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_includes",
+      "sites": [
+        "src/folio_a2l/audit.py:5244"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_memory_segments",
+      "sites": [
+        "src/folio_a2l/audit.py:5258"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_metadata",
+      "sites": [
+        "src/folio_a2l/audit.py:5252"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_protocol",
+      "sites": [
+        "src/folio_a2l/audit.py:5283"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "extract_symbols",
+      "sites": [
+        "src/folio_a2l/audit.py:5267"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "flatten_sections",
+      "sites": [
+        "src/folio_a2l/audit.py:5250"
+      ]
+    },
+    {
+      "caller": "analyze_a2l",
+      "callee": "strip_a2l_comments",
+      "sites": [
+        "src/folio_a2l/audit.py:5241"
+      ]
+    },
+    {
+      "caller": "audit_a2l_data",
+      "callee": "_bitmask_byte_bits",
+      "sites": [
+        "src/folio_a2l/audit.py:714"
+      ]
+    },
+    {
+      "caller": "audit_a2l_data",
+      "callee": "_classify_overlap_pair",
+      "sites": [
+        "src/folio_a2l/audit.py:1091"
+      ]
+    },
+    {
+      "caller": "build_json_summary",
+      "callee": "summarize_audit_metrics",
+      "sites": [
+        "src/folio_a2l/cli.py:423"
+      ]
+    },
+    {
+      "caller": "extract_metadata",
+      "callee": "strip_a2l_comments",
+      "sites": [
+        "src/folio_a2l/parser.py:1146"
+      ]
+    },
+    {
+      "caller": "extract_symbols",
+      "callee": "compute_symbol_byte_length",
+      "sites": [
+        "src/folio_a2l/parser.py:3179",
+        "src/folio_a2l/parser.py:3420",
+        "src/folio_a2l/parser.py:3577"
+      ]
+    },
+    {
+      "caller": "format_cli_summary",
+      "callee": "summarize_audit_metrics",
+      "sites": [
+        "src/folio_a2l/cli.py:356"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "_build_parser",
+      "sites": [
+        "src/folio_a2l/cli.py:605"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "analyze_a2l",
+      "sites": [
+        "src/folio_a2l/cli.py:656"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "build_json_summary",
+      "sites": [
+        "src/folio_a2l/cli.py:659"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "format_cli_summary",
+      "sites": [
+        "src/folio_a2l/cli.py:675"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "render_csv_symbols",
+      "sites": [
+        "src/folio_a2l/export_text.py:1237"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "render_html_report",
+      "sites": [
+        "src/folio_a2l/export_html.py:2140"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "render_json_report",
+      "sites": [
+        "src/folio_a2l/export_text.py:1243"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "render_markdown_report",
+      "sites": [
+        "src/folio_a2l/export_text.py:1231"
+      ]
+    },
+    {
+      "caller": "main",
+      "callee": "summarize_audit_metrics",
+      "sites": [
+        "src/folio_a2l/cli.py:678"
+      ]
+    },
+    {
+      "caller": "render_html_report",
+      "callee": "_build_payload",
+      "sites": [
+        "src/folio_a2l/export_html.py:1776"
+      ]
+    },
+    {
+      "caller": "render_html_report",
+      "callee": "build_memory_svg",
+      "sites": [
+        "src/folio_a2l/export_html.py:1774"
+      ]
+    },
+    {
+      "caller": "render_html_report",
+      "callee": "summarize_audit_metrics",
+      "sites": [
+        "src/folio_a2l/export_html.py:1771"
+      ]
+    },
+    {
+      "caller": "render_json_report",
+      "callee": "A2LReport.to_dict",
+      "sites": [
+        "src/folio_a2l/export_text.py:1224"
+      ]
+    },
+    {
+      "caller": "render_markdown_report",
+      "callee": "summarize_audit_metrics",
+      "sites": [
+        "src/folio_a2l/export_text.py:524"
+      ]
+    }
+  ],
+  "top_level_sites": {
+    "analyze_a2l": [
+      "src/folio_a2l/dossier.py:627",
+      "src/folio_a2l/screen.py:552"
+    ]
+  },
+  "findings": [
+    {
+      "kind": "default_mismatch",
+      "where": "src/folio_a2l/parser.py:475",
+      "msg": "`max_errors`: graph default `200` vs code default `MAX_PARSE_ERRORS`"
+    },
+    {
+      "kind": "default_mismatch",
+      "where": "src/folio_a2l/parser.py:794",
+      "msg": "`max_depth`: graph default `32` vs code default `MAX_SECTION_DEPTH`"
+    },
+    {
+      "kind": "default_mismatch",
+      "where": "src/folio_a2l/parser.py:794",
+      "msg": "`max_errors`: graph default `200` vs code default `MAX_PARSE_ERRORS`"
+    }
+  ],
+  "parse_failures": []
+}

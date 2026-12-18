@@ -1,0 +1,1 @@
+{"argv": ["/home/javiergranados/miniforge3/envs/deskenv/bin/python", "-B", "-m", "pytest", "-q", "tests/test_v12_inc3_export_cli.py", "tests/test_export_html.py", "tests/test_export_text.py", "tests/test_cli.py", "tests/test_law_guards.py"], "form": "pytest", "stream": "stdout"}

@@ -1,0 +1,35 @@
+# Test cases, folio-a2l v1.2, increment 4
+
+| Case | Example | Test | Full or partial |
+| --- | --- | --- | --- |
+| R-VAL-021/1 | Module `MOD_A` mapped overlap at `0x20000000` and `0x30000000` alongside clean unmapped clusters in `MOD_B`, `MOD_A` ext 1, and `0x30000000`, plus `None` entries | test_r_val_021_1_atlas_cross_module_mapped_overlap_not_leaked | full |
+| R-VAL-021/2 | Analyzed unmapped read-only `MEASUREMENT` alias pair and synthetic `INFO` alias-only or bool `overlap_count` unmapped symbols | test_r_val_021_2_atlas_alias_only_unmapped_no_alert_marker | full |
+| R-VAL-021/3 | Analyzed A2L with disjoint `BIT_MASK` flags sharing a word inside a declared segment and unmapped range | test_r_val_021_3_atlas_disjoint_bitfield_segment_no_alert_marker | full |
+| R-VAL-021/4 | Legacy `unmapped_ranges` dict without module or extension keys, raising `Mapping` entry, `None` items, bool fields, and non-sequence collections | test_r_val_021_4_atlas_legacy_and_null_safe_unmapped_fallback | full |
+| R-VAL-021/5 | Multi-zone report rendered at widths 20 and 60 (compact and wide) and clamped edges across Corgi, Darkside, and Ledger read-only palettes | test_r_val_021_5_atlas_width_bounded_at_20_and_60 | full |
+| R-VAL-022/1 | Analyzed A2L with classified `ADDR_OVERLAP_PARTIAL`, analyzed A2L with 231 capped overlap pairs, and synthetic symbol-only overlap fallback | test_r_val_022_1_dossier_actionable_overlaps_alert_and_uncapped | full |
+| R-VAL-022/2 | Analyzed alias-only A2L with 3 read-only `MEASUREMENT` alias pairs and zero actionable overlaps | test_r_val_022_2_dossier_alias_only_zero_overlaps_neutral_dim | full |
+| R-VAL-022/3 | Analyzed A2L with 16 disjoint `BIT_MASK` flags, zero overlaps, zero aliases, zero unmapped, and zero orphans | test_r_val_022_3_dossier_disjoint_bitfield_zero_noise_clean | full |
+| R-VAL-022/4 | Analyzed A2L with `ORPHAN_COMPU_TAB` plus 12 alias pairs and multi-digit counts at widths 40 and 20 | test_r_val_022_4_dossier_orphan_compu_tab_and_width_40_unclipped | full |
+| R-VAL-022/5 | Analyzed A2L curves with `ERROR`, `WARNING`, and `READ_ONLY` `INFO` alias overlaps plus legacy and bool symbol lines | test_r_val_022_5_dossier_symbol_line_severity_color_no_false_alert | full |
+| R-VAL-022/6 | Subprocess importing `render`, `dossier`, and `widgets` asserting zero `textual`, `folio`, or `s19_app`, plus 36-line, width, palette, and fault-isolation bounds | test_r_val_022_6_dossier_bounds_and_zero_textual_preserved | full |
+| R-VAL-023/1 | Analyzed alias-only, mixed colliding plus alias, and clean disjoint-bitfield reports rendered in 2-row KPI strip | test_r_val_023_1_kpi_actionable_vs_alias_no_false_alert | full |
+| R-VAL-023/2 | Analyzed A2L with 231 capped overlap pairs and `ORPHAN_COMPU_TAB`, plus synthetic symbol-only overlap fallback in KPI strip | test_r_val_023_2_kpi_uncapped_overlap_and_orphan_tab | full |
+| R-VAL-023/3 | Analyzed A2L with `SEGMENT_OVERLAP` and `ADDR_OVERLAP_ALIAS` but zero actionable address overlaps in KPI strip | test_r_val_023_3_kpi_segment_overlap_not_counted_as_addr_ovl | full |
+| R-VAL-023/4 | Alias-only `INFO` report, synthetic report with `None` findings and collections, clean, `WARNING`, and `ERROR` reports in ASAP2 tree | test_r_val_023_4_tree_audit_branch_dim_on_info_and_null_safe | full |
+| R-VAL-023/5 | Analyzed A2L with 20-to-25-char classified overlap codes at widths 64 and 90, plus mixed `WARNING`-then-`ERROR` `MISSING_ADDR` bar ranking | test_r_val_023_5_audit_view_25char_codes_unclipped_wide | full |
+| R-VAL-023/6 | Capped 231-overlap report at widths 90 and 64 keeping `capped` visible, empty rows with non-zero totals, true clean report, and `None` findings | test_r_val_023_6_audit_view_uncapped_totals_truncation_and_empty_rows | full |
+| R-VAL-023/7 | Audit view with 25-char codes and truncation totals at narrow widths 20 to 64, tight heights 8 to 16, and clamped bool or oversize dimensions | test_r_val_023_7_audit_view_narrow_width_height_bounded | full |
+| R-VAL-023/8 | KPI strip, ASAP2 tree, and Audit view across Corgi, Darkside, and Ledger read-only palettes verifying resolved colors and zero black or white | test_r_val_023_8_kpi_tree_audit_all_three_palettes_no_hardcoded_bw | full |
+| R-VAL-024/1 | Analyzed and synthetic symbols with partial overlaps, case-insensitive alias codes, empty or control-only tokens, string `issue_codes`, and bool `overlap_count` | test_r_val_024_1_issues_filter_excludes_alias_and_empty_codes | full |
+| R-VAL-024/2 | Symbols stream with `ERROR` overlap, `WARNING` overlap, `CHARACTERISTIC` and `MEASUREMENT` `MISSING_ADDR`, `INFO` alias-only, and clean bitfield rows | test_r_val_024_2_symbol_stream_severity_and_alias_markers | full |
+| R-VAL-024/3 | Parameter card with `module_name`, `bit_mask`, `address_extension`, non-`DIRECT` `address_type`, unknown size reason, bool guards, and dual-severity `MISSING_ADDR` | test_r_val_024_3_param_card_dedicated_v12_meta_and_dual_severity | full |
+| R-VAL-024/4 | Analyzed alias-only symbol with peers and synthetic zero-peer `INFO` alias symbol rendered in parameter card with dim styling | test_r_val_024_4_param_card_alias_view_dim_not_alert | full |
+| R-VAL-024/5 | Right dock with mixed actionable plus alias peers, unmapped plus alias symbol, pure alias symbol, zero-peer actionable overlap, and clean bitfield | test_r_val_024_5_right_dock_mixed_and_unmapped_alias_peers_dim | full |
+| R-VAL-024/6 | Multi-module report with same-named `COMPU_METHOD`, `RECORD_LAYOUT`, and extension-distinct `MEMORY_SEGMENT`, plus `None` items and name-only fallback | test_r_val_024_6_right_dock_multimodule_compu_layout_segment_match | full |
+| R-VAL-024/7 | Hostile Rich markup, `U+2028`, ANSI, bidi, and `None` entries across parameter card, symbols view, and right dock under read-only palettes | test_r_val_024_7_widgets_bounds_and_markup_safety_preserved | full |
+| R-VAL-025/1 | Live Textual pilot at 150x44 on colliding A2L navigating to Audit view showing unclipped 20-to-25-char classified overlap codes | test_r_val_025_1_live_audit_25char_codes_unclipped | full |
+| R-VAL-025/2 | Live Textual pilot at 150x44 on alias-only A2L verifying ready `0 OVL` KPI, dim alias count, dim Audit tree branch, empty `ISSUES` filter, and dim right dock | test_r_val_025_2_live_alias_only_kpi_and_tree_zero_alert | full |
+| R-VAL-025/3 | Live Textual pilot on 2-module same-name A2L and synthetic `None`-finding boolean-address report syncing active symbol and right dock by address and line | test_r_val_025_3_live_multimodule_audit_syncs_exact_symbol_and_dock | full |
+| R-VAL-025/4 | Live Textual pilot at 120x34 and 150x44 plus resize verifying dock folding, bounded panes, Audit and Symbols views, and Tab focus switching | test_r_val_025_4_live_120x34_and_150x44_bounds_and_fold | full |
+| R-VAL-025/5 | Live Textual pilot across Corgi, Darkside, and Ledger read-only `MappingProxyType` palettes verifying surface parity, zero black or white, and non-mutation | test_r_val_025_5_live_palette_parity_unmutated | full |

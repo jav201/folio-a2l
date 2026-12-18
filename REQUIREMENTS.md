@@ -30,6 +30,14 @@ This document is the repository-wide canonical requirements specification for `f
 
 **US-13.** As a calibration engineer sharing A2L analysis artifacts from an S-record or Intel HEX paired session, I want the offline HTML, Markdown, CSV, and JSON report exporters to include paired firmware coverage summaries and decoded raw and physical symbol values with full XSS and spreadsheet-formula safety, keeping unpaired exports 100% backward compatible with v1.0, so that stakeholders can inspect real ECU calibration values in any format.
 
+**US-14.** As an automotive calibration engineer, I want the A2L parser to preserve ASAM MCD-2 MC bitmasks, bit operations, address extensions, virtual markers, memory layouts, 64-bit segments, multi-module boundaries, and include notices while catching broken lexer syntax, so that real production ECU A2Ls parse accurately without silent drops or false syntax errors.
+
+**US-15.** As an automotive calibration engineer, I want the A2L parser and integrity auditor to compute spec-faithful record-layout byte lengths, flag unresolvable sizes explicitly, and classify memory overlaps by actual hardware bit and write hazard across module and address-extension boundaries, so that packed bitfields and intentional aliases produce zero false alarms while true calibration collisions and memory overflows stand out immediately.
+
+**US-16.** As an automotive calibration engineer, I want every A2L finding to obey a strict 4-tier severity policy with concise ASD-STE100 engineering evidence covering addresses, segments, duplicates, references, orphans, includes, unknown sizes, and uncapped totals, so that I can make informed engineering decisions on production ECU A2Ls.
+
+**US-17.** As an automotive calibration engineer, I want offline HTML, Markdown, CSV, JSON reports, the standalone CLI, the Braille Dossier preview, and the interactive Textual Inspector to surface exact uncapped overlap and parse totals, distinguish actionable conflicts from informational aliases with unclipped classified finding codes and ASD-STE100 finding text, and offer optional strict exit gating for CI pipelines, so that every surface reflects the 4-tier audit policy without false alarms.
+
 ## ASAP2 Parser and Integrity Auditor
 
 ### R-A2L-001 Header and project metadata extraction
@@ -48,8 +56,8 @@ This document is the repository-wide canonical requirements specification for `f
 
 ### R-A2L-003 Memory segment extraction and interval-union occupancy
 
-- **Story:** US-1
-- **Statement:** When an ASAP2 file declares memory segments with non-negative base, positive size, and end address at most 4294967296, the system shall extract each valid segment sorted by base address, assign every addressed symbol to its enclosing segment and lowercase memory region category, tally per-region counts, and compute clamped interval-union occupied byte count and occupancy percentage bounded within 0 to 100 percent per segment.
+- **Story:** US-14
+- **Statement:** When an ASAP2 file declares memory segments with non-negative base, positive size, and end address at most 18446744073709551616, the system shall extract each valid segment sorted by base address, assign every addressed symbol to its enclosing segment and lowercase memory region category, tally per-region counts, and compute clamped interval-union occupied byte count and occupancy percentage bounded within 0 to 100 percent per segment.
 - **Pass threshold:** 5/5 single-segment, overlapping-symbols-interval-union, straddling-clamped-100pct, multi-segment-sorted, and invalid-bounds-ignored cases
 - **Negative control:** a mutant that sums symbol lengths instead of computing clamped interval-union occupied bytes for overlapping symbols
 
@@ -88,33 +96,33 @@ This document is the repository-wide canonical requirements specification for `f
 - **Pass threshold:** 4/4 XCP-CAN-baudrate, DAQ-events, A2ML-present, and ASAP2-1.7-blocks cases
 - **Negative control:** a mutant that skips XCP-on-CAN baudrate conversion or leaves advanced block counts at zero
 
-### R-A2L-009 Address overlap detection
+### R-A2L-009 Scoped address overlap detection and bounded classification
 
-- **Story:** US-2
-- **Statement:** When two or more distinct symbols occupy overlapping strictly positive address byte intervals, the system shall detect overlaps via sweep-line scan, emit up to 200 `ADDR_OVERLAP` warning findings plus a truncation notice on overflow, count distinct overlapping symbols per enclosing segment, populate `ADDR_OVERLAP` on affected symbol issue codes, and cap recorded overlap peers per symbol at 16.
-- **Pass threshold:** 5/5 identical-address, partial-span-overlap, non-overlapping-adjacent, zero-address-exempt, and peer-and-finding-cap cases
-- **Negative control:** a mutant that treats adjacent non-overlapping address spans as overlaps or skips populating overlap peer lists
+- **Story:** US-15
+- **Statement:** When two or more distinct non-virtual symbols with positive or segment-mapped addresses share bytes within the same module and address extension, the system shall run a sweep-line scan with exact-span equivalence collapsing and bounded finding buffers, skip same-name duplicate self-overlaps, exempt disjoint bitmask pairs, classify actionable overlaps and informational aliases by severity, count distinct actionable overlapping symbols per enclosing segment, populate actionable-only issue codes plus overlap severity and priority-ordered peer lists capped at 16 per symbol, and emit at most 200 overlap findings prioritized ERROR before WARNING before INFO.
+- **Pass threshold:** 7/7 disjoint-bitmask-exempt, cross-module-and-extension-isolated, adjacent-non-overlapping-clean, unlinked-zero-exempt, actionable-segment-count-and-issue-codes-exclude-info, duplicate-name-no-self-overlap, and finding-peer-caps-and-pileup-speed cases
+- **Negative control:** a mutant that compares symbols across different modules or address extensions or counts informational alias pairs in segment overlap counts
 
-### R-A2L-010 Unmapped and missing address detection
+### R-A2L-010 Virtual, unlinked zero-address, segment-boundary, and unmapped detection
 
-- **Story:** US-2
-- **Statement:** When an addressed symbol falls outside every declared memory segment or a symbol lacks an ECU address, the system shall emit `UNMAPPED_ADDR` or `MISSING_ADDR` warning findings respectively, populate the corresponding code on symbol issue codes, and merge unmapped symbol spans within a 4096-byte gap into ordered unmapped address clusters.
-- **Pass threshold:** 4/4 out-of-segment-clustered, zero-segments-all-unmapped, in-segment-clean, and missing-address cases
-- **Negative control:** a mutant that omits unmapped clusters or fails to emit missing-address warnings
+- **Story:** US-16
+- **Statement:** When auditing symbol addresses against declared memory segments and memory layouts per module and address extension with bounded ECU calibration offset applied to characteristics and axis points, the system shall keep virtual symbols clean, emit WARNING `UNLINKED_ZERO_ADDR` for unmapped zero addresses, emit ERROR `INVALID_ADDR` for rejected or offset-overflowed addresses without double-counting, emit WARNING `MISSING_ADDR` for omitted measurement addresses and ERROR `MISSING_ADDR` for omitted characteristic or axis addresses, emit a single INFO `NO_MEMORY_SEGMENTS` for a module with zero declared segments and at least one non-virtual addressed symbol, emit WARNING `UNMAPPED_ADDR` with 4096-byte clustered ranges for out-of-segment addresses, emit ERROR `SEGMENT_OVERFLOW` for symbols straddling past a segment end, and emit up to 200 WARNING `SEGMENT_OVERLAP` findings for overlapping segments without distinct mirror offsets.
+- **Pass threshold:** 10/10 virtual-clean, unlinked-zero-warning, zero-covered-by-segment-mapped, invalid-addr-and-offset-overflow-error, missing-meas-vs-char-severity, no-memory-segments-single-info-nonempty-only, unmapped-clustered-with-cal-offset, segment-overflow-error, segment-overlap-warning-and-cap, and empty-module-clean cases
+- **Negative control:** a mutant that spams UNMAPPED_ADDR on modules with zero declared segments or silently clips straddling symbols without emitting SEGMENT_OVERFLOW
 
-### R-A2L-011 Duplicate symbol and broken reference detection
+### R-A2L-011 Per-module case-sensitive duplicates and complete reference integrity
 
-- **Story:** US-2
-- **Statement:** When an ASAP2 file defines duplicate symbol names case-insensitively or references undefined symbols in groups or functions or undefined non-sentinel conversion methods or record layouts, the system shall emit `DUPLICATE_SYMBOL`, `MISSING_COMPU`, or `MISSING_LAYOUT` error findings and `BROKEN_REF` warning findings, exempting `NO_COMPU_METHOD` and empty references and recording symbol-level codes on affected symbols.
-- **Pass threshold:** 5/5 duplicate-case-insensitive, broken-group-ref, missing-compu, NO_COMPU_METHOD-exempt, and missing-layout cases
-- **Negative control:** a mutant that flags `NO_COMPU_METHOD` as missing or skips case-insensitive duplicate detection
+- **Story:** US-16
+- **Statement:** When auditing symbol names and cross-references within each module, the system shall emit ERROR `DUPLICATE_SYMBOL` for exact case-sensitive duplicates, WARNING `CASE_COLLISION_SYMBOL` for case-only collisions, zero findings for matching names in different modules, ERROR `MISSING_COMPU`, `MISSING_LAYOUT`, `MISSING_COMPU_TAB`, `MISSING_AXIS_REF`, and `MISSING_TYPEDEF` for broken mandatory references resolving axis references across axis points and curve characteristics and exempting `NO_COMPU_METHOD` and empty sentinels, and WARNING `BROKEN_REF` for unresolved group or function members and child subgroups or subfunctions across characteristics, measurements, axis points, instances, blobs, groups, and functions.
+- **Pass threshold:** 10/10 exact-duplicate-error, case-collision-warning, cross-module-same-name-clean, missing-compu-and-layout-error, missing-compu-tab-and-status-ref-error, missing-axis-ref-and-curve-axis-valid, missing-typedef-error, instance-and-blob-group-refs-clean, broken-subgroup-and-subfunction-warning, and broken-member-warning cases
+- **Negative control:** a mutant that flags case-only symbol collisions as ERROR DUPLICATE_SYMBOL or flags valid INSTANCE group references as BROKEN_REF
 
-### R-A2L-012 Orphan definitions and deterministic audit ordering
+### R-A2L-012 Complete module-scoped orphan definitions and deterministic audit ordering
 
-- **Story:** US-2
-- **Statement:** When a conversion method or record layout is referenced by zero symbols and zero axis descriptors, the system shall emit `ORPHAN_COMPU` or `ORPHAN_LAYOUT` info findings and sort all audit findings deterministically by severity rank, finding code, symbol name, line number, and message.
-- **Pass threshold:** 3/3 orphan-compu, orphan-layout, and deterministic-5-tuple-sort cases
-- **Negative control:** a mutant that reverses finding sort order or omits orphan conversion findings
+- **Story:** US-16
+- **Statement:** When a conversion method, conversion table, or record layout has zero references within its module across symbols, axis descriptors, axis points, conversion table links, typedefs, overwrites, and module common default record layouts, the system shall emit INFO `ORPHAN_COMPU`, `ORPHAN_COMPU_TAB`, or `ORPHAN_LAYOUT` and sort all audit findings deterministically by severity rank, finding code, symbol name, line number, and message.
+- **Pass threshold:** 6/6 orphan-compu-info, orphan-layout-info, orphan-compu-tab-info, typedef-and-overwrite-refs-suppress-orphan, s-rec-layout-suppresses-orphan, and deterministic-5-tuple-sort cases
+- **Negative control:** a mutant that ignores TYPEDEF or OVERWRITE references during orphan counting or reverses finding sort order
 
 ### R-A2L-013 Hostile path rejection
 
@@ -130,12 +138,12 @@ This document is the repository-wide canonical requirements specification for `f
 - **Pass threshold:** 5/5 above-cap-stat-rejected, bounded-read-over-cap-rejected, exact-cap-accepted, bool-cap-rejected, and non-positive-cap-rejected cases
 - **Negative control:** a mutant that accepts boolean byte caps or skips the bounded read size limit check
 
-### R-A2L-015 Hostile nesting depth and malformed syntax handling
+### R-A2L-015 Bounded syntax, binary, and hostile-input audit reporting
 
-- **Story:** US-2
-- **Statement:** If an ASAP2 file exceeds 32 nested block levels or contains unmatched begin blocks, stray end markers, or unterminated block comments, then the system shall finish without raising recursion or parser exceptions and emit up to 200 `PARSE_ERROR` error findings carrying 1-based line numbers plus a truncation notice on overflow.
-- **Pass threshold:** 5/5 deep-nesting-33-plus, unmatched-begin-with-line, stray-end-with-line, unterminated-comment-with-line, and parse-error-cap-200 cases
-- **Negative control:** a mutant that drops 1-based line numbers from parse error findings or leaves parse errors uncapped beyond 200
+- **Story:** US-16
+- **Statement:** If an ASAP2 input file exceeds 32 nested block levels, contains unmatched begin blocks, stray end markers, unterminated comments or quoted strings, stray closing comment delimiters, malformed block headers, UTF-16 encoding, or embedded NUL bytes, then the system shall finish without raising parser exceptions, strip synthetic tree truncation sentinels, emit up to 200 ERROR `PARSE_ERROR` findings with 1-based line numbers, and emit one separate INFO `FINDINGS_TRUNCATED` notice on overflow.
+- **Pass threshold:** 6/6 deep-nesting-33-plus, unmatched-begin-and-stray-end, unterminated-comment-and-string, stray-comment-close, utf16-and-nul-parse-error, and parse-error-cap-200-separate-truncation cases
+- **Negative control:** a mutant that emits the parse-error truncation notice with code PARSE_ERROR instead of INFO FINDINGS_TRUNCATED
 
 ### R-A2L-016 Hostile encoding and control-character sanitization
 
@@ -143,6 +151,111 @@ This document is the repository-wide canonical requirements specification for `f
 - **Statement:** If an ASAP2 file contains invalid UTF-8 bytes or 7-bit or 8-bit ANSI escape, C0, C1, DEL control, or Unicode bidirectional override characters inside any extracted display string, identifier, section key, raw snippet, or audit message, then the system shall decode with replacement, normalize carriage returns and tabs safely, and strip escape, control, and bidirectional override sequences from all extracted fields.
 - **Pass threshold:** 6/6 invalid-UTF8-bytes, 7bit-CSI-OSC-escape, 8bit-C1-CSI-escape, DEL-and-C0-control, multiline-CRLF-and-tab-preserved, and Unicode-bidi-override cases
 - **Negative control:** a mutant that preserves ANSI escape sequences or bidirectional override characters in extracted snippets or descriptions
+
+### R-VAL-001 Binary and UTF-16 input detection
+
+- **Story:** US-14
+- **Statement:** If raw input bytes begin with a UTF-16 byte order mark or contain embedded NUL bytes, then the system shall detect the non-UTF-8 binary input, emit an ASD-STE100 parse error with 1-based line 1 stating that ASAP2 requires UTF-8 or ASCII text, and strip all NUL bytes from decoded output text.
+- **Pass threshold:** 5/5 utf16-le-bom, utf16-be-bom, utf32-or-embedded-nul-stripped, embedded-nul-byte, and clean-utf8-zero-errors cases
+- **Negative control:** a mutant that decodes NUL-bearing binary input without recording a parse error or leaves NUL bytes in decoded text
+
+### R-VAL-002 Strict lexer comment and string termination checks with bounded error cap
+
+- **Story:** US-14
+- **Statement:** If ASAP2 source text contains an unterminated double-quoted string or a stray closing block-comment delimiter outside comments and strings, then the system shall record ASD-STE100 parse errors with exact 1-based line numbers capped at the configured error limit, report uncapped error totals through optional error statistics, and finish without raising an exception.
+- **Pass threshold:** 5/5 unterminated-string-at-eof, stray-block-comment-close, stray-delimiter-flood-capped-with-stats, valid-escaped-quote-clean, and valid-comment-clean cases
+- **Negative control:** a mutant that ignores stray closing block-comment delimiters or fails to cap stray delimiter errors
+
+### R-VAL-003 Multi-line block directives and zero-IO non-leaking include extraction
+
+- **Story:** US-14
+- **Statement:** When an ASAP2 file splits a begin or end directive and its section name across consecutive lines or contains an unquoted include directive, the system shall pair the multi-line block without a parse error, strip the include directive from enclosing section body lines without performing filesystem access, sanitize each include target capped at 256 characters, and record each include target with its 1-based line number.
+- **Pass threshold:** 6/6 multiline-begin-and-end, multiline-module-name-on-next-line, quoted-include-extracted-no-leak, unquoted-include-extracted-no-leak, include-inside-string-and-token-boundary-ignored, and include-target-sanitized-zero-io cases
+- **Negative control:** a mutant that rejects multi-line begin directives or leaks include tokens into the enclosing section body
+
+### R-VAL-004 Per-module metadata, calibration offset, and escape-aware quoted-version safety
+
+- **Story:** US-14
+- **Statement:** When an ASAP2 file contains one or more module blocks or quoted strings holding version text with escaped quotes, the system shall extract the ASAP2 version exclusively outside quoted strings, tag every nested section with its enclosing module index and resolved module name, and extract per-module common settings, alignments, and ECU calibration offset.
+- **Pass threshold:** 5/5 version-inside-escaped-quote-ignored, two-modules-distinct-tags, multiline-module-name-propagated, per-module-mod-common-and-offset, and legacy-top-level-metadata-preserved cases
+- **Negative control:** a mutant that matches ASAP2 version tokens inside quoted strings or drops the second module settings
+
+### R-VAL-005 64-bit memory segments, memory layouts, and address extension extraction
+
+- **Story:** US-14
+- **Statement:** When an ASAP2 file declares memory segments or legacy memory layouts with non-negative base, positive size, and end address at most 18446744073709551616, the system shall extract each valid entry sorted by base address with deterministic naming, enclosing module index and name, source kind, and keyword-parsed address extension without bleeding extension integers into offset fields, and record malformed declarations in typed parser diagnostics.
+- **Pass threshold:** 6/6 segment-64bit-accepted, overflow-above-64bit-rejected, memory-layout-deterministic-name, address-extension-no-offset-bleed, module-tagged, and malformed-segment-diagnostic cases
+- **Negative control:** a mutant that rejects valid 64-bit memory segments above 4 GiB or bleeds ECU_ADDRESS_EXTENSION into segment offset
+
+### R-VAL-006 Symbol attributes, nested bit operations, and invalid-address rejection
+
+- **Story:** US-14
+- **Statement:** When an ASAP2 file declares bitmask, inline or nested bit operation, address extension, address type, symbol link with offset, virtual, virtual characteristic, or dependent characteristic attributes on symbols, the system shall preserve each extracted attribute and enclosing module index and name on the symbol record, reject negative, non-integer, or out-of-64-bit-range ECU addresses by setting address to None with address_invalid True, reject non-positive bitmasks, and record typed parser diagnostics for invalid addresses, non-positive bitmasks, and truncated symbol headers.
+- **Pass threshold:** 9/9 bitmask-and-inline-bitop, nested-bitop-subblocks, address-extension-extracted, address-type-extracted, symbol-link-and-offset-extracted, dependent-and-virtual-marked, negative-or-overflow-addr-rejected, nonpositive-bitmask-diagnostic, and truncated-symbol-header-diagnostic cases
+- **Negative control:** a mutant that discards BIT_MASK values, skips nested BIT_OPERATION child blocks, or passes negative ECU addresses through as integers
+
+### R-VAL-007 Structured record-layout parsing and position-ordered aligned byte sizing
+
+- **Story:** US-15
+- **Statement:** When computing the byte length of a characteristic or axis points symbol from a record layout, the system shall order layout components by their position index, validate alignment directives as positive powers of two at most 64 applying layout alignments over enclosing module common alignments with packed default for undeclared alignment classes, and account for reserved, offset, distance, shift, identification, source, interpolation, axis-count, rescale-pair, and inline standard-axis fields.
+- **Pass threshold:** 7/7 out-of-order-positions-sorted, layout-alignment-overrides-mod-common, invalid-alignment-rejected-safely, packed-default-for-undeclared-class, reserved-and-metadata-fields-sized, axis-rescale-pair-doubled, and std-axis-inline-header-and-points cases
+- **Negative control:** a mutant that walks record layout fields in source line order instead of position order or crashes on zero alignment
+
+### R-VAL-008 Indirect pointer address types, fixed axis counts, and shared axis reference resolution
+
+- **Story:** US-15
+- **Statement:** When a characteristic uses a symbol-level or component-level indirect pointer address type, a fixed axis point count in its record layout, or a shared axis reference pointing to an axis points block in the same module, the system shall size whole-symbol indirect pointers to pointer width, size pointer-typed layout components to pointer width in position order, apply valid positive fixed axis point counts over descriptor maxima, and resolve shared COM_AXIS point counts from the same-module referenced axis points definition.
+- **Pass threshold:** 6/6 symbol-level-plong-4-bytes, component-level-plong-with-header-sized, pword-pointer-sized-2-bytes, fix-no-axis-pts-precedence, com-axis-resolves-same-module-axis-pts-ref, and res-axis-and-curve-axis-ref-handled cases
+- **Negative control:** a mutant that sizes PLONG indirect maps by full element count instead of pointer width or ignores FIX_NO_AXIS_PTS counts
+
+### R-VAL-009 Explicit unknown-size flagging without silent 1-byte fallback
+
+- **Story:** US-15
+- **Statement:** If a non-virtual symbol references an undefined record layout, carries an unknown datatype or characteristic kind, or lacks resolvable positive array or axis dimensions required to determine its byte length, then the system shall leave length as None, mark size unknown as True, and populate an ASD-STE100 size reason string without defaulting missing counts to 1, leaving virtual symbols with size unknown False.
+- **Pass threshold:** 6/6 undefined-layout-unknown-size, bare-datatype-without-layout-unknown-size, unknown-meas-datatype-unknown-size, val-blk-or-zero-axis-missing-dim-unknown-size, virtual-symbol-not-unknown-size, and valid-scalar-known-size-false cases
+- **Negative control:** a mutant that defaults missing VAL_BLK element counts to 1 instead of marking size unknown
+
+### R-VAL-010 Module-scoped conversions, layouts, hierarchies, and ASAP2 1.7 reference metadata extraction
+
+- **Story:** US-14
+- **Statement:** When extracting conversions, tables, record layouts, hierarchies, and ASAP2 1.7 structural blocks across one or more modules, the system shall keep module-scoped conversion, table, layout, and hierarchy namespaces isolated without cross-module overwrites, preserve distinct compu_tab_ref and status_string_ref links with table line numbers, detect per-module duplicate definitions in typed diagnostics, capture all typedef, conversion, layout, address, and size references from typedef, structure-component, instance, blob, and overwrite blocks, and preserve strict RFC 8259 JSON serialization.
+- **Pass threshold:** 7/7 multi-module-layouts-and-compus-isolated, distinct-compu-tab-and-status-string-ref, duplicate-compu-and-layout-diagnostic, multi-module-hierarchy-maps-isolated, typedef-structure-and-overwrite-refs-captured, instance-and-blob-metadata-captured, and extended-report-strict-json-roundtrip cases
+- **Negative control:** a mutant that lets module 1 overwrite module 0 record layouts or drops STATUS_STRING_REF from conversion methods
+
+### R-VAL-011 Byte-order-aware bitmask exemption and bitfield overlap classification
+
+- **Story:** US-15
+- **Statement:** When two symbols occupy overlapping byte ranges in the same module and address extension and at least one declares a positive bitmask, the system shall compute bounded scalar byte-address bit footprints up to 8 bytes honoring all four ASAP2 byte orders without large-shift allocation, fail safe on oversized, unknown-endian, or unknown-size masked containers, emit zero findings for disjoint bit footprints, emit INFO `ADDR_BITFIELD_VIEW` for non-competing bitfield views, and emit WARNING `ADDR_OVERLAP_BITFIELD_RW` for writable symbols sharing at least one bit.
+- **Pass threshold:** 7/7 disjoint-bitmask-same-addr-clean, four-endian-multibyte-masks, oversized-array-and-unknown-size-failsafe, readonly-parent-plus-bitfield-info, shared-bits-at-most-one-writable-info, writable-parent-plus-writable-bitfield-warning, and two-rw-overlapping-masks-warning cases
+- **Negative control:** a mutant that ignores byte order on multi-byte BIT_MASK overlap checks or emits WARNING on disjoint bitmasks
+
+### R-VAL-012 Exhaustive conflict versus informational alias and subview overlap classification
+
+- **Story:** US-15
+- **Statement:** When two unmasked symbols overlap in the same module and address extension, the system shall emit INFO `ADDR_OVERLAP_ALIAS` for exact-span shared symbol-link-and-offset aliases, read-only pairs, or characteristic-plus-readonly-measurement mirrors, emit INFO `ADDR_SUBVIEW` for enclosed referenced axis points or enclosed shared base symbol-link struct members, emit WARNING `ADDR_OVERLAP_CAL_EXACT` for exact-span unrelated writable collisions, emit WARNING `ADDR_OVERLAP_PARTIAL_MEAS` for read-only partial measurement overlaps, and emit ERROR `ADDR_OVERLAP_PARTIAL` for non-enclosed or unrelated partial-span overlaps involving a characteristic, axis points, or writable measurement.
+- **Pass threshold:** 8/8 char-plus-meas-mirror-info, shared-symbol-link-alias-info, readonly-exact-pair-info, enclosed-axis-or-struct-subview-info, non-enclosed-axis-partial-error, exact-unrelated-rw-cal-warning, partial-readonly-meas-warning, and partial-cal-or-rw-meas-error cases
+- **Negative control:** a mutant that downgrades partial-span characteristic overlaps from ERROR to WARNING or classifies non-enclosed axis overlaps as INFO ADDR_SUBVIEW
+
+### R-VAL-013 Include notices, unknown size, inverted limits, and parser diagnostic surfacing
+
+- **Story:** US-16
+- **Statement:** When an analyzed ASAP2 file contains unquoted uncommented include directives, non-virtual symbols with unresolvable byte size, finite lower limits exceeding upper limits, or parser diagnostics for duplicate definitions, invalid bitmasks, invalid alignments, or malformed blocks, the system shall emit WARNING `UNRESOLVED_INCLUDE`, WARNING `UNKNOWN_SIZE`, WARNING `INVERTED_LIMITS`, WARNING `DUPLICATE_DEFINITION`, and ERROR `PARSE_ERROR` or `INVALID_BIT_MASK` or `INVALID_ALIGNMENT` findings carrying exact available 1-based line numbers.
+- **Pass threshold:** 8/8 unresolved-include-warning, commented-include-ignored, unknown-size-warning-nonvirtual, virtual-no-unknown-size, inverted-limits-and-hex-warning, equal-or-nonfinite-limits-clean, duplicate-definition-warning, and invalid-bitmask-and-alignment-surfaced cases
+- **Negative control:** a mutant that omits UNRESOLVED_INCLUDE findings or fails to emit WARNING UNKNOWN_SIZE for non-virtual unresolvable symbols
+
+### R-VAL-014 ASD-STE100 concrete engineering finding messages
+
+- **Story:** US-16
+- **Statement:** The system shall format every audit finding message in concise active-voice ASD-STE100 technical English citing exact hex addresses or spans, byte counts, bitmasks, segment bounds, or line numbers needed for an informed engineering decision without vague boilerplate.
+- **Pass threshold:** 5/5 overlap-message-cites-spans-and-bytes, bitfield-message-cites-hex-masks, segment-overflow-cites-end-bounds, duplicate-message-cites-prior-line, and include-message-cites-target-and-line cases
+- **Negative control:** a mutant that drops hex address ranges from overlap finding messages or omits segment end bounds from SEGMENT_OVERFLOW messages
+
+### R-VAL-015 Separated truncation notices and exact uncapped report totals
+
+- **Story:** US-16
+- **Statement:** When overlap findings, segment overlaps, or parse errors exceed their 200-entry display cap, the system shall emit at most one INFO `FINDINGS_TRUNCATED` notice per capped category without reusing `ADDR_OVERLAP_*`, `SEGMENT_OVERLAP`, or `PARSE_ERROR` codes and populate exact uncapped `total_overlap_pairs`, `total_alias_pairs`, `total_parse_errors`, `actionable_overlap_symbols`, and `alias_overlap_symbols` counts on the report.
+- **Pass threshold:** 6/6 overlap-cap-200-plus-separate-info-truncated, uncapped-overlap-and-alias-pair-totals, actionable-vs-alias-symbol-totals, parse-error-cap-200-uncapped-total, segment-overlap-cap-200-plus-truncated, and zero-truncation-notice-under-cap cases
+- **Negative control:** a mutant that leaves total_overlap_pairs at zero or emits the overlap truncation notice with code ADDR_OVERLAP_PARTIAL
 
 ## Firmware Pairing and Value Decoding
 
@@ -288,6 +401,27 @@ This document is the repository-wide canonical requirements specification for `f
 - **Pass threshold:** 6/6 html-paired-overview-banner-and-embedded-payload-normalized, html-paired-symbol-table-drawer-duplicate-index0-and-prototype-safe, html-paired-js-valid-syntax-no-origidx-json-leak-and-19col-csv-slice, html-paired-xss-allowlist-pills-and-zero-cdn-or-inline-handlers, html-unpaired-unchanged-8-cols-no-fw-banner, and input-report-unmutated cases
 - **Negative control:** a mutant that drops the embedded `firmware` payload or omits HTML escaping on paired firmware metadata in the overview banner
 
+### R-VAL-016 Classified overlap totals and severity styling in offline HTML reports
+
+- **Story:** US-17
+- **Statement:** When rendering an offline HTML report from an analyzed or synthetic A2L report, the system shall embed normalized severity and code counts plus exact uncapped overlap, alias, parse-error, symbol, and truncation totals in the report metadata payload, display actionable overlap counts separately from informational alias counts in overview cards, sidebar badges, and server-and-client-rendered audit summaries, style error-tier, warning-tier, and informational findings distinctly across symbol tables, drawers, and audit views without coloring informational aliases as alerts, scope SVG unmapped overlap badges strictly to matching unmapped actionable symbols without leaking mapped or cross-module overlaps, format and escape symbol bitmask, extension, overlap-severity, and unknown-size details safely without boolean coercion or DOM injection, and preserve zero external URLs and complete HTML and JSON escaping.
+- **Pass threshold:** 8/8 uncapped-meta-payload-totals, kpi-toc-and-actionable-vs-alias-display, client-js-severity-styling-no-red-alias, svg-scoped-unmapped-badge-excludes-mapped-and-aliases, drawer-v12-metadata-escaped-no-bool-hex, audit-summary-server-and-empty-state, client-csv-and-ovl-filter-safe, and xss-and-offline-invariants-preserved cases
+- **Negative control:** a mutant that colors informational alias codes with alert pill styling or leaks mapped cross-module overlaps onto clean unmapped SVG clusters
+
+### R-VAL-017 Uncapped audit totals and actionable conflict reporting in text and JSON exporters
+
+- **Story:** US-17
+- **Statement:** When rendering Markdown, CSV, or JSON reports from an analyzed or synthetic A2L report, the system shall display exact uncapped overlap pair, alias pair, overlap symbol, alias symbol, parse-error, and severity counts plus sanitized single-line ASD-STE100 finding messages free of Unicode line separators and accurate truncation status in Markdown without emitting empty tables or mutating the input report, preserve the exact 16-column formula-neutralized CSV symbol table excluding informational alias codes and boolean addresses, and emit strict RFC 8259 JSON retaining all uncapped report totals and extended symbol fields.
+- **Pass threshold:** 7/7 markdown-uncapped-totals-and-severity-summary, markdown-truncation-callout-including-segment-cap, markdown-cell-escaping-u2028-and-readonly, markdown-empty-rows-with-nonzero-totals, csv-exact-16-columns-actionable-only-no-bool-hex, json-uncapped-totals-strict-rfc8259, and synthetic-legacy-overlap-fallback cases
+- **Negative control:** a mutant that omits uncapped overlap and alias totals from the Markdown audit summary or leaks informational alias codes into the CSV issues column
+
+### R-VAL-020 Shared classified audit-metric aggregation without circular imports
+
+- **Story:** US-17
+- **Statement:** When aggregating audit metrics across exporters and the standalone CLI from any analyzed or synthetic A2L report, the system shall strip control, bidi, and Unicode line-separator characters from metric keys, guard against malformed collections, non-finding entries, and boolean or negative attributes, compute normalized severity counts, sorted code counts, exact uncapped overlap, alias, and parse-error totals, disjoint actionable versus alias symbol counts recognizing legacy issue-code overlaps, unmapped and orphan counts, and truncation state through one shared read-only helper without importing the audit engine or Textual and without mutating the input report.
+- **Pass threshold:** 7/7 live-analyzed-report-exact-metrics, synthetic-legacy-overlap-and-issue-code-fallback, alias-only-zero-actionable-conflicts, truncated-report-flag-and-totals, hostile-iterables-nonfindings-bool-negative-safe, u2028-u2029-stripped-from-keys, and zero-circular-or-textual-imports cases
+- **Negative control:** a mutant that misclassifies informational alias codes as actionable overlaps or leaves Unicode line separators in metric keys
+
 ## Plugin Seam and Dossier Preview
 
 ### R-PLG-001 Duck-typed plugin metadata and factory contract
@@ -345,6 +479,20 @@ This document is the repository-wide canonical requirements specification for `f
 - **Statement:** If the Dossier preview hook receives an unsupported or invalid path, a missing or unreadable `.a2l` file, or an oversize `.a2l` file, then the system shall return `None` for unsupported paths and return a compact sanitized non-wrapping Rich error notice bounded to the clamped width without raising exceptions for unreadable or oversize `.a2l` files.
 - **Pass threshold:** 4/4 unsupported-returns-none, missing-a2l-returns-notice, oversize-a2l-returns-notice, and control-and-u2028-in-error-sanitized cases
 - **Negative control:** a mutant that lets `FileNotFoundError` or oversize `ValueError` escape unhandled from Dossier rendering
+
+### R-VAL-021 Scoped actionable-only Braille Spatial Memory Atlas markers
+
+- **Story:** US-17
+- **Statement:** When rendering the Braille Spatial Memory Atlas for an analyzed or synthetic A2L report, the system shall guard against malformed or null collection entries, scope unmapped overlap markers strictly to unmapped symbols with actionable overlaps matching module name and address extension for scoped cluster metadata, omit red overlap markers for clean disjoint bitfields and informational alias-only symbols, and preserve 3-row bounded output within the clamped cell width.
+- **Pass threshold:** 5/5 cross-module-mapped-overlap-not-leaked, alias-only-unmapped-no-alert-marker, disjoint-bitfield-segment-no-alert-marker, legacy-and-null-safe-unmapped-fallback, and width-bounded-at-20-and-60 cases
+- **Negative control:** a mutant that leaks mapped cross-module overlaps onto clean unmapped atlas zones or displays overlap markers for alias-only symbols
+
+### R-VAL-022 Actionable conflict versus informational alias telemetry in Braille Dossier previews
+
+- **Story:** US-17
+- **Statement:** When rendering the compact Dossier preview for a local A2L file, the system shall aggregate uncapped actionable overlap, informational alias, unmapped, and orphan counts including orphan conversion tables through the shared audit metric helper with safe collection guards, adapt audit telemetry formatting to terminal width so all four counts stay visible without alert styling on alias-only or clean bitfield reports, color symbol addresses by actionable overlap severity only, and preserve line-count, width, palette, and fault-isolation bounds without importing Textual.
+- **Pass threshold:** 6/6 actionable-overlaps-alert-and-uncapped, alias-only-zero-overlaps-neutral-dim, disjoint-bitfield-zero-noise-clean, orphan-compu-tab-and-width-40-unclipped, symbol-line-severity-color-no-false-alert, and bounds-and-zero-textual-preserved cases
+- **Negative control:** a mutant that counts only legacy exact ADDR_OVERLAP findings in Dossier telemetry or styles alias-only symbols with alert color
 
 ## Interactive Terminal Analyzer
 
@@ -432,6 +580,27 @@ This document is the repository-wide canonical requirements specification for `f
 - **Pass threshold:** 5/5 kpi-strip-shows-paired-format-and-coverage-at-80-and-120, param-card-renders-capped-value-status-and-raw-hex, crossrefs-renders-firmware-value-above-crowded-sections-within-48-line-cap, duplicate-symbol-identity-resolves-exact-occurrence-value, and unpaired-rendering-unchanged-and-bounded-three-themes cases
 - **Negative control:** a mutant that omits decoded firmware value lines from the Parameter Card when a symbol value is provided
 
+### R-VAL-023 Uncapped actionable KPI strip, severity-accurate Audit tree branch, and unclipped Audit view
+
+- **Story:** US-17
+- **Statement:** When rendering the executive KPI strip, ASAP2 structural tree Audit branch, or Integrity Audit center view for an analyzed or synthetic A2L report, the system shall compute uncapped actionable overlap, informational alias, unmapped, and orphan counts through the shared metric helper without counting informational aliases or segment overlaps as actionable address overlaps, style INFO-only Audit tree entries in neutral dim rather than warning amber and survive null findings, widen audit finding code columns to at least 25 cells on standard widths with highest-severity-rank bar coloring so 20-to-25-character classified overlap codes render unclipped, surface compact width-aware uncapped totals and truncation status without falsely reporting clean on empty rows with non-zero totals, and stay bounded within clamped width and height using resolved host palette colors.
+- **Pass threshold:** 8/8 kpi-actionable-vs-alias-no-false-alert, kpi-uncapped-overlap-and-orphan-tab, kpi-segment-overlap-not-counted-as-addr-ovl, tree-audit-branch-dim-on-info-and-null-safe, audit-view-25char-codes-unclipped-wide, audit-view-uncapped-totals-truncation-and-empty-rows, audit-view-narrow-width-height-bounded, and all-three-palettes-no-hardcoded-bw cases
+- **Negative control:** a mutant that counts ADDR_OVERLAP_ALIAS in the KPI overlap alert badge or clips 20-to-25-character overlap codes below 25 cells in the Audit view
+
+### R-VAL-024 Severity-accurate symbol filtering, parameter cards, and right cross-reference dock
+
+- **Story:** US-17
+- **Statement:** When filtering symbols or rendering symbol rows, expanded parameter cards, and the right cross-reference dock, the system shall exclude empty and informational alias codes from the issues category filter and conflict tags using canonical error versus warning severity including dual-severity missing addresses, distinguish actionable conflict peers from neutral dim informational alias peers even on mixed-peer or unmapped-alias symbols without falsely marking zero-peer overlaps clean, resolve multi-module conversion, layout, and segment cross-references preferring matching module and extension, surface sanitized zero-padded hex bitmask and address extension, module name, non-direct address type, and unknown-size details on a dedicated parameter-card metadata row, and preserve width, height, and host palette bounds.
+- **Pass threshold:** 7/7 issues-filter-excludes-alias-and-empty-codes, symbol-stream-severity-and-alias-markers, param-card-dedicated-v12-meta-and-dual-severity, param-card-alias-view-dim-not-alert, right-dock-mixed-and-unmapped-alias-peers-dim, right-dock-multimodule-compu-layout-segment-match, and bounds-and-markup-safety-preserved cases
+- **Negative control:** a mutant that renders informational alias peers with alert styling in the right cross-reference dock or includes alias-only symbols in the issues filter
+
+### R-VAL-025 Live Textual Inspector parity and address-aware audit-to-symbol synchronization
+
+- **Story:** US-17
+- **Statement:** When the interactive Textual analyzer screen mounts and navigates Audit and Symbols views on multi-module, alias-only, or colliding A2L files at 120x34 and 150x44 viewports, the system shall display unclipped classified finding codes, neutral dim Audit tree entries on INFO-only reports, and actionable-versus-alias KPI telemetry live, synchronize the active symbol and right cross-reference dock to the matching module symbol by non-boolean name, address, and line over valid findings on Audit selection, and preserve zero exceptions, keyboard focus switching, and host palette parity.
+- **Pass threshold:** 5/5 live-audit-25char-codes-unclipped, live-alias-only-kpi-and-tree-zero-alert, live-multimodule-audit-syncs-exact-symbol-and-dock, live-120x34-and-150x44-bounds-and-fold, and live-palette-parity-unmutated cases
+- **Negative control:** a mutant that ignores address and line during multi-module Audit symbol lookup or clips classified overlap codes in the live Audit pane
+
 ## Standalone CLI
 
 ### R-CLI-001 Standalone CLI default summary and lazy Textual isolation
@@ -448,12 +617,12 @@ This document is the repository-wide canonical requirements specification for `f
 - **Pass threshold:** 6/6 export-html-explicit-out, export-md-explicit-out, export-csv-explicit-out, export-json-explicit-out, default-out-path-derivation-and-long-stem-cap, and conflicting-out-without-format-exit-2 cases
 - **Negative control:** a mutant that fails to create the requested export file or silently ignores an output path supplied without a format option
 
-### R-CLI-003 Standalone CLI strict JSON summary output and bounded size limit option
+### R-CLI-003 Standalone CLI strict JSON summary output with uncapped audit telemetry and bounded size limit
 
-- **Story:** US-8
-- **Statement:** When the standalone command-line entry point receives the JSON summary flag or a positive bounded byte size limit up to 1 GiB, the system shall emit strict RFC 8259 JSON summary metrics carrying fixed severity count keys and sanitized finite values to standard output without NaN or Infinity tokens and enforce the byte size limit during A2L loading.
-- **Pass threshold:** 4/4 json-summary-valid-rfc8259, json-summary-required-and-severity-keys, max-bytes-enforced-on-oversize, and invalid-or-overflow-max-bytes-exit-2 cases
-- **Negative control:** a mutant that omits required metric keys from JSON summary output or lets a huge byte limit cause an unhandled overflow error
+- **Story:** US-17
+- **Statement:** When the standalone command-line entry point receives the JSON summary flag or a positive bounded byte size limit up to 1 GiB, the system shall emit strict RFC 8259 JSON summary metrics carrying all required core counts, fixed severity count keys, code counts, kind counts, and exact non-negative uncapped overlap, alias, parse-error, and overlap-symbol totals without NaN or Infinity tokens and enforce the byte size limit during A2L loading.
+- **Pass threshold:** 5/5 json-summary-valid-rfc8259-and-uncapped-keys, json-summary-capped-report-exact-totals, json-summary-hostile-nonfinite-coerced-nonneg, max-bytes-enforced-on-oversize, and invalid-or-overflow-max-bytes-exit-2 cases
+- **Negative control:** a mutant that omits uncapped overlap or alias total keys from JSON summary output or lets a huge byte limit cause an unhandled overflow error
 
 ### R-CLI-004 Standalone CLI error sanitization and optional TUI launch delegation
 
@@ -468,3 +637,17 @@ This document is the repository-wide canonical requirements specification for `f
 - **Statement:** When the standalone CLI is invoked with a `--pair` firmware file argument, the system shall validate and load the S-record or Intel HEX image within the `--max-bytes` cap before lazily importing any TUI dependency, attach the paired firmware summary for terminal summary output, JSON summary output (adding the pinned firmware metrics object exclusively on paired runs), report exports, and interactive TUI launch (forwarding `firmware_path` exclusively on paired invocations so unpaired TUI delegation remains unchanged), and exit with status 1 and a sanitized single-line stderr message on missing, oversize, or malformed firmware inputs.
 - **Pass threshold:** 6/6 cli-pair-summary-shows-firmware-coverage, cli-pair-json-summary-pinned-schema-and-unpaired-unchanged, cli-pair-format-export-attaches-firmware, cli-pair-tui-validates-before-textual-and-forwards-firmware-only-when-paired, cli-pair-invalid-or-corrupt-exits-1-sanitized-stderr, and cli-pair-headless-imports-zero-textual cases
 - **Negative control:** a mutant that ignores `--pair` in the CLI or imports `textual` before validating a missing `--pair` path in `--tui` mode
+
+### R-VAL-018 Standalone CLI summary parity with classified overlaps and uncapped totals
+
+- **Story:** US-17
+- **Statement:** When formatting or printing the standalone CLI summary for an analyzed or synthetic A2L report, the system shall report exact uncapped actionable overlap counts distinctly from informational alias counts alongside normalized severity counts, unmapped counts, orphan counts including orphan conversion tables, and truncated parse-error totals in sanitized single-line UTF-8 output free of Unicode line separators without importing Textual or host packages.
+- **Pass threshold:** 5/5 cli-summary-actionable-vs-alias-counts, cli-summary-uncapped-truncated-totals, cli-summary-orphan-tab-counted, cli-summary-legacy-overlap-fallback, and cli-summary-sanitized-u2028-no-textual cases
+- **Negative control:** a mutant that counts only exact legacy ADDR_OVERLAP findings in the CLI summary audit line or merges informational aliases into actionable overlap counts
+
+### R-VAL-019 Optional strict audit exit gating in standalone CLI
+
+- **Story:** US-17
+- **Statement:** When the standalone command-line entry point runs with the optional strict audit flag on a readable A2L file, the system shall emit the requested summary, JSON summary, or exported report file first, return exit code 0 on reports holding only clean or informational findings, return exit code 3 with a sanitized single-line ASD-STE100 error diagnostic citing exact error and warning counts on reports holding at least one error or warning finding, and reject strict mode combined with the interactive TUI flag with exit code 2 without importing Textual.
+- **Pass threshold:** 7/7 default-non-strict-exits-0-with-errors, strict-clean-and-info-only-exits-0, strict-warning-exits-3-after-summary, strict-error-exits-3-after-export-written, strict-json-summary-stdout-valid-exit-3, strict-stderr-sanitized-exact-counts, and strict-plus-tui-conflict-exit-2-no-textual cases
+- **Negative control:** a mutant that exits 0 under strict mode when warnings or errors exist or exits non-zero under strict mode for INFO-only alias findings

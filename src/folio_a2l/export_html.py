@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections import Counter
-from collections.abc import Mapping
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping
 import html
 import json
 import math
 from pathlib import Path
 from typing import Any
 
-from .export_text import atomic_write_text, validate_output_path
+from .export_text import (
+    atomic_write_text,
+    summarize_audit_metrics,
+    validate_output_path,
+)
 from .model import A2LReport, sanitize_text
 
 __all__ = (
@@ -58,6 +62,33 @@ def _safe_float(value: object, default: float = 0.0) -> float:
             return default
         return fval if math.isfinite(fval) else default
     return default
+
+
+def _safe_nonneg_int(value: object) -> int:
+    """Coerce a non-bool finite integer or float to a non-negative ``int``."""
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value if value > 0 else 0
+    if isinstance(value, float):
+        if math.isfinite(value) and value > 0.0:
+            return int(value)
+        return 0
+    return 0
+
+
+def _safe_seq(value: object) -> tuple[Any, ...]:
+    """Return a read-only tuple for iterable collections, excluding strings, bytes, and mappings."""
+    if value is None or isinstance(value, (str, bytes, bytearray, memoryview, Mapping)):
+        return ()
+    if isinstance(value, tuple):
+        return value
+    if not isinstance(value, Iterable):
+        return ()
+    try:
+        return tuple(value)
+    except TypeError:
+        return ()
 
 
 def _compute_zone_boxes(
@@ -131,26 +162,61 @@ def build_memory_svg(report: A2LReport) -> str:
 
     Omits ``xmlns`` so emitted HTML contains zero ``http://`` or ``https://`` URLs.
     Guarantees strictly positive ``width > 0`` and ``x + width <= 1040`` for every
-    ``<rect>`` element across any number of zones, and returns a clean empty-state
-    paragraph when both ``segments`` and ``unmapped_ranges`` are empty.
+    ``<rect>`` element across any number of zones, scopes unmapped overlap badges
+    strictly to matching unmapped actionable symbols by ``(module_name, address_extension)``,
+    and returns a clean empty-state paragraph when both ``segments`` and
+    ``unmapped_ranges`` are empty.
     """
     zones: list[dict[str, Any]] = []
-    ovl_sym_addrs = sorted(
-        sym.address
-        for sym in report.symbols
-        if sym.address is not None and sym.overlap_count > 0
-    )
+    symbols = _safe_seq(getattr(report, "symbols", None))
+    unmapped_ranges = _safe_seq(getattr(report, "unmapped_ranges", None))
+    segments = _safe_seq(getattr(report, "segments", None))
 
-    for ur in report.unmapped_ranges:
-        if not isinstance(ur, dict):
+    all_unmapped_ovl_addrs: list[int] = []
+    unmapped_ovl_by_scope: dict[tuple[str, int], list[int]] = defaultdict(list)
+
+    for sym in symbols:
+        if sym is None:
             continue
-        start = int(ur.get("start", 0) or 0)
-        end = int(ur.get("end", start) or start)
+        raw_seg = getattr(sym, "segment_name", "")
+        seg_name = "" if raw_seg is None else (raw_seg if isinstance(raw_seg, str) else str(raw_seg))
+        if seg_name not in ("", "(unmapped)"):
+            continue
+        raw_addr = getattr(sym, "address", None)
+        if not isinstance(raw_addr, int) or isinstance(raw_addr, bool):
+            continue
+        if _safe_nonneg_int(getattr(sym, "overlap_count", 0)) <= 0:
+            continue
+        all_unmapped_ovl_addrs.append(raw_addr)
+        scope_key = (
+            sanitize_text(getattr(sym, "module_name", "")),
+            _safe_nonneg_int(getattr(sym, "address_extension", 0)),
+        )
+        unmapped_ovl_by_scope[scope_key].append(raw_addr)
+
+    all_unmapped_ovl_addrs.sort()
+    for addr_list in unmapped_ovl_by_scope.values():
+        addr_list.sort()
+
+    for ur in unmapped_ranges:
+        if not isinstance(ur, Mapping):
+            continue
+        start = _safe_nonneg_int(ur.get("start", 0))
+        raw_end = ur.get("end")
+        end = _safe_nonneg_int(raw_end) if raw_end is not None else start
         if end < start:
             end = start
         effective_end = max(end, start + 1)
-        count = max(0, int(ur.get("count", 0) or 0))
-        ovl = bisect_left(ovl_sym_addrs, effective_end) - bisect_left(ovl_sym_addrs, start)
+        count = _safe_nonneg_int(ur.get("count", 0))
+        if "module_name" in ur or "address_extension" in ur:
+            ur_scope = (
+                sanitize_text(ur.get("module_name", "")),
+                _safe_nonneg_int(ur.get("address_extension", 0)),
+            )
+            scope_addrs = unmapped_ovl_by_scope.get(ur_scope, ())
+        else:
+            scope_addrs = all_unmapped_ovl_addrs
+        ovl = bisect_left(scope_addrs, effective_end) - bisect_left(scope_addrs, start)
         zones.append(
             {
                 "name": f"UNMAPPED 0x{start:X}",
@@ -165,18 +231,21 @@ def build_memory_svg(report: A2LReport) -> str:
             }
         )
 
-    for seg in report.segments:
+    for seg in segments:
+        if seg is None:
+            continue
+        seg_name_clean = sanitize_text(getattr(seg, "name", ""))
         zones.append(
             {
-                "name": sanitize_text(seg.name),
-                "kind": sanitize_text(seg.kind),
-                "base": int(seg.base),
-                "end": int(seg.end),
-                "size": max(0, int(seg.size)),
-                "tags": max(0, int(seg.tag_count)),
-                "occ_pct": _safe_float(seg.occupancy_pct, 0.0),
-                "ovl": max(0, int(seg.overlap_count)),
-                "filter_seg": seg.name,
+                "name": seg_name_clean,
+                "kind": sanitize_text(getattr(seg, "kind", "")),
+                "base": _safe_nonneg_int(getattr(seg, "base", 0)),
+                "end": _safe_nonneg_int(getattr(seg, "end", 0)),
+                "size": _safe_nonneg_int(getattr(seg, "size", 0)),
+                "tags": _safe_nonneg_int(getattr(seg, "tag_count", 0)),
+                "occ_pct": _safe_float(getattr(seg, "occupancy_pct", 0.0), 0.0),
+                "ovl": _safe_nonneg_int(getattr(seg, "overlap_count", 0)),
+                "filter_seg": getattr(seg, "name", ""),
             }
         )
 
@@ -217,7 +286,7 @@ def build_memory_svg(report: A2LReport) -> str:
         "</text>"
     )
 
-    total_symbols = max(1, len(report.symbols))
+    total_symbols = max(1, len(symbols))
     last_axis_x = -1e9
     last_idx = len(zones) - 1
 
@@ -615,14 +684,17 @@ def _build_payload(
     code_counts: Counter[str],
 ) -> dict[str, Any]:
     """Build the complete JSON-safe structured explorer payload without mutating ``report``."""
+    metrics = summarize_audit_metrics(report)
     data = report.to_dict()
+    as_list = lambda val: val if isinstance(val, list) else []
+    as_dict = lambda val, default: val if isinstance(val, dict) else default
     return {
         "meta": {
             "filename": data.get("filename", ""),
             "path": data.get("path", ""),
-            "size_bytes": data.get("size_bytes", 0),
-            "line_count": data.get("line_count", 0),
-            "parse_ms": data.get("parse_ms", 0.0),
+            "size_bytes": _safe_nonneg_int(data.get("size_bytes", 0)),
+            "line_count": _safe_nonneg_int(data.get("line_count", 0)),
+            "parse_ms": _safe_float(data.get("parse_ms", 0.0), 0.0),
             "asap2_version": data.get("asap2_version", ""),
             "project_name": data.get("project_name", ""),
             "project_comment": data.get("project_comment", ""),
@@ -630,23 +702,29 @@ def _build_payload(
             "header_version": data.get("header_version", ""),
             "project_no": data.get("project_no", ""),
             "module_name": data.get("module_name", ""),
-            "mod_common": data.get("mod_common", {}),
-            "mod_par": data.get("mod_par", {"system_constants": []}),
-            "kind_counts": data.get("kind_counts", {}),
-            "region_counts": data.get("region_counts", {}),
-            "section_counts": data.get("section_counts", {}),
+            "mod_common": as_dict(data.get("mod_common"), {}),
+            "mod_par": as_dict(data.get("mod_par"), {"system_constants": []}),
+            "kind_counts": as_dict(data.get("kind_counts"), {}),
+            "region_counts": as_dict(data.get("region_counts"), {}),
+            "section_counts": as_dict(data.get("section_counts"), {}),
             "sev_counts": dict(sev_counts),
             "code_counts": dict(code_counts),
+            "total_overlap_pairs": metrics["total_overlap_pairs"],
+            "total_alias_pairs": metrics["total_alias_pairs"],
+            "total_parse_errors": metrics["total_parse_errors"],
+            "actionable_overlap_symbols": metrics["actionable_overlap_symbols"],
+            "alias_overlap_symbols": metrics["alias_overlap_symbols"],
+            "has_truncation": metrics["has_truncation"],
         },
-        "segments": data.get("segments", []),
-        "unmapped_ranges": data.get("unmapped_ranges", []),
-        "symbols": data.get("symbols", []),
-        "groups": data.get("groups", []),
-        "functions": data.get("functions", []),
-        "compu_methods": data.get("compu_methods", []),
-        "record_layouts": data.get("record_layouts", []),
-        "protocol": data.get("protocol", {}),
-        "findings": data.get("findings", []),
+        "segments": as_list(data.get("segments")),
+        "unmapped_ranges": as_list(data.get("unmapped_ranges")),
+        "symbols": as_list(data.get("symbols")),
+        "groups": as_list(data.get("groups")),
+        "functions": as_list(data.get("functions")),
+        "compu_methods": as_list(data.get("compu_methods")),
+        "record_layouts": as_list(data.get("record_layouts")),
+        "protocol": as_dict(data.get("protocol"), {}),
+        "findings": as_list(data.get("findings")),
         "firmware": _normalize_firmware_payload(getattr(report, "firmware", None)),
     }
 
@@ -799,6 +877,7 @@ _REPORT_CSS = r"""
     color: var(--dim);
   }
   .toc-badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .toc-badge.alert { background: var(--alert-soft); color: var(--alert); }
   .main { padding: 20px 26px 64px; max-width: 1380px; }
 
   /* Sections & cards */
@@ -1073,6 +1152,13 @@ const ESC_MAP = {
 };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC_MAP[c]);
 
+const _isNonNumeric = (v) =>
+  v === null ||
+  v === undefined ||
+  typeof v === "boolean" ||
+  typeof v === "object" ||
+  (typeof v === "string" && !v.trim());
+
 function hasOwn(obj, key) {
   return obj !== null && typeof obj === "object" && Object.prototype.hasOwnProperty.call(obj, key);
 }
@@ -1125,7 +1211,7 @@ function fwStatusPill(sv) {
 }
 
 const fmtHex = (v) => {
-  if (v === null || v === undefined) return "—";
+  if (_isNonNumeric(v)) return "—";
   const num = Number(v);
   if (!Number.isFinite(num)) return "—";
   const sign = num < 0 ? "-" : "";
@@ -1133,12 +1219,80 @@ const fmtHex = (v) => {
 };
 
 const fmtCsvHex = (v) => {
-  if (v === null || v === undefined) return "";
+  if (_isNonNumeric(v)) return "";
   const num = Number(v);
   if (!Number.isFinite(num)) return "";
   const sign = num < 0 ? "-" : "";
   return sign + "0x" + Math.abs(Math.trunc(num)).toString(16).toUpperCase().padStart(8, "0");
 };
+
+const fmtShortHex = (v, pad = 2) => {
+  if (_isNonNumeric(v)) return "";
+  const num = Number(v);
+  if (!Number.isFinite(num)) return "";
+  const sign = num < 0 ? "-" : "";
+  return sign + "0x" + Math.abs(Math.trunc(num)).toString(16).toUpperCase().padStart(pad, "0");
+};
+
+const safeNonneg = (v) => {
+  if (_isNonNumeric(v)) return 0;
+  const num = Number(v);
+  return Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
+};
+
+const cleanCode = (raw) =>
+  String(raw ?? "")
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g, "")
+    .replace(/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\r\n\u2028\u2029]/g, "")
+    .trim();
+
+const ERROR_ISSUE_CODES = new Set([
+  "PARSE_ERROR",
+  "INVALID_ADDR",
+  "INVALID_BIT_MASK",
+  "INVALID_ALIGNMENT",
+  "SEGMENT_OVERFLOW",
+  "DUPLICATE_SYMBOL",
+  "MISSING_COMPU",
+  "MISSING_LAYOUT",
+  "MISSING_COMPU_TAB",
+  "MISSING_AXIS_REF",
+  "MISSING_TYPEDEF",
+  "ADDR_OVERLAP_PARTIAL",
+  "ADDR_OVERLAP",
+]);
+const INFO_ISSUE_CODES = new Set([
+  "ADDR_OVERLAP_ALIAS",
+  "ADDR_BITFIELD_VIEW",
+  "ADDR_SUBVIEW",
+  "ORPHAN_COMPU",
+  "ORPHAN_LAYOUT",
+  "ORPHAN_COMPU_TAB",
+  "NO_MEMORY_SEGMENTS",
+  "FINDINGS_TRUNCATED",
+]);
+const ALIAS_OVERLAP_CODES = new Set([
+  "ADDR_OVERLAP_ALIAS",
+  "ADDR_BITFIELD_VIEW",
+  "ADDR_SUBVIEW",
+]);
+const SEV_PILL_MAP = {
+  ERROR: "p-alert",
+  WARNING: "p-warn",
+  INFO: "p-dim",
+};
+
+function issuePillClass(code, sym) {
+  const norm = String(code ?? "").trim();
+  if (norm === "MISSING_ADDR") {
+    return sym && String(sym.section || "").trim().toUpperCase() === "MEASUREMENT"
+      ? "p-warn"
+      : "p-alert";
+  }
+  if (ERROR_ISSUE_CODES.has(norm)) return "p-alert";
+  if (INFO_ISSUE_CODES.has(norm)) return "p-dim";
+  return "p-warn";
+}
 
 const fmtBytes = (n) => {
   const num = Number(n);
@@ -1210,12 +1364,15 @@ function buildCsvSlice(rows) {
   const headers = paired ? CSV_PAIRED_HEADERS : CSV_HEADERS;
   const lines = [headers.map(quoteCsvCell).join(",")];
   for (const r of rows) {
+    const actionableIssues = (Array.isArray(r.issue_codes) ? r.issue_codes : []).filter(
+      (c) => !ALIAS_OVERLAP_CODES.has(String(c ?? "").trim())
+    );
     const rawCells = [
       r.name,
       r.section,
       r.kind,
       fmtCsvHex(r.address),
-      r.length === null || r.length === undefined ? "" : String(r.length),
+      r.length === null || r.length === undefined || typeof r.length === "boolean" ? "" : String(r.length),
       r.datatype,
       r.segment_name,
       r.memory_region,
@@ -1226,7 +1383,7 @@ function buildCsvSlice(rows) {
       r.upper_limit,
       (r.groups || []).join(";"),
       (r.functions || []).join(";"),
-      (r.issue_codes || []).join(";"),
+      actionableIssues.join(";"),
     ];
     if (paired) {
       const sv = getFwValue(r._origIdx, r.name);
@@ -1258,37 +1415,49 @@ function kindPill(k) {
 
 function renderSegments() {
   const tb = document.getElementById("segTableBody");
-  let rows = (REPORT.segments || []).map((s) => {
-    const endAddr = Number(s.size) > 0 ? Math.max(Number(s.base), Number(s.end) - 1) : Number(s.base);
+  const segList = Array.isArray(REPORT.segments) ? REPORT.segments : [];
+  let rows = segList.filter((s) => s && typeof s === "object").map((s) => {
+    const baseNum = _isNonNumeric(s.base) ? null : Number(s.base);
+    const endNum = _isNonNumeric(s.end) ? null : Number(s.end);
+    const sizeVal = safeNonneg(s.size);
+    const occBytes = safeNonneg(s.occupied_bytes);
+    const ovlCnt = safeNonneg(s.overlap_count);
+    const tagCnt = safeNonneg(s.tag_count);
+    const endAddr = (baseNum !== null && Number.isFinite(baseNum))
+      ? (sizeVal > 0 && endNum !== null && Number.isFinite(endNum) ? Math.max(baseNum, endNum - 1) : baseNum)
+      : null;
     return `
     <tr class="clickable" data-filter-seg="${esc(s.name)}">
       <td class="mono"><strong>${esc(s.name)}</strong></td>
       <td class="mono muted">${esc(s.usage)}</td>
       <td><span class="pill ${s.kind === "FLASH" ? "p-source" : "p-dim"}">${esc(s.kind)}</span></td>
-      <td class="mono">${fmtHex(s.base)}</td>
+      <td class="mono">${fmtHex(baseNum)}</td>
       <td class="mono">${fmtHex(endAddr)}</td>
-      <td class="mono">${fmtBytes(s.size)}</td>
-      <td class="mono">${esc(s.tag_count)}</td>
-      <td class="mono">${fmtBytes(s.occupied_bytes)} (${esc(s.occupancy_pct)}%)</td>
-      <td>${Number(s.overlap_count) > 0 ? `<span class="pill p-alert">▲ ${esc(s.overlap_count)}</span>` : `<span class="pill p-ready">clean</span>`}</td>
+      <td class="mono">${fmtBytes(sizeVal)}</td>
+      <td class="mono">${esc(tagCnt)}</td>
+      <td class="mono">${fmtBytes(occBytes)} (${esc(s.occupancy_pct)}%)</td>
+      <td>${ovlCnt > 0 ? `<span class="pill p-alert">▲ ${esc(ovlCnt)}</span>` : `<span class="pill p-ready">clean</span>`}</td>
       <td class="mono muted">L${esc(s.line_start)}</td>
     </tr>`;
   }).join("");
 
-  for (const ur of (REPORT.unmapped_ranges || [])) {
-    const start = Number(ur.start ?? 0);
-    const end = Number(ur.end ?? start);
+  const unmappedList = Array.isArray(REPORT.unmapped_ranges) ? REPORT.unmapped_ranges : [];
+  for (const ur of unmappedList) {
+    if (!ur || typeof ur !== "object") continue;
+    const start = _isNonNumeric(ur.start) ? 0 : (Number.isFinite(Number(ur.start)) ? Math.trunc(Number(ur.start)) : 0);
+    const end = _isNonNumeric(ur.end) ? start : (Number.isFinite(Number(ur.end)) ? Math.trunc(Number(ur.end)) : start);
     const endInc = Math.max(start, end - 1);
     const span = Math.max(1, end - start);
+    const urCount = safeNonneg(ur.count);
     rows += `
     <tr class="clickable" data-filter-seg="(unmapped)">
       <td class="mono" style="color:var(--warn)"><strong>!UNMAPPED_CLUSTER</strong></td>
       <td class="muted">OUTSIDE</td>
       <td><span class="pill p-warn">UNMAPPED</span></td>
-      <td class="mono">${fmtHex(start)}</td>
-      <td class="mono">${fmtHex(endInc)}</td>
+      <td class="mono">${fmtHex(_isNonNumeric(ur.start) ? null : start)}</td>
+      <td class="mono">${fmtHex(_isNonNumeric(ur.start) && _isNonNumeric(ur.end) ? null : endInc)}</td>
       <td class="mono">${fmtBytes(span)}</td>
-      <td class="mono">${esc(ur.count ?? 0)}</td>
+      <td class="mono">${esc(urCount)}</td>
       <td class="muted">outside segments</td>
       <td><span class="pill p-warn">? check</span></td>
       <td class="muted">—</td>
@@ -1350,8 +1519,13 @@ function getFilteredSymbols() {
   const list = (REPORT.symbols || []).filter((s) => {
     if (state.symKind !== "ALL" && s.kind !== state.symKind) return false;
     if (state.symSeg !== "ALL" && s.segment_name !== state.symSeg) return false;
-    if (state.symIssuesOnly && (s.issue_codes || []).length === 0) return false;
-    if (state.symOvlOnly && Number(s.overlap_count) === 0) return false;
+    if (state.symIssuesOnly) {
+      const actionable = (Array.isArray(s.issue_codes) ? s.issue_codes : []).filter(
+        (c) => !ALIAS_OVERLAP_CODES.has(String(c ?? "").trim())
+      );
+      if (actionable.length === 0) return false;
+    }
+    if (state.symOvlOnly && !(typeof s.overlap_count !== "boolean" && Number(s.overlap_count) > 0)) return false;
     if (q) {
       const hayParts = [
         s.name,
@@ -1360,6 +1534,7 @@ function getFilteredSymbols() {
         s.compu_method,
         s.record_layout,
         s.unit,
+        s.module_name,
         (s.groups || []).join(" "),
         (s.functions || []).join(" "),
         (s.issue_codes || []).join(" "),
@@ -1399,20 +1574,61 @@ function renderDetailDrawer(sym) {
   const axesHtml = axes.length
     ? axes.map((ax) => `<div class="mono" style="font-size:11.5px;margin:2px 0">• ${esc(ax)}</div>`).join("")
     : `<span class="muted">Scalar / no axes</span>`;
+  const normOvlSev = String(sym.overlap_severity || "").trim().toUpperCase();
+  const ovlSevClass = SEV_PILL_MAP[normOvlSev] || "";
   const peers = sym.overlap_with || [];
   const peersHtml = peers.length
     ? peers.map((p) => `<button class="sym-jump" type="button" data-jump="${esc(p)}">${esc(p)}</button>`).join("")
-    : `<span class="pill p-ready">No overlaps</span>`;
+    : (normOvlSev === "INFO"
+        ? `<span class="pill p-dim">Alias view</span>`
+        : `<span class="pill p-ready">No overlaps</span>`);
   const cmTabHtml = cm && (cm.tab_entries || []).length
     ? `<div class="mono muted" style="font-size:11px;margin-top:4px">${cm.tab_entries.slice(0, 6).map(esc).join(" · ")}</div>`
     : "";
+
+  const extHex = fmtShortHex(sym.address_extension, 2);
+  const extStr = (extHex && Number(sym.address_extension) !== 0)
+    ? extHex
+    : (typeof sym.address_extension === "string" && sym.address_extension.trim() && sym.address_extension.trim() !== "0"
+        ? sym.address_extension.trim()
+        : "");
+  const bitMaskHex = fmtShortHex(sym.bit_mask, 4);
+  const bitMaskStr = bitMaskHex || (
+    typeof sym.bit_mask === "string" && sym.bit_mask.trim() ? sym.bit_mask.trim() : ""
+  );
+
   const extraMeta = [
+    sym.module_name ? `Module: ${sym.module_name}` : "",
     sym.access ? `Access: ${sym.access}` : "",
     sym.virtual ? "VIRTUAL" : "",
     sym.symbol_link ? `Link: ${sym.symbol_link}` : "",
     sym.display_identifier ? `Display: ${sym.display_identifier}` : "",
   ].filter(Boolean).join(" · ");
-  const issues = sym.issue_codes || [];
+
+  const issues = Array.isArray(sym.issue_codes) ? sym.issue_codes : [];
+  const statusPillsHtml = issues.length
+    ? issues.map((c) => `<span class="pill ${issuePillClass(c, sym)}" style="margin-left:4px">${esc(c)}</span>`).join("")
+    : (normOvlSev === "INFO"
+        ? `<span class="pill p-dim">ALIAS VIEW</span>`
+        : `<span class="pill p-ready">CLEAN</span>`);
+
+  const lenDisplay = (sym.length !== null && sym.length !== undefined && typeof sym.length !== "boolean")
+    ? `${esc(sym.length)} B`
+    : (sym.size_unknown ? "unknown" : "? B");
+  const addrExtHtml = extStr ? ` · Ext: <strong>${esc(extStr)}</strong>` : "";
+  const addrTypeHtml = sym.address_type
+    ? `<div class="mono" style="font-size:12px">AddrType: ${esc(sym.address_type)}</div>`
+    : "";
+  const bitMaskHtml = (bitMaskStr || sym.bit_operation)
+    ? `<div class="mono" style="font-size:12px">${bitMaskStr ? `BIT_MASK: <strong>${esc(bitMaskStr)}</strong>` : ""}${bitMaskStr && sym.bit_operation ? " · " : ""}${sym.bit_operation ? `BitOp: ${esc(sym.bit_operation)}` : ""}</div>`
+    : "";
+  const sizeUnknownHtml = sym.size_unknown
+    ? `<div class="mono muted" style="font-size:11.5px">Size unknown${sym.size_reason ? `: ${esc(sym.size_reason)}` : ""}</div>`
+    : (sym.size_reason ? `<div class="mono muted" style="font-size:11.5px">Size note: ${esc(sym.size_reason)}</div>` : "");
+  const ovlSevHtml = normOvlSev
+    ? `<div style="margin-top:4px;font-size:12px"><span class="muted">Overlap severity:</span> ${ovlSevClass ? `<span class="pill ${ovlSevClass}">${esc(normOvlSev)}</span>` : `<span class="mono">${esc(normOvlSev)}</span>`}</div>`
+    : "";
+
   let fwCardHtml = "";
   if (isPaired()) {
     const sv = getFwValue(sym._origIdx, sym.name);
@@ -1452,16 +1668,19 @@ function renderDetailDrawer(sym) {
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
       <div>${kindPill(sym.kind)} <strong class="mono" style="font-size:14px;margin-left:6px">${esc(sym.name)}</strong>
         <span class="muted mono" style="margin-left:8px">L${esc(sym.line_start)}..${esc(sym.line_end)}</span></div>
-      <div>${issues.map((c) => `<span class="pill ${c.includes("OVERLAP") ? "p-alert" : "p-warn"}" style="margin-left:4px">${esc(c)}</span>`).join("") || `<span class="pill p-ready">CLEAN</span>`}</div>
+      <div>${statusPillsHtml}</div>
     </div>
     ${sym.description ? `<div class="muted" style="font-style:italic;margin-top:4px">&quot;${esc(sym.description)}&quot;</div>` : ""}
     ${extraMeta ? `<div class="mono muted" style="font-size:11.5px;margin-top:4px">${esc(extraMeta)}</div>` : ""}
     <div class="detail-grid">
       <div class="subcard">
         <h3>Address &amp; Storage</h3>
-        <div class="mono" style="font-size:12px">ECU Addr: <strong>${fmtHex(sym.address)}</strong> (${sym.length !== null && sym.length !== undefined ? esc(sym.length) : "?"} B)</div>
+        <div class="mono" style="font-size:12px">ECU Addr: <strong>${fmtHex(sym.address)}</strong> (${lenDisplay})${addrExtHtml}</div>
         <div class="mono" style="font-size:12px">Segment : ${esc(sym.segment_name)} [${esc(sym.memory_region)}]</div>
         <div class="mono" style="font-size:12px">Datatype: ${esc(sym.datatype || "via RECORD_LAYOUT")} · ${esc(sym.endian || "n/a")}</div>
+        ${addrTypeHtml}
+        ${bitMaskHtml}
+        ${sizeUnknownHtml}
         <div class="mono" style="font-size:12px">Limits  : [${esc(sym.lower_limit)} .. ${esc(sym.upper_limit)}] ${esc(sym.unit)}</div>
       </div>
       <div class="subcard">
@@ -1477,6 +1696,7 @@ function renderDetailDrawer(sym) {
         ${axesHtml}
         <div style="margin-top:6px;font-size:12px"><span class="muted">Groups:</span> ${esc((sym.groups || []).join(", ") || "—")}</div>
         <div style="font-size:12px"><span class="muted">Funcs :</span> ${esc((sym.functions || []).join(", ") || "—")}</div>
+        ${ovlSevHtml}
         <div style="margin-top:6px;font-size:12px"><span class="muted">Overlap peers:</span> ${peersHtml}</div>
       </div>${fwCardHtml}
     </div>
@@ -1525,8 +1745,17 @@ function renderSymbols() {
         s._origIdx === state.selectedSymIdx
           ? "selected-row"
           : "";
-      const flags = (s.issue_codes || []).map((c) => `<span class="pill ${c.includes("OVERLAP") ? "p-alert" : "p-warn"}">${esc(c.replace("_ADDR", ""))}</span>`).join(" ");
-      const lenStr = s.length !== null && s.length !== undefined ? esc(s.length) + "B" : "—";
+      const codes = Array.isArray(s.issue_codes) ? s.issue_codes : [];
+      const flags = codes
+        .map((c) => `<span class="pill ${issuePillClass(c, s)}">${esc(String(c ?? "").replace("_ADDR", ""))}</span>`)
+        .join(" ");
+      const normOvlSev = String(s.overlap_severity || "").trim().toUpperCase();
+      const fallbackPill = normOvlSev === "INFO"
+        ? `<span class="pill p-dim">ALIAS</span>`
+        : `<span class="pill p-ready">OK</span>`;
+      const lenStr = s.length !== null && s.length !== undefined && typeof s.length !== "boolean"
+        ? esc(s.length) + "B"
+        : (s.size_unknown ? "? B" : "—");
       let fwCell = "";
       if (paired) {
         const sv = getFwValue(s._origIdx, s.name);
@@ -1547,7 +1776,7 @@ function renderSymbols() {
           <td class="mono ${s.segment_name === "(unmapped)" ? "muted" : ""}">${esc(s.segment_name)}</td>
           <td class="mono muted">${esc(s.compu_method || "—")}</td>
           <td class="mono muted">${esc(s.lower_limit)}..${esc(s.upper_limit)} ${esc(s.unit)}</td>
-          <td>${flags || `<span class="pill p-ready">OK</span>`}</td>${fwCell}
+          <td>${flags || fallbackPill}</td>${fwCell}
         </tr>`;
     }).join("");
   }
@@ -1687,14 +1916,41 @@ function renderProtocol() {
 }
 
 function renderAudit() {
-  const codes = (REPORT.meta && REPORT.meta.code_counts) || {};
-  const findings = REPORT.findings || [];
+  const meta = REPORT.meta || {};
+  const codes = meta.code_counts || {};
+  const sevCounts = meta.sev_counts || {};
+  const rawFindings = Array.isArray(REPORT.findings) ? REPORT.findings : [];
+  const findings = rawFindings.filter(
+    (f) => f !== null && typeof f === "object" && ("severity" in f || "code" in f)
+  );
+
+  const codeRank = Object.create(null);
+  const rankOf = (sev, code) => {
+    const ns = cleanCode(sev).toUpperCase();
+    const nc = cleanCode(code);
+    if (ns === "ERROR" || nc === "ADDR_OVERLAP") return 0;
+    if (ns === "WARNING") return 1;
+    return 2;
+  };
+  for (const f of findings) {
+    const c = cleanCode(f.code);
+    if (!c) continue;
+    const r = rankOf(f.severity, c);
+    if (codeRank[c] === undefined || r < codeRank[c]) codeRank[c] = r;
+  }
+
   const chipHost = document.getElementById("auditChips");
   const allCodes = ["ALL", ...Object.keys(codes)];
   chipHost.innerHTML = allCodes.map((c) => {
     const cnt = c === "ALL" ? findings.length : codes[c];
     const act = state.auditCode === c ? "active" : "";
-    const extra = c === "ADDR_OVERLAP" ? "alert" : (c === "UNMAPPED_ADDR" ? "warn" : "");
+    let extra = "";
+    if (c !== "ALL") {
+      const r = codeRank[c] !== undefined
+        ? codeRank[c]
+        : (ERROR_ISSUE_CODES.has(c) ? 0 : (INFO_ISSUE_CODES.has(c) ? 2 : 1));
+      extra = r === 0 ? "alert" : (r === 1 ? "warn" : "");
+    }
     return `<button class="chip ${extra} ${act}" type="button" data-acode="${esc(c)}">${esc(c)} (${esc(cnt)})</button>`;
   }).join("");
   chipHost.querySelectorAll("button[data-acode]").forEach((b) => {
@@ -1704,21 +1960,53 @@ function renderAudit() {
     });
   });
 
-  const list = findings.filter((f) => state.auditCode === "ALL" || f.code === state.auditCode);
+  const eCnt = safeNonneg(sevCounts.ERROR);
+  const wCnt = safeNonneg(sevCounts.WARNING);
+  const iCnt = safeNonneg(sevCounts.INFO);
+  const ovlPairs = safeNonneg(meta.total_overlap_pairs);
+  const ovlSyms = safeNonneg(meta.actionable_overlap_symbols);
+  const aliasPairs = safeNonneg(meta.total_alias_pairs);
+  const aliasSyms = safeNonneg(meta.alias_overlap_symbols);
+  const parseErrs = safeNonneg(meta.total_parse_errors);
+  const summaryEl = document.getElementById("auditSummary");
+  if (summaryEl) {
+    const parts = [
+      `${eCnt} ERROR, ${wCnt} WARNING, ${iCnt} INFO`,
+      `Overlaps: ${ovlPairs} pair(s) (${ovlSyms} sym(s))`,
+      `Aliases: ${aliasPairs} pair(s) (${aliasSyms} sym(s))`,
+      `Parse errors: ${parseErrs}`,
+    ];
+    if (meta.has_truncation) parts.push("Finding rows capped at display limits");
+    summaryEl.innerHTML = esc(parts.join(" · "));
+  }
+
+  const list = findings.filter(
+    (f) => state.auditCode === "ALL" || cleanCode(f.code) === state.auditCode
+  );
   document.getElementById("auditCount").textContent = `${list.length} finding(s)`;
-  const symNameSet = new Set((REPORT.symbols || []).map((s) => s.name));
+  const symNameSet = new Set(
+    (Array.isArray(REPORT.symbols) ? REPORT.symbols : [])
+      .filter((s) => s && typeof s === "object")
+      .map((s) => s.name)
+  );
   const body = document.getElementById("auditBody");
 
   if (!list.length) {
-    body.innerHTML = `<tr><td colspan="5" class="muted">No audit findings — report is clean.</td></tr>`;
+    const hasTotals = ovlPairs > 0 || aliasPairs > 0 || parseErrs > 0 || ovlSyms > 0 || aliasSyms > 0;
+    const emptyMsg = findings.length > 0
+      ? "No findings match the selected code."
+      : (hasTotals ? "No individual audit finding rows recorded." : "No audit findings — report is clean.");
+    body.innerHTML = `<tr><td colspan="5" class="muted">${esc(emptyMsg)}</td></tr>`;
     return;
   }
 
   const maxRows = 250;
   let rowsHtml = list.slice(0, maxRows).map((f) => {
-    const sc = (f.severity === "ERROR" || f.code === "ADDR_OVERLAP")
+    const normSev = cleanCode(f.severity).toUpperCase();
+    const normCode = cleanCode(f.code);
+    const sc = (normSev === "ERROR" || normCode === "ADDR_OVERLAP")
       ? "p-alert"
-      : (f.severity === "WARNING" ? "p-warn" : "p-dim");
+      : (normSev === "WARNING" ? "p-warn" : "p-dim");
     const symCell = f.symbol && symNameSet.has(f.symbol)
       ? `<button class="sym-jump" type="button" data-jump="${esc(f.symbol)}">${esc(f.symbol)}</button>`
       : `<span class="mono">${esc(f.symbol || "—")}</span>`;
@@ -1946,8 +2234,9 @@ def render_html_report(report: A2LReport) -> str:
     5-character client-side DOM escaping with zero inline ``on*=`` attributes,
     and emits zero ``http://`` or ``https://`` URLs.
     """
-    sev_counts = Counter(f.severity for f in report.findings)
-    code_counts = Counter(f.code for f in report.findings)
+    metrics = summarize_audit_metrics(report)
+    sev_counts = Counter(metrics["severity_counts"])
+    code_counts = Counter(metrics["code_counts"])
     mem_svg = build_memory_svg(report)
 
     payload = _build_payload(report, sev_counts, code_counts)
@@ -1956,26 +2245,43 @@ def render_html_report(report: A2LReport) -> str:
     fw_banner_html = _render_firmware_banner(fw_payload)
     fw_th_html = "              <th>FW Value</th>\n" if fw_payload is not None else ""
 
-    fname_clean = sanitize_text(report.filename) or "untitled.a2l"
+    symbols = _safe_seq(getattr(report, "symbols", None))
+    segments = _safe_seq(getattr(report, "segments", None))
+    unmapped_ranges = _safe_seq(getattr(report, "unmapped_ranges", None))
+    groups = _safe_seq(getattr(report, "groups", None))
+    functions = _safe_seq(getattr(report, "functions", None))
+    compu_methods = _safe_seq(getattr(report, "compu_methods", None))
+    record_layouts = _safe_seq(getattr(report, "record_layouts", None))
+
+    fname_clean = sanitize_text(getattr(report, "filename", "")) or "untitled.a2l"
     title_esc = _esc(f"A2L Analysis Report — {fname_clean}")
     fname_esc = _esc(fname_clean)
-    proj_parts = [p for p in (sanitize_text(report.project_name), sanitize_text(report.module_name)) if p]
+    proj_parts = [
+        p
+        for p in (
+            sanitize_text(getattr(report, "project_name", "")),
+            sanitize_text(getattr(report, "module_name", "")),
+        )
+        if p
+    ]
     proj_esc = _esc(" / ".join(proj_parts) if proj_parts else "—")
-    ver_esc = _esc(report.asap2_version or "—")
-    hdr_ver_esc = _esc(report.header_version or "—")
-    proj_no_esc = _esc(report.project_no or "—")
-    hdr_cmt_esc = _esc(report.header_comment or "—")
+    ver_esc = _esc(getattr(report, "asap2_version", "") or "—")
+    hdr_ver_esc = _esc(getattr(report, "header_version", "") or "—")
+    proj_no_esc = _esc(getattr(report, "project_no", "") or "—")
+    hdr_cmt_esc = _esc(getattr(report, "header_comment", "") or "—")
 
-    size_bytes = max(0, int(report.size_bytes))
-    line_count = max(0, int(report.line_count))
-    parse_ms = _safe_float(report.parse_ms, 0.0)
+    size_bytes = _safe_nonneg_int(getattr(report, "size_bytes", 0))
+    line_count = _safe_nonneg_int(getattr(report, "line_count", 0))
+    parse_ms = _safe_float(getattr(report, "parse_ms", 0.0), 0.0)
 
     # Symbol breakdown bars
-    max_k = max((max(0, int(v)) for v in report.kind_counts.values()), default=0) or 1
-    total_syms = max(1, len(report.symbols))
+    raw_kind_counts = getattr(report, "kind_counts", None)
+    kind_counts_map = raw_kind_counts if isinstance(raw_kind_counts, Mapping) else {}
+    max_k = max((_safe_nonneg_int(v) for v in kind_counts_map.values()), default=0) or 1
+    total_syms = max(1, len(symbols))
     kind_bars_html: list[str] = []
-    for k, raw_cnt in report.kind_counts.items():
-        cnt = max(0, int(raw_cnt))
+    for k, raw_cnt in kind_counts_map.items():
+        cnt = _safe_nonneg_int(raw_cnt)
         pct = round((cnt / max_k) * 100.0, 1)
         share = round((cnt / total_syms) * 100.0, 1)
         cls = (
@@ -1997,13 +2303,15 @@ def render_html_report(report: A2LReport) -> str:
         else '<p class="muted" style="font-size:12px;margin:4px 0">No symbols declared.</p>'
     )
 
-    mod_common_items = report.mod_common.items() if isinstance(report.mod_common, dict) else ()
+    raw_mod_common = getattr(report, "mod_common", None)
+    mod_common_items = raw_mod_common.items() if isinstance(raw_mod_common, Mapping) else ()
     mod_common_rows = "".join(
         f"<tr><td class='mono muted'>{_esc(k)}</td><td class='mono'>{_esc(v)}</td></tr>"
         for k, v in mod_common_items
     ) or "<tr><td colspan='2' class='muted'>Not declared</td></tr>"
 
-    mod_par = report.mod_par if isinstance(report.mod_par, dict) else {}
+    raw_mod_par = getattr(report, "mod_par", None)
+    mod_par = raw_mod_par if isinstance(raw_mod_par, Mapping) else {}
     raw_sys_consts = mod_par.get("system_constants", [])
     sys_consts = raw_sys_consts if isinstance(raw_sys_consts, (list, tuple)) else []
     sys_const_html = (
@@ -2011,15 +2319,72 @@ def render_html_report(report: A2LReport) -> str:
         or "<li class='muted'>None</li>"
     )
 
-    char_count = int(report.section_counts.get("CHARACTERISTIC", sum(1 for s in report.symbols if s.section == "CHARACTERISTIC")))
-    meas_count = int(report.section_counts.get("MEASUREMENT", sum(1 for s in report.symbols if s.section == "MEASUREMENT")))
-    axis_count = int(report.section_counts.get("AXIS_PTS", sum(1 for s in report.symbols if s.section == "AXIS_PTS")))
-    orphan_compu = int(code_counts.get("ORPHAN_COMPU", 0))
-    orphan_layout = int(code_counts.get("ORPHAN_LAYOUT", 0))
-    addr_overlap = int(code_counts.get("ADDR_OVERLAP", 0))
-    unmapped_addr = int(code_counts.get("UNMAPPED_ADDR", 0))
-    if_data_count = int(report.protocol.if_data_count)
-    a2ml_state = "present" if report.protocol.has_a2ml else "absent"
+    raw_sec_counts = getattr(report, "section_counts", None)
+    sec_counts_map = raw_sec_counts if isinstance(raw_sec_counts, Mapping) else {}
+    char_count = (
+        _safe_nonneg_int(sec_counts_map["CHARACTERISTIC"])
+        if "CHARACTERISTIC" in sec_counts_map
+        else sum(1 for s in symbols if s is not None and getattr(s, "section", "") == "CHARACTERISTIC")
+    )
+    meas_count = (
+        _safe_nonneg_int(sec_counts_map["MEASUREMENT"])
+        if "MEASUREMENT" in sec_counts_map
+        else sum(1 for s in symbols if s is not None and getattr(s, "section", "") == "MEASUREMENT")
+    )
+    axis_count = (
+        _safe_nonneg_int(sec_counts_map["AXIS_PTS"])
+        if "AXIS_PTS" in sec_counts_map
+        else sum(1 for s in symbols if s is not None and getattr(s, "section", "") == "AXIS_PTS")
+    )
+
+    err_count = metrics["severity_counts"]["ERROR"]
+    warn_count = metrics["severity_counts"]["WARNING"]
+    info_count = metrics["severity_counts"]["INFO"]
+    finding_count = metrics["finding_count"]
+    orphan_compu = _safe_nonneg_int(code_counts.get("ORPHAN_COMPU", 0))
+    orphan_layout = _safe_nonneg_int(code_counts.get("ORPHAN_LAYOUT", 0))
+    orphan_tab = _safe_nonneg_int(code_counts.get("ORPHAN_COMPU_TAB", 0))
+    compu_layout_sub = (
+        f"{orphan_compu} + {orphan_layout} unused · {orphan_tab} orphan tab(s)"
+        if orphan_tab > 0
+        else f"{orphan_compu} + {orphan_layout} unused"
+    )
+
+    total_overlap_pairs = metrics["total_overlap_pairs"]
+    total_alias_pairs = metrics["total_alias_pairs"]
+    total_parse_errors = metrics["total_parse_errors"]
+    actionable_overlap_symbols = metrics["actionable_overlap_symbols"]
+    alias_overlap_symbols = metrics["alias_overlap_symbols"]
+    unmapped_count = metrics["unmapped_count"]
+
+    ovl_color = "var(--alert)" if total_overlap_pairs > 0 else "var(--ready)"
+    ovl_sub = f"{actionable_overlap_symbols} conflict sym(s) · {total_alias_pairs} alias pair(s)"
+    unmapped_color = "var(--warn)" if unmapped_count > 0 else "var(--ready)"
+    unmapped_sub = (
+        "No MEMORY_SEGMENT declared"
+        if ("NO_MEMORY_SEGMENTS" in code_counts and unmapped_count == 0)
+        else "Outside MEMORY_SEGMENT"
+    )
+
+    audit_badge_cls = (
+        "toc-badge alert"
+        if err_count > 0
+        else ("toc-badge warn" if warn_count > 0 else "toc-badge")
+    )
+
+    audit_summary_parts = [
+        f"{err_count} ERROR, {warn_count} WARNING, {info_count} INFO",
+        f"Overlaps: {total_overlap_pairs} pair(s) ({actionable_overlap_symbols} sym(s))",
+        f"Aliases: {total_alias_pairs} pair(s) ({alias_overlap_symbols} sym(s))",
+        f"Parse errors: {total_parse_errors}",
+    ]
+    if metrics["has_truncation"]:
+        audit_summary_parts.append("Finding rows capped at display limits")
+    audit_summary_esc = _esc(" · ".join(audit_summary_parts))
+
+    proto = getattr(report, "protocol", None)
+    if_data_count = _safe_nonneg_int(getattr(proto, "if_data_count", 0)) if proto is not None else 0
+    a2ml_state = "present" if (proto is not None and bool(getattr(proto, "has_a2ml", False))) else "absent"
 
     script_block = (
         'const REPORT = JSON.parse(document.getElementById("reportData").textContent);\n'
@@ -2052,13 +2417,13 @@ def render_html_report(report: A2LReport) -> str:
         '  <nav class="sidebar" aria-label="Report Sections">\n'
         '    <div class="toc-hdr">Report Sections</div>\n'
         f'    <a class="toc-link active" href="#sec-overview"><span>1. Executive Overview</span><span class="toc-badge">{ver_esc}</span></a>\n'
-        f'    <a class="toc-link" href="#sec-memory"><span>2. Memory Map</span><span class="toc-badge">{len(report.segments)} seg</span></a>\n'
-        f'    <a class="toc-link" href="#sec-symbols"><span>3. Symbol Explorer</span><span class="toc-badge">{len(report.symbols)}</span></a>\n'
-        f'    <a class="toc-link" href="#sec-hierarchy"><span>4. Groups &amp; Functions</span><span class="toc-badge">{len(report.groups) + len(report.functions)}</span></a>\n'
-        f'    <a class="toc-link" href="#sec-compu"><span>5. COMPU_METHOD</span><span class="toc-badge">{len(report.compu_methods)}</span></a>\n'
-        f'    <a class="toc-link" href="#sec-layouts"><span>6. RECORD_LAYOUT</span><span class="toc-badge">{len(report.record_layouts)}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-memory"><span>2. Memory Map</span><span class="toc-badge">{len(segments)} seg</span></a>\n'
+        f'    <a class="toc-link" href="#sec-symbols"><span>3. Symbol Explorer</span><span class="toc-badge">{len(symbols)}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-hierarchy"><span>4. Groups &amp; Functions</span><span class="toc-badge">{len(groups) + len(functions)}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-compu"><span>5. COMPU_METHOD</span><span class="toc-badge">{len(compu_methods)}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-layouts"><span>6. RECORD_LAYOUT</span><span class="toc-badge">{len(record_layouts)}</span></a>\n'
         f'    <a class="toc-link" href="#sec-protocol"><span>7. XCP &amp; ASAP2 1.7</span><span class="toc-badge">{if_data_count}</span></a>\n'
-        f'    <a class="toc-link" href="#sec-audit"><span>8. Integrity Audit</span><span class="toc-badge warn">{len(report.findings)}</span></a>\n\n'
+        f'    <a class="toc-link" href="#sec-audit"><span>8. Integrity Audit</span><span class="{audit_badge_cls}">{finding_count}</span></a>\n\n'
         '    <div class="toc-hdr" style="margin-top:16px">Quick Slice Export</div>\n'
         '    <div style="display:flex;flex-direction:column;gap:6px;padding:0 6px;">\n'
         '      <button class="btn" id="exportCsvBtn" type="button">Download Filtered CSV</button>\n'
@@ -2077,12 +2442,12 @@ def render_html_report(report: A2LReport) -> str:
         f'        <span class="muted mono">{size_bytes:,} B · {line_count:,} lines · {hdr_ver_esc}</span>\n'
         "      </div>\n"
         '      <div class="kpi-grid">\n'
-        f'        <div class="kpi-card"><div class="kpi-lbl">Symbols Total</div><div class="kpi-val">{len(report.symbols)}</div><div class="kpi-sub">{char_count} CHAR · {meas_count} MEAS · {axis_count} AXIS</div></div>\n'
-        f'        <div class="kpi-card"><div class="kpi-lbl">Memory Segments</div><div class="kpi-val" style="color:var(--source)">{len(report.segments)}</div><div class="kpi-sub">{len(report.unmapped_ranges)} unmapped cluster(s)</div></div>\n'
-        f'        <div class="kpi-card"><div class="kpi-lbl">Groups / Functions</div><div class="kpi-val">{len(report.groups)} / {len(report.functions)}</div><div class="kpi-sub">Cross-linked hierarchy</div></div>\n'
-        f'        <div class="kpi-card"><div class="kpi-lbl">Compu / Layouts</div><div class="kpi-val">{len(report.compu_methods)} / {len(report.record_layouts)}</div><div class="kpi-sub">{orphan_compu} + {orphan_layout} unused</div></div>\n'
-        f'        <div class="kpi-card"><div class="kpi-lbl">Address Overlaps</div><div class="kpi-val" style="color:var(--alert)">{addr_overlap}</div><div class="kpi-sub">Span collisions detected</div></div>\n'
-        f'        <div class="kpi-card"><div class="kpi-lbl">Unmapped Addrs</div><div class="kpi-val" style="color:var(--warn)">{unmapped_addr}</div><div class="kpi-sub">Outside MEMORY_SEGMENT</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Symbols Total</div><div class="kpi-val">{len(symbols)}</div><div class="kpi-sub">{char_count} CHAR · {meas_count} MEAS · {axis_count} AXIS</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Memory Segments</div><div class="kpi-val" style="color:var(--source)">{len(segments)}</div><div class="kpi-sub">{len(unmapped_ranges)} unmapped cluster(s)</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Groups / Functions</div><div class="kpi-val">{len(groups)} / {len(functions)}</div><div class="kpi-sub">Cross-linked hierarchy</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Compu / Layouts</div><div class="kpi-val">{len(compu_methods)} / {len(record_layouts)}</div><div class="kpi-sub">{compu_layout_sub}</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Address Overlaps</div><div class="kpi-val" style="color:{ovl_color}">{total_overlap_pairs}</div><div class="kpi-sub">{ovl_sub}</div></div>\n'
+        f'        <div class="kpi-card"><div class="kpi-lbl">Unmapped Addrs</div><div class="kpi-val" style="color:{unmapped_color}">{unmapped_count}</div><div class="kpi-sub">{unmapped_sub}</div></div>\n'
         "      </div>\n\n"
         f"{fw_banner_html}"
         '      <div class="two-col">\n'
@@ -2166,8 +2531,8 @@ def render_html_report(report: A2LReport) -> str:
         '      <div class="sec-head">\n'
         "        <h2>§4 GROUP &amp; FUNCTION Hierarchy</h2>\n"
         '        <div style="display:flex;gap:6px">\n'
-        f'          <button class="chip active" id="tabGroups" type="button">GROUPs ({len(report.groups)})</button>\n'
-        f'          <button class="chip" id="tabFuncs" type="button">FUNCTIONs ({len(report.functions)})</button>\n'
+        f'          <button class="chip active" id="tabGroups" type="button">GROUPs ({len(groups)})</button>\n'
+        f'          <button class="chip" id="tabFuncs" type="button">FUNCTIONs ({len(functions)})</button>\n'
         '          <button class="btn" id="expandTreeBtn" type="button">Expand All</button>\n'
         '          <button class="btn" id="collapseTreeBtn" type="button">Collapse All</button>\n'
         "        </div>\n"
@@ -2224,8 +2589,9 @@ def render_html_report(report: A2LReport) -> str:
         '    <section id="sec-audit" class="block">\n'
         '      <div class="sec-head">\n'
         "        <h2>§8 Integrity &amp; Hygiene Audit</h2>\n"
-        '        <span id="auditCount" class="muted mono"></span>\n'
+        f'        <span id="auditCount" class="muted mono">{finding_count} finding(s)</span>\n'
         "      </div>\n"
+        f'      <div id="auditSummary" class="muted mono" style="font-size:12px;margin-bottom:10px">{audit_summary_esc}</div>\n'
         '      <div class="toolbar" id="auditChips"></div>\n'
         '      <div style="overflow-x:auto">\n'
         "        <table>\n"

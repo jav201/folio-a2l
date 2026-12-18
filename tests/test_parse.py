@@ -2019,25 +2019,15 @@ def test_malformed_parse_error_cap_200(tmp_path: Path) -> None:
 
     report = analyze_a2l(_write_a2l(tmp_path, "stray_250.a2l", a2l))
     parse_findings = [f for f in report.findings if f.code == "PARSE_ERROR"]
+    trunc_findings = [f for f in report.findings if f.code == "FINDINGS_TRUNCATED"]
 
-    assert MAX_PARSE_ERRORS <= len(parse_findings) <= MAX_PARSE_ERRORS + 1
+    assert len(parse_findings) == MAX_PARSE_ERRORS
     assert all(f.severity == "ERROR" for f in parse_findings)
     numbered = [f for f in parse_findings if isinstance(f.line, int) and f.line >= 1]
-    assert len(numbered) >= MAX_PARSE_ERRORS - 1
-
-    notice_keywords = (
-        "truncat",
-        "more",
-        "omit",
-        "suppress",
-        "additional",
-        "limit",
-        "exceed",
-        "cap",
-    )
-    assert any(
-        any(kw in f.message.lower() for kw in notice_keywords) for f in parse_findings
-    ), "Expected a truncation notice among capped PARSE_ERROR findings"
+    assert len(numbered) == MAX_PARSE_ERRORS
+    assert len(trunc_findings) == 1
+    assert trunc_findings[0].severity == "INFO"
+    assert report.total_parse_errors == stray_count
 
 
 # ---------------------------------------------------------------------------
@@ -2348,10 +2338,10 @@ def test_e5_f11_bare_cr_line_endings_and_embedded_cr_keep_exact_snippets(tmp_pat
 
 
 def test_e5_f13_axis_descr_zero_points_preserves_later_std_axis_alignment(tmp_path: Path) -> None:
-    """Verify R-A2L-004 keeps AXIS_DESCR attributes aligned with axis points when an earlier axis has 0 points."""
+    """Verify R-A2L-004 and R-VAL-009: 0-point FIX_AXIS flags unknown size while positive FIX_AXIS keeps Y STD_AXIS aligned."""
     from folio_a2l.audit import analyze_a2l
 
-    a2l = (
+    a2l_zero = (
         "ASAP2_VERSION 1 71\n"
         '/begin PROJECT AxAlign ""\n'
         '  /begin MODULE M ""\n'
@@ -2360,15 +2350,21 @@ def test_e5_f13_axis_descr_zero_points_preserves_later_std_axis_alignment(tmp_pa
         "      NO_AXIS_PTS_Y 2 UBYTE\n"
         "      AXIS_PTS_Y 3 UWORD INDEX_INCR DIRECT\n"
         "    /end RECORD_LAYOUT\n"
-        '    /begin CHARACTERISTIC M_Test ""\n'
+        '    /begin CHARACTERISTIC M_Zero ""\n'
         "      MAP 0x1000 RL_MAP 0 NO_COMPU_METHOD 0 100\n"
         "      /begin AXIS_DESCR FIX_AXIS X_In NO_COMPU_METHOD 0 0 10 /end AXIS_DESCR\n"
+        "      /begin AXIS_DESCR STD_AXIS Y_In NO_COMPU_METHOD 4 0 100 /end AXIS_DESCR\n"
+        "    /end CHARACTERISTIC\n"
+        '    /begin CHARACTERISTIC M_Valid ""\n'
+        "      MAP 0x1100 RL_MAP 0 NO_COMPU_METHOD 0 100\n"
+        "      /begin AXIS_DESCR FIX_AXIS X_In NO_COMPU_METHOD 1 0 10 /end AXIS_DESCR\n"
         "      /begin AXIS_DESCR STD_AXIS Y_In NO_COMPU_METHOD 4 0 100 /end AXIS_DESCR\n"
         "    /end CHARACTERISTIC\n"
         "  /end MODULE\n"
         "/end PROJECT\n"
     )
-    r = analyze_a2l(_write_a2l(tmp_path, "ax_align.a2l", a2l))
-    sym = r.symbols[0]
-    # 4 UWORD FNC values (8 B) + 1 UBYTE NO_AXIS_PTS_Y (1 B) + 4 UWORD AXIS_PTS_Y (8 B) = 17 B
-    assert sym.length == 17
+    r = analyze_a2l(_write_a2l(tmp_path, "ax_align.a2l", a2l_zero))
+    by_name = {s.name: s for s in r.symbols}
+    assert by_name["M_Zero"].length is None
+    # 1*4 UWORD FNC values (8 B) + 1 UBYTE NO_AXIS_PTS_Y (1 B) + 4 UWORD AXIS_PTS_Y (8 B) = 17 B
+    assert by_name["M_Valid"].length == 17

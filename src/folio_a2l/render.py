@@ -9,7 +9,8 @@ rules, ASAP2 formatting helpers, proportional Braille dot-matrix bars, and the
 from __future__ import annotations
 
 import bisect
-from collections.abc import Mapping
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 import math
 import re
@@ -118,6 +119,27 @@ def _safe_finite_float(value: object) -> float | None:
     if not math.isfinite(fval):
         return None
     return fval
+
+
+def _safe_seq(value: object) -> tuple[object, ...]:
+    """Return a read-only tuple for iterable collections, excluding strings, bytes, and mappings."""
+    if value is None or isinstance(value, (str, bytes, bytearray, memoryview, Mapping)):
+        return ()
+    if isinstance(value, tuple):
+        return value
+    if not isinstance(value, Iterable):
+        return ()
+    try:
+        return tuple(value)
+    except TypeError:
+        return ()
+
+
+def _safe_nonneg_int(value: object) -> int:
+    """Coerce a non-bool integer to a non-negative ``int``."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return int(value) if value > 0 else 0
 
 
 def _clean_single_line(text: object) -> str:
@@ -324,8 +346,10 @@ def render_braille_bar(
 
 def _segment_color_key(seg: MemorySegmentReport) -> str:
     """Pick a semantic palette key for a declared MEMORY_SEGMENT."""
-    usage = seg.usage.strip().upper() if isinstance(seg.usage, str) else ""
-    kind = seg.kind.strip().upper() if isinstance(seg.kind, str) else ""
+    raw_usage = getattr(seg, "usage", "")
+    raw_kind = getattr(seg, "kind", "")
+    usage = raw_usage.strip().upper() if isinstance(raw_usage, str) else ""
+    kind = raw_kind.strip().upper() if isinstance(raw_kind, str) else ""
     if "CODE" in usage:
         return "ready"
     if "VAR" in usage or kind in {"RAM", "REGISTER"}:
@@ -336,40 +360,57 @@ def _segment_color_key(seg: MemorySegmentReport) -> str:
 
 
 def _build_atlas_zones(report: A2LReport) -> list[_AtlasZone]:
-    """Build sorted declared + unmapped atlas zones with O(S + U log S) overlap counts."""
-    segments: list[MemorySegmentReport] = list(getattr(report, "segments", ()) or ())
-    unmapped_ranges = list(getattr(report, "unmapped_ranges", ()) or ())
-    symbols: list[SymbolReport] = list(getattr(report, "symbols", ()) or ())
+    """Build sorted declared + unmapped atlas zones with O(S + U log S) scoped overlap counts."""
+    segments: list[MemorySegmentReport] = [
+        seg for seg in _safe_seq(getattr(report, "segments", None)) if seg is not None
+    ]
+    unmapped_ranges = _safe_seq(getattr(report, "unmapped_ranges", None))
+    symbols: list[SymbolReport] = [
+        sym for sym in _safe_seq(getattr(report, "symbols", None)) if sym is not None
+    ]
 
-    overlap_addrs = sorted(
-        int(s.address)
-        for s in symbols
-        if not isinstance(s.address, bool)
-        and isinstance(s.address, int)
-        and not isinstance(s.overlap_count, bool)
-        and isinstance(s.overlap_count, int)
-        and s.overlap_count > 0
-    )
+    all_unmapped_overlap_addrs: list[int] = []
+    scoped_unmapped_overlap_addrs: dict[tuple[str, int], list[int]] = defaultdict(list)
+
+    for sym in symbols:
+        raw_seg = getattr(sym, "segment_name", "")
+        seg_norm = _clean_single_line(raw_seg).strip() if raw_seg is not None else ""
+        if seg_norm not in ("", "(unmapped)"):
+            continue
+        raw_addr = getattr(sym, "address", None)
+        if isinstance(raw_addr, bool) or not isinstance(raw_addr, int):
+            continue
+        if _safe_nonneg_int(getattr(sym, "overlap_count", 0)) <= 0:
+            continue
+        addr_i = int(raw_addr)
+        all_unmapped_overlap_addrs.append(addr_i)
+        scope_key = (
+            _clean_single_line(getattr(sym, "module_name", "")).strip(),
+            _safe_nonneg_int(getattr(sym, "address_extension", 0)),
+        )
+        scoped_unmapped_overlap_addrs[scope_key].append(addr_i)
+
+    all_unmapped_overlap_addrs.sort()
+    for scope_addrs in scoped_unmapped_overlap_addrs.values():
+        scope_addrs.sort()
 
     zones: list[_AtlasZone] = []
 
     for seg in segments:
-        if isinstance(seg.base, bool) or not isinstance(seg.base, int):
+        raw_base = getattr(seg, "base", None)
+        if isinstance(raw_base, bool) or not isinstance(raw_base, int):
             continue
-        base = int(seg.base)
-        raw_size = seg.size if (not isinstance(seg.size, bool) and isinstance(seg.size, int)) else 0
-        if not isinstance(seg.end, bool) and isinstance(seg.end, int) and seg.end >= base:
-            end = int(seg.end)
+        base = int(raw_base)
+        raw_size = _safe_nonneg_int(getattr(seg, "size", 0))
+        raw_end = getattr(seg, "end", None)
+        if not isinstance(raw_end, bool) and isinstance(raw_end, int) and raw_end >= base:
+            end = int(raw_end)
         else:
-            end = base + max(0, int(raw_size))
-        occ_val = _safe_finite_float(seg.occupancy_pct)
+            end = base + raw_size
+        occ_val = _safe_finite_float(getattr(seg, "occupancy_pct", 0.0))
         occ = max(0.0, min(100.0, occ_val)) if occ_val is not None else 0.0
-        ov = (
-            max(0, int(seg.overlap_count))
-            if (not isinstance(seg.overlap_count, bool) and isinstance(seg.overlap_count, int))
-            else 0
-        )
-        label = _clean_single_line(seg.name).strip() or "SEG"
+        ov = _safe_nonneg_int(getattr(seg, "overlap_count", 0))
+        label = _clean_single_line(getattr(seg, "name", "")).strip() or "SEG"
         zones.append(
             _AtlasZone(
                 label=label,
@@ -389,6 +430,9 @@ def _build_atlas_zones(report: A2LReport) -> list[_AtlasZone]:
             raw_start = entry.get("start")
             raw_end = entry.get("end")
             raw_count = entry.get("count")
+            has_scope_meta = ("module_name" in entry) or ("address_extension" in entry)
+            raw_mod = entry.get("module_name", "") if has_scope_meta else ""
+            raw_ext = entry.get("address_extension", 0) if has_scope_meta else 0
         except Exception:
             continue
         if isinstance(raw_start, bool) or not isinstance(raw_start, int):
@@ -398,14 +442,19 @@ def _build_atlas_zones(report: A2LReport) -> list[_AtlasZone]:
             u_end = int(raw_end)
         else:
             u_end = u_start
-        u_count = (
-            max(0, int(raw_count))
-            if (not isinstance(raw_count, bool) and isinstance(raw_count, int))
-            else 0
-        )
+        u_count = _safe_nonneg_int(raw_count)
 
-        lo = bisect.bisect_left(overlap_addrs, u_start)
-        hi = bisect.bisect_left(overlap_addrs, max(u_start + 1, u_end))
+        if has_scope_meta:
+            entry_scope = (
+                _clean_single_line(raw_mod).strip(),
+                _safe_nonneg_int(raw_ext),
+            )
+            addrs = scoped_unmapped_overlap_addrs.get(entry_scope, ())
+        else:
+            addrs = all_unmapped_overlap_addrs
+
+        lo = bisect.bisect_left(addrs, u_start)
+        hi = bisect.bisect_left(addrs, max(u_start + 1, u_end))
         u_overlaps = hi - lo
 
         occ = min(100.0, max(25.0, float(u_count) * 15.0)) if u_count > 0 else 0.0

@@ -64,6 +64,11 @@ EXPECTED_V10_JSON_KEYS: frozenset[str] = frozenset(
         "code_counts",
         "kind_counts",
         "has_xcp",
+        "total_overlap_pairs",
+        "total_alias_pairs",
+        "total_parse_errors",
+        "actionable_overlap_symbols",
+        "alias_overlap_symbols",
     }
 )
 

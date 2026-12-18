@@ -1,0 +1,31 @@
+mutant-run: 10 mutant(s)
+R-A2L-009: KILLED
+    1 failed, 245 passed in 2.05s
+
+R-A2L-010: KILLED
+    1 failed, 245 passed in 2.07s
+
+R-A2L-011: KILLED
+    3 failed, 243 passed in 2.10s
+
+R-A2L-012: KILLED
+    3 failed, 243 passed in 2.10s
+
+R-A2L-015: KILLED
+    4 failed, 242 passed in 2.10s
+
+R-VAL-011: KILLED
+    1 failed, 245 passed in 2.06s
+
+R-VAL-012: KILLED
+    8 failed, 238 passed in 1.99s
+
+R-VAL-013: KILLED
+    3 failed, 243 passed in 2.11s
+
+R-VAL-014: KILLED
+    1 failed, 245 passed in 2.10s
+
+R-VAL-015: KILLED
+    19 failed, 227 passed in 2.11s
+

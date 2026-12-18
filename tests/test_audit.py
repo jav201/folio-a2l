@@ -372,7 +372,7 @@ ASAP2_VERSION 1 71
 
 
 def test_segment_invalid_bounds_ignored_and_4gib_boundary(tmp_path: Path) -> None:
-    """R-A2L-003: Segments with size <= 0, base < 0, or base + size > 2**32 are ignored; base + size == 2**32 is valid."""
+    """R-A2L-003: Segments with size <= 0, base < 0, or base + size > 2**64 are ignored; base + size == 2**64 is valid."""
     a2l_text = """\
 ASAP2_VERSION 1 71
 /begin PROJECT SegBounds "Segment bounds test"
@@ -381,8 +381,8 @@ ASAP2_VERSION 1 71
       /begin MEMORY_SEGMENT BadZero "Zero size" DATA FLASH INTERN 0x00020000 0x0 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
       /begin MEMORY_SEGMENT BadNegSize "Neg size" DATA FLASH INTERN 0x00030000 -16 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
       /begin MEMORY_SEGMENT BadNegBase "Neg base" DATA FLASH INTERN -16 0x100 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
-      /begin MEMORY_SEGMENT BadOver4G "Overflow" DATA FLASH INTERN 0xFFFFF000 0x00002000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
-      /begin MEMORY_SEGMENT ValidTop "Exact 4GiB" DATA ROM INTERN 0xFFFFF000 0x00001000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
+      /begin MEMORY_SEGMENT BadOver64 "Overflow" DATA FLASH INTERN 0xFFFFFFFFFFFFF000 0x00002000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
+      /begin MEMORY_SEGMENT ValidTop "Exact 64-bit" DATA ROM INTERN 0xFFFFFFFFFFFFF000 0x00001000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
       /begin MEMORY_SEGMENT ValidLow "Valid low" DATA FLASH INTERN 0x00010000 0x00001000 -1 -1 -1 -1 -1 /end MEMORY_SEGMENT
     /end MOD_PAR
   /end MODULE
@@ -395,7 +395,7 @@ ASAP2_VERSION 1 71
 
     assert [s.name for s in report.segments] == ["ValidLow", "ValidTop"]
     assert report.segments[0].base == 0x00010000
-    assert report.segments[1].base == 0xFFFFF000
+    assert report.segments[1].base == 0xFFFFFFFFFFFFF000
     assert report.segments[1].end == MAX_ADDRESS_SPACE
 
 
@@ -423,13 +423,13 @@ def test_overlap_identical_address_and_distinct_segment_count() -> None:
         raw_syms, seg_defs, [], [], {}, {}, {}, {}, []
     )
 
-    overlap_findings = [f for f in findings if f.code == "ADDR_OVERLAP"]
+    overlap_findings = [f for f in findings if f.code == "ADDR_OVERLAP_CAL_EXACT"]
     assert len(overlap_findings) >= 1
     assert all(f.severity == "WARNING" for f in overlap_findings)
 
     sym_by_name = {s.name: s for s in symbols}
-    assert "ADDR_OVERLAP" in sym_by_name["PairA"].issue_codes
-    assert "ADDR_OVERLAP" in sym_by_name["PairB"].issue_codes
+    assert "ADDR_OVERLAP_CAL_EXACT" in sym_by_name["PairA"].issue_codes
+    assert "ADDR_OVERLAP_CAL_EXACT" in sym_by_name["PairB"].issue_codes
     assert sym_by_name["PairA"].overlap_count == 1
     assert "PairB" in sym_by_name["PairA"].overlap_with
     assert sym_by_name["PairB"].overlap_count == 1
@@ -438,7 +438,7 @@ def test_overlap_identical_address_and_distinct_segment_count() -> None:
     quad_names = {"Quad1", "Quad2", "Quad3", "Quad4"}
     for name in quad_names:
         sym = sym_by_name[name]
-        assert "ADDR_OVERLAP" in sym.issue_codes
+        assert "ADDR_OVERLAP_CAL_EXACT" in sym.issue_codes
         assert sym.overlap_count == 3
         assert set(sym.overlap_with) == quad_names - {name}
 
@@ -460,13 +460,13 @@ def test_overlap_partial_span() -> None:
         raw_syms, seg_defs, [], [], {}, {}, {}, {}, []
     )
 
-    overlap_findings = [f for f in findings if f.code == "ADDR_OVERLAP"]
+    overlap_findings = [f for f in findings if f.code == "ADDR_OVERLAP_PARTIAL"]
     assert len(overlap_findings) >= 1
-    assert all(f.severity == "WARNING" for f in overlap_findings)
+    assert all(f.severity == "ERROR" for f in overlap_findings)
 
     sym_by_name = {s.name: s for s in symbols}
-    assert "ADDR_OVERLAP" in sym_by_name["SymA"].issue_codes
-    assert "ADDR_OVERLAP" in sym_by_name["SymB"].issue_codes
+    assert "ADDR_OVERLAP_PARTIAL" in sym_by_name["SymA"].issue_codes
+    assert "ADDR_OVERLAP_PARTIAL" in sym_by_name["SymB"].issue_codes
     assert "SymB" in sym_by_name["SymA"].overlap_with
     assert "SymA" in sym_by_name["SymB"].overlap_with
     assert segments[0].occupied_bytes == 6
@@ -495,8 +495,8 @@ def test_overlap_adjacent_non_overlapping_clean() -> None:
 
 
 def test_overlap_zero_address_exempt() -> None:
-    """R-A2L-009: Symbols at address == 0 are exempt from ADDR_OVERLAP detection."""
-    seg_defs = [_make_seg("LowSeg", 0x00000000, 0x100, kind="RAM")]
+    """R-A2L-009: Unmapped symbols at address == 0 emit UNLINKED_ZERO_ADDR and are exempt from overlap detection."""
+    seg_defs = [_make_seg("CalFlash", 0x00810000, 0x100, kind="FLASH")]
     raw_syms = [
         _make_sym("ZeroA", address=0, length=4, line_start=10),
         _make_sym("ZeroB", address=0, length=4, line_start=20),
@@ -506,9 +506,10 @@ def test_overlap_zero_address_exempt() -> None:
         raw_syms, seg_defs, [], [], {}, {}, {}, {}, []
     )
 
-    assert [f for f in findings if f.code == "ADDR_OVERLAP"] == []
+    assert [f for f in findings if "OVERLAP" in f.code] == []
+    assert len([f for f in findings if f.code == "UNLINKED_ZERO_ADDR"]) == 2
     for sym in symbols:
-        assert "ADDR_OVERLAP" not in sym.issue_codes
+        assert "UNLINKED_ZERO_ADDR" in sym.issue_codes
         assert sym.overlap_count == 0
         assert sym.overlap_with == ()
     assert segments[0].overlap_count == 0
@@ -541,7 +542,7 @@ def test_overlap_high_multiplicity_caps_and_speed() -> None:
 
     assert len(symbols) == count
     for sym in symbols:
-        assert "ADDR_OVERLAP" in sym.issue_codes
+        assert "ADDR_OVERLAP_CAL_EXACT" in sym.issue_codes
         assert len(sym.overlap_with) <= MAX_OVERLAP_PEERS
         assert sym.overlap_count >= len(sym.overlap_with)
     assert max(len(sym.overlap_with) for sym in symbols) == MAX_OVERLAP_PEERS
@@ -601,7 +602,7 @@ def test_unmapped_addresses_clustered_by_4096_gap() -> None:
 
 
 def test_unmapped_zero_segments_all_unmapped(tmp_path: Path) -> None:
-    """R-A2L-010: File with zero memory segments marks every addressed symbol unmapped and builds clusters."""
+    """R-A2L-010: File with zero memory segments emits a single INFO NO_MEMORY_SEGMENTS without UNMAPPED_ADDR spam."""
     a2l_text = """\
 ASAP2_VERSION 1 71
 /begin PROJECT NoSegs "Zero segments"
@@ -622,13 +623,13 @@ ASAP2_VERSION 1 71
     for sym in report.symbols:
         assert sym.segment_name == "(unmapped)"
         assert sym.memory_region == "unknown"
-        assert "UNMAPPED_ADDR" in sym.issue_codes
+        assert "UNMAPPED_ADDR" not in sym.issue_codes
 
-    unmapped_findings = [f for f in report.findings if f.code == "UNMAPPED_ADDR"]
-    assert len(unmapped_findings) == 2
-    assert all(f.severity == "WARNING" for f in unmapped_findings)
-    assert len(report.unmapped_ranges) == 2
-    assert [r["start"] for r in report.unmapped_ranges] == [0x00001000, 0x00008000]
+    no_seg_findings = [f for f in report.findings if f.code == "NO_MEMORY_SEGMENTS"]
+    assert len(no_seg_findings) == 1
+    assert no_seg_findings[0].severity == "INFO"
+    assert [f for f in report.findings if f.code == "UNMAPPED_ADDR"] == []
+    assert report.unmapped_ranges == []
 
 
 def test_unmapped_in_segment_clean() -> None:
@@ -687,10 +688,11 @@ def test_missing_address_emits_warning() -> None:
 
 
 def test_duplicate_symbol_case_insensitive() -> None:
-    """R-A2L-011: Case-insensitive duplicate symbol names emit ERROR DUPLICATE_SYMBOL and mark affected symbols."""
+    """R-A2L-011: Exact duplicates emit ERROR DUPLICATE_SYMBOL and case-only collisions emit WARNING CASE_COLLISION_SYMBOL."""
     seg_defs = [_make_seg("CalFlash", 0x00810000, 0x1000, kind="FLASH")]
     raw_syms = [
         _make_sym("EngineRpm", address=0x00810000, length=4, line_start=10),
+        _make_sym("EngineRpm", address=0x00810008, length=4, line_start=15),
         _make_sym("enginerpm", address=0x00810010, length=4, line_start=20),
         _make_sym("UniqueSig", address=0x00810020, length=4, line_start=30),
     ]
@@ -700,11 +702,16 @@ def test_duplicate_symbol_case_insensitive() -> None:
     )
 
     dup_findings = [f for f in findings if f.code == "DUPLICATE_SYMBOL"]
-    assert len(dup_findings) >= 1
-    assert all(f.severity == "ERROR" for f in dup_findings)
+    assert len(dup_findings) == 1
+    assert dup_findings[0].severity == "ERROR"
+
+    case_findings = [f for f in findings if f.code == "CASE_COLLISION_SYMBOL"]
+    assert len(case_findings) == 1
+    assert case_findings[0].severity == "WARNING"
 
     sym_by_name = {s.name: s for s in symbols}
-    assert "DUPLICATE_SYMBOL" in sym_by_name["enginerpm"].issue_codes
+    assert "CASE_COLLISION_SYMBOL" in sym_by_name["enginerpm"].issue_codes
+    assert "DUPLICATE_SYMBOL" not in sym_by_name["enginerpm"].issue_codes
     assert "DUPLICATE_SYMBOL" not in sym_by_name["UniqueSig"].issue_codes
 
 
@@ -1078,8 +1085,8 @@ ASAP2_VERSION 1 71 // inline comment
         DATA FLASH INTERN 0x00850000 0x0 -1 -1 -1 -1 -1
       /end MEMORY_SEGMENT
       /begin MEMORY_SEGMENT
-        InvalidOver4G "Overflow ignored"
-        DATA ROM INTERN 0xFFFFF000 0x00002000 -1 -1 -1 -1 -1
+        InvalidOver64 "Overflow ignored"
+        DATA ROM INTERN 0xFFFFFFFFFFFFF000 0x00002000 -1 -1 -1 -1 -1
       /end MEMORY_SEGMENT
     /end MOD_PAR
     /begin IF_DATA XCP
@@ -1311,7 +1318,7 @@ ASAP2_VERSION 1 71 // inline comment
     # R-A2L-009 .. R-A2L-012: Audit findings coverage & deterministic 5-tuple sort
     finding_codes = {f.code for f in report.findings}
     assert {
-        "ADDR_OVERLAP",
+        "ADDR_OVERLAP_PARTIAL",
         "UNMAPPED_ADDR",
         "MISSING_ADDR",
         "BROKEN_REF",
@@ -1320,8 +1327,8 @@ ASAP2_VERSION 1 71 // inline comment
         "ORPHAN_COMPU",
         "ORPHAN_LAYOUT",
     }.issubset(finding_codes)
-    assert "ADDR_OVERLAP" in sym_by_name["K_Gain"].issue_codes
-    assert "ADDR_OVERLAP" in sym_by_name["K_Overlap"].issue_codes
+    assert "ADDR_OVERLAP_PARTIAL" in sym_by_name["K_Gain"].issue_codes
+    assert "ADDR_OVERLAP_PARTIAL" in sym_by_name["K_Overlap"].issue_codes
     assert "UNMAPPED_ADDR" in sym_by_name["K_Unmapped"].issue_codes
     assert "MISSING_ADDR" in sym_by_name["M_NoAddr"].issue_codes
     assert "MISSING_COMPU" in sym_by_name["K_BadRefs"].issue_codes
@@ -1644,7 +1651,7 @@ def test_e5_f14_post_open_fstat_non_regular_rejected_and_truncation_requires_non
     with pytest.raises(ValueError):
         analyze_a2l(p)
 
-    # A 201st real line-numbered parse error mentioning "truncated" must still be capped with a None-line notice
+    # A 201st real line-numbered parse error mentioning "truncated" must still be capped at 200 plus INFO FINDINGS_TRUNCATED
     errs = [(i + 1, f"Syntax error {i}") for i in range(MAX_PARSE_ERRORS)] + [
         (201, "Field truncated unexpectedly")
     ]
@@ -1652,5 +1659,6 @@ def test_e5_f14_post_open_fstat_non_regular_rejected_and_truncation_requires_non
         [], [], [], [], {}, {}, {}, {}, errs
     )
     pe = [f for f in findings if f.code == "PARSE_ERROR"]
-    assert len(pe) == MAX_PARSE_ERRORS + 1
-    assert any(f.line is None for f in pe)
+    trunc = [f for f in findings if f.code == "FINDINGS_TRUNCATED"]
+    assert len(pe) == MAX_PARSE_ERRORS
+    assert len(trunc) == 1 and trunc[0].severity == "INFO" and trunc[0].line is None

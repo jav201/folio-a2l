@@ -1,0 +1,1166 @@
+folio_a2l.__file__ = /tmp/folio-a2l-inc4-base-GrTawc/src/folio_a2l/__init__.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /home/javiergranados/miniforge3/envs/deskenv/bin/python
+rootdir: /tmp/folio-a2l-inc4-base-GrTawc
+configfile: pyproject.toml
+plugins: anyio-4.16.0, platformdirs-4.14.9, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 31 items
+
+::test_r_val_021_1_atlas_cross_module_mapped_overlap_not_leaked FAILED   [  3%]
+::test_r_val_021_2_atlas_alias_only_unmapped_no_alert_marker PASSED      [  6%]
+::test_r_val_021_3_atlas_disjoint_bitfield_segment_no_alert_marker PASSED [  9%]
+::test_r_val_021_4_atlas_legacy_and_null_safe_unmapped_fallback FAILED   [ 12%]
+::test_r_val_021_5_atlas_width_bounded_at_20_and_60 PASSED               [ 16%]
+::test_r_val_022_1_dossier_actionable_overlaps_alert_and_uncapped FAILED [ 19%]
+::test_r_val_022_2_dossier_alias_only_zero_overlaps_neutral_dim FAILED   [ 22%]
+::test_r_val_022_3_dossier_disjoint_bitfield_zero_noise_clean PASSED     [ 25%]
+::test_r_val_022_4_dossier_orphan_compu_tab_and_width_40_unclipped FAILED [ 29%]
+::test_r_val_022_5_dossier_symbol_line_severity_color_no_false_alert FAILED [ 32%]
+::test_r_val_022_6_dossier_bounds_and_zero_textual_preserved PASSED      [ 35%]
+::test_r_val_023_1_kpi_actionable_vs_alias_no_false_alert FAILED         [ 38%]
+::test_r_val_023_2_kpi_uncapped_overlap_and_orphan_tab FAILED            [ 41%]
+::test_r_val_023_3_kpi_segment_overlap_not_counted_as_addr_ovl FAILED    [ 45%]
+::test_r_val_023_4_tree_audit_branch_dim_on_info_and_null_safe FAILED    [ 48%]
+::test_r_val_023_5_audit_view_25char_codes_unclipped_wide FAILED         [ 51%]
+::test_r_val_023_6_audit_view_uncapped_totals_truncation_and_empty_rows FAILED [ 54%]
+::test_r_val_023_7_audit_view_narrow_width_height_bounded PASSED         [ 58%]
+::test_r_val_023_8_kpi_tree_audit_all_three_palettes_no_hardcoded_bw PASSED [ 61%]
+::test_r_val_024_1_issues_filter_excludes_alias_and_empty_codes FAILED   [ 64%]
+::test_r_val_024_2_symbol_stream_severity_and_alias_markers FAILED       [ 67%]
+::test_r_val_024_3_param_card_dedicated_v12_meta_and_dual_severity FAILED [ 70%]
+::test_r_val_024_4_param_card_alias_view_dim_not_alert FAILED            [ 74%]
+::test_r_val_024_5_right_dock_mixed_and_unmapped_alias_peers_dim FAILED  [ 77%]
+::test_r_val_024_6_right_dock_multimodule_compu_layout_segment_match FAILED [ 80%]
+::test_r_val_024_7_widgets_bounds_and_markup_safety_preserved FAILED     [ 83%]
+::test_r_val_025_1_live_audit_25char_codes_unclipped FAILED              [ 87%]
+::test_r_val_025_2_live_alias_only_kpi_and_tree_zero_alert FAILED        [ 90%]
+::test_r_val_025_3_live_multimodule_audit_syncs_exact_symbol_and_dock FAILED [ 93%]
+::test_r_val_025_4_live_120x34_and_150x44_bounds_and_fold FAILED         [ 96%]
+::test_r_val_025_5_live_palette_parity_unmutated PASSED                  [100%]
+
+=================================== FAILURES ===================================
+________ test_r_val_021_1_atlas_cross_module_mapped_overlap_not_leaked _________
+
+    def test_r_val_021_1_atlas_cross_module_mapped_overlap_not_leaked() -> None:
+        """R-VAL-021/1: Cross-module, cross-extension, and mapped overlaps never leak alert markers to clean unmapped zones."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        warn_rgb = _rgb(LEDGER_PALETTE["warn"])
+    
+        # Scenario 1: MOD_A has mapped & unmapped overlaps at 0x20000010; MOD_B has clean unmapped cluster there.
+        rep_cross_mod = A2LReport(
+            unmapped_ranges=[
+                {
+                    "start": 0x20000000,
+                    "end": 0x20000040,
+                    "count": 1,
+                    "module_name": "MOD_B",
+                    "address_extension": 0,
+                }
+            ],
+            symbols=[
+                _make_symbol(
+                    "ModA_UnmOvl",
+                    address=0x20000010,
+                    segment_name="(unmapped)",
+                    module_name="MOD_A",
+                    address_extension=0,
+                    overlap_count=2,
+                ),
+                _make_symbol(
+                    "ModA_MapOvl",
+                    address=0x20000010,
+                    segment_name="SEG_A",
+                    module_name="MOD_A",
+                    address_extension=0,
+                    overlap_count=2,
+                ),
+                _make_symbol(
+                    "ModB_CleanUnm",
+                    address=0x20000010,
+                    segment_name="(unmapped)",
+                    module_name="MOD_B",
+                    address_extension=0,
+                    overlap_count=0,
+                ),
+            ],
+        )
+        lines_mod = render_braille_atlas(rep_cross_mod, 60, pal, compact=True)
+        assert len(lines_mod) == 3
+        _assert_bounded_lines(lines_mod, 60)
+        assert "?" in lines_mod[2].plain
+>       assert "▲" not in lines_mod[2].plain
+E       AssertionError: assert '▲' not in '▲?         ...            '
+E         
+E         '▲' is contained here:
+E           ▲?                                                          
+E         ? +
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:683: AssertionError
+________ test_r_val_021_4_atlas_legacy_and_null_safe_unmapped_fallback _________
+
+    def test_r_val_021_4_atlas_legacy_and_null_safe_unmapped_fallback() -> None:
+        """R-VAL-021/4: Legacy unmapped dicts without module/ext keys fall back cleanly; null/raising/bad inputs stay safe."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+    
+        # Legacy dict without module_name/address_extension + hostile raising mapping + None/bool entries.
+        rep = A2LReport(
+            segments=[None],  # type: ignore[list-item]
+            unmapped_ranges=[
+                _RaisingMapping(),  # type: ignore[list-item]
+                {"start": 0x40000000, "end": 0x40000100, "count": 2},
+                {"start": 0x50000000, "end": 0x50000100, "count": 1},
+            ],
+            symbols=[
+                None,  # type: ignore[list-item]
+                _make_symbol(
+                    "LegacyUnmOvl",
+                    address=0x40000010,
+                    segment_name="",
+                    module_name="MOD_X",
+                    address_extension=3,
+                    overlap_count=2,
+                ),
+                _make_symbol(
+                    "BoolAddrOvl",
+                    address=True,
+                    segment_name="",
+                    overlap_count=2,
+                ),
+                _make_symbol(
+                    "BoolCountClean",
+                    address=0x50000010,
+                    segment_name="(unmapped)",
+                    overlap_count=True,
+                ),
+            ],
+        )
+>       lines = render_braille_atlas(rep, 80, pal, compact=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:916: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/folio_a2l/render.py:456: in render_braille_atlas
+    zones = _build_atlas_zones(report)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/folio_a2l/render.py:344: in _build_atlas_zones
+    overlap_addrs = sorted(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = <list_iterator object at 0x7efbf0d03ac0>
+
+    overlap_addrs = sorted(
+        int(s.address)
+        for s in symbols
+>       if not isinstance(s.address, bool)
+                          ^^^^^^^^^
+        and isinstance(s.address, int)
+        and not isinstance(s.overlap_count, bool)
+        and isinstance(s.overlap_count, int)
+        and s.overlap_count > 0
+    )
+E   AttributeError: 'NoneType' object has no attribute 'address'
+
+src/folio_a2l/render.py:347: AttributeError
+_______ test_r_val_022_1_dossier_actionable_overlaps_alert_and_uncapped ________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_022_1_dossier_actio0')
+
+    def test_r_val_022_1_dossier_actionable_overlaps_alert_and_uncapped(tmp_path: Path) -> None:
+        """R-VAL-022/1: Dossier counts classified overlaps and uncapped totals (>200) with alert styling."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+    
+        # Part A: Real A2L with classified ADDR_OVERLAP_PARTIAL (and zero legacy ADDR_OVERLAP).
+        part_path = _write_a2l(tmp_path, "classified_ovl.a2l", _a2l_all_classified_overlaps())
+        part_rep = analyze_a2l(part_path)
+        part_metrics = summarize_audit_metrics(part_rep)
+        assert part_metrics["total_overlap_pairs"] == 4
+        assert part_metrics["total_alias_pairs"] == 1
+        assert not any(f.code == "ADDR_OVERLAP" for f in part_rep.findings)
+    
+        out_part = render_dossier_for_path(part_path, 60, pal)
+        assert out_part is not None
+        part_lines = out_part.split("\n")
+        _assert_bounded_lines(part_lines, 60, MAX_DOSSIER_LINES)
+        telem_part = next(ln for ln in part_lines if "○" in ln.plain)
+>       assert re.search(rf"▲\s*{part_metrics['total_overlap_pairs']}\b", telem_part.plain), telem_part.plain
+E       AssertionError: ▲ 8 overlaps · ? 0 unmapped · ○ 0 orphan
+E       assert None
+E        +  where None = <function search at 0x7efbf33c7060>('▲\\s*4\\b', '▲ 8 overlaps · ? 0 unmapped · ○ 0 orphan')
+E        +    where <function search at 0x7efbf33c7060> = re.search
+E        +    and   '▲ 8 overlaps · ? 0 unmapped · ○ 0 orphan' = <text '▲ 8 overlaps · ? 0 unmapped · ○ 0 orphan' [Span(0, 12, 'bold #B91C1C'), Span(12, 15, '#6B6153'), Span(15, 27, '#6B6153'), Span(27, 30, '#6B6153'), Span(30, 40, '#6B6153')] ''>.plain
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:998: AssertionError
+________ test_r_val_022_2_dossier_alias_only_zero_overlaps_neutral_dim _________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_022_2_dossier_alias0')
+
+    def test_r_val_022_2_dossier_alias_only_zero_overlaps_neutral_dim(tmp_path: Path) -> None:
+        """R-VAL-022/2: Alias-only Dossier reports 0 overlaps and N aliases in neutral dim with zero alert spans."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+    
+        alias_path = _write_a2l(tmp_path, "alias_only.a2l", _a2l_alias_only(pair_count=3, unmapped=False))
+        rep = analyze_a2l(alias_path)
+        metrics = summarize_audit_metrics(rep)
+        assert metrics["total_overlap_pairs"] == 0
+        assert metrics["total_alias_pairs"] == 3
+        assert metrics["actionable_overlap_symbols"] == 0
+    
+        out = render_dossier_for_path(alias_path, 56, pal)
+        assert out is not None
+        lines = out.split("\n")
+        _assert_bounded_lines(lines, 56, MAX_DOSSIER_LINES)
+        telem = next(ln for ln in lines if "○" in ln.plain)
+        assert re.search(r"▲\s*0\b", telem.plain), telem.plain
+>       assert re.search(r"≈\s*3\b", telem.plain), telem.plain
+E       AssertionError: ▲ 0 overlaps · ? 0 unmapped · ○ 0 orphan
+E       assert None
+E        +  where None = <function search at 0x7efbf33c7060>('≈\\s*3\\b', '▲ 0 overlaps · ? 0 unmapped · ○ 0 orphan')
+E        +    where <function search at 0x7efbf33c7060> = re.search
+E        +    and   '▲ 0 overlaps · ? 0 unmapped · ○ 0 orphan' = <text '▲ 0 overlaps · ? 0 unmapped · ○ 0 orphan' [Span(0, 12, '#6B6153'), Span(12, 15, '#6B6153'), Span(15, 27, '#6B6153'), Span(27, 30, '#6B6153'), Span(30, 40, '#6B6153')] ''>.plain
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1054: AssertionError
+_______ test_r_val_022_4_dossier_orphan_compu_tab_and_width_40_unclipped _______
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_022_4_dossier_orpha0')
+
+    def test_r_val_022_4_dossier_orphan_compu_tab_and_width_40_unclipped(tmp_path: Path) -> None:
+        """R-VAL-022/4: Dossier counts ORPHAN_COMPU_TAB and keeps all 4 counts unclipped at width=40 and width=20."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+    
+        # Part A: Real A2L whose ONLY orphan is ORPHAN_COMPU_TAB (0 unused CM/RL) plus 12 alias pairs and 2 unmapped.
+        alias_pairs_lines = []
+        for idx in range(12):
+            addr = 0x20000100 + idx * 0x10
+            alias_pairs_lines.append(
+                f'    /begin MEASUREMENT A_{idx:02d}_1 "a" ULONG CM_ID 1 0 0 100 ECU_ADDRESS 0x{addr:08X} /end MEASUREMENT'
+            )
+            alias_pairs_lines.append(
+                f'    /begin MEASUREMENT A_{idx:02d}_2 "b" ULONG CM_ID 1 0 0 100 ECU_ADDRESS 0x{addr:08X} /end MEASUREMENT'
+            )
+        a2l_text = (
+            "ASAP2_VERSION 1 71\n"
+            '/begin PROJECT ORPH_TAB_PRJ "Orphan Tab + 12 Aliases"\n'
+            '  /begin MODULE M1 "Mod"\n'
+            '    /begin MOD_PAR "Mem"\n'
+            '      /begin MEMORY_SEGMENT MEAS_RAM "RAM"\n'
+            "        VARIABLES RAM INTERN 0x20000000 0x1000 -1 -1 -1 -1 -1\n"
+            "      /end MEMORY_SEGMENT\n"
+            "    /end MOD_PAR\n"
+            '    /begin COMPU_METHOD CM_ID "Identity" IDENTICAL "%5.0" "-" /end COMPU_METHOD\n'
+            '    /begin COMPU_TAB CT_ORPHAN_1 "Orphan Tab" TAB_NOINTP 1 0 0 /end COMPU_TAB\n'
+            + "\n".join(alias_pairs_lines)
+            + '\n    /begin MEASUREMENT Unm_1 "u1" ULONG CM_ID 1 0 0 100 ECU_ADDRESS 0x30000100 /end MEASUREMENT\n'
+            + '    /begin MEASUREMENT Unm_2 "u2" ULONG CM_ID 1 0 0 100 ECU_ADDRESS 0x30000104 /end MEASUREMENT\n'
+            + "  /end MODULE\n/end PROJECT\n"
+        )
+        a2l_path = _write_a2l(tmp_path, "orphan_tab_12alias.a2l", a2l_text)
+        rep = analyze_a2l(a2l_path)
+        metrics = summarize_audit_metrics(rep)
+        assert metrics["orphan_count"] == 1
+        assert metrics["code_counts"].get("ORPHAN_COMPU_TAB") == 1
+        assert metrics["total_alias_pairs"] == 12
+        assert metrics["total_overlap_pairs"] == 0
+        assert metrics["unmapped_count"] == 2
+    
+        for w in (40, 20):
+            out = render_dossier_for_path(a2l_path, w, pal)
+            assert out is not None
+            lines = out.split("\n")
+            _assert_bounded_lines(lines, w, MAX_DOSSIER_LINES)
+            telem = next(ln for ln in lines if "○" in ln.plain)
+            assert re.search(r"▲\s*0\b", telem.plain), f"width={w}: {telem.plain!r}"
+>           assert re.search(r"≈\s*12\b", telem.plain), f"width={w}: {telem.plain!r}"
+E           AssertionError: width=40: '▲ 0 overlaps · ? 2 unmapped · ○ 0 orphan'
+E           assert None
+E            +  where None = <function search at 0x7efbf33c7060>('≈\\s*12\\b', '▲ 0 overlaps · ? 2 unmapped · ○ 0 orphan')
+E            +    where <function search at 0x7efbf33c7060> = re.search
+E            +    and   '▲ 0 overlaps · ? 2 unmapped · ○ 0 orphan' = <text '▲ 0 overlaps · ? 2 unmapped · ○ 0 orphan' [Span(0, 12, '#6B6153'), Span(12, 15, '#6B6153'), Span(15, 27, 'bold #A16207'), Span(27, 30, '#6B6153'), Span(30, 40, '#6B6153')] ''>.plain
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1138: AssertionError
+______ test_r_val_022_5_dossier_symbol_line_severity_color_no_false_alert ______
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_022_5_dossier_symbo0')
+
+    def test_r_val_022_5_dossier_symbol_line_severity_color_no_false_alert(tmp_path: Path) -> None:
+        """R-VAL-022/5: Dossier symbol lines paint addresses by actionable overlap severity only (alert/warn/dim)."""
+        pal_proxy = MappingProxyType(dict(LEDGER_PALETTE))
+        resolved_pal = resolve_palette(pal_proxy)
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        warn_rgb = _rgb(LEDGER_PALETTE["warn"])
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+    
+        # Part A: End-to-end real A2L through render_dossier_for_path with ERROR, WARNING, and INFO alias curves.
+        curves_path = _write_a2l(tmp_path, "three_curves.a2l", _a2l_three_curve_severities())
+        out = render_dossier_for_path(curves_path, 60, pal_proxy)
+        assert out is not None
+        lines = out.split("\n")
+        _assert_bounded_lines(lines, 60, MAX_DOSSIER_LINES)
+    
+        err_line = next(ln for ln in lines if "Crv_Err" in ln.plain)
+        warn_line = next(ln for ln in lines if "Crv_Warn" in ln.plain)
+        alias_line = next(ln for ln in lines if "Crv_Alias" in ln.plain)
+    
+        err_addr_rgbs = _fg_rgbs_from_styles(_styles_for_regex(err_line, r"0x80000010"))
+        warn_addr_rgbs = _fg_rgbs_from_styles(_styles_for_regex(warn_line, r"0x80000040"))
+        alias_addr_rgbs = _fg_rgbs_from_styles(_styles_for_regex(alias_line, r"0x80000080"))
+    
+        assert alert_rgb in err_addr_rgbs
+>       assert warn_rgb in warn_addr_rgbs and alert_rgb not in warn_addr_rgbs
+E       assert ((161, 98, 7) in {(185, 28, 28)})
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1186: AssertionError
+___________ test_r_val_023_1_kpi_actionable_vs_alias_no_false_alert ____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_023_1_kpi_actionabl0')
+
+    def test_r_val_023_1_kpi_actionable_vs_alias_no_false_alert(tmp_path: Path) -> None:
+        """R-VAL-023/1: KPI strip renders ▲0 OVL in ready style and ≈N alias in dim on alias-only reports."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        ready_rgb = _rgb(LEDGER_PALETTE["ready"])
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+    
+        # Alias-only report.
+        alias_rep = analyze_a2l(_write_a2l(tmp_path, "kpi_alias.a2l", _a2l_alias_only(pair_count=3)))
+        rows_alias = build_kpi_strip(alias_rep, 120, pal)
+        assert len(rows_alias) == 2
+        _assert_bounded_lines(rows_alias, 120)
+        r2_alias = rows_alias[1]
+>       assert "▲0 OVL" in r2_alias.plain
+E       AssertionError: assert '▲0 OVL' in ' Health: ▲3 OVL  ?0 UNMAP  ○0 orphans · No XCP · 1ms                                                                    '
+E        +  where ' Health: ▲3 OVL  ?0 UNMAP  ○0 orphans · No XCP · 1ms                                                                    ' = <text ' Health: ▲3 OVL  ?0 UNMAP  ○0 orphans · No XCP · 1ms                                                                    ' [Span(0, 9, '#6B6153 on #F4EFE2'), Span(9, 15, 'bold #B91C1C on #F4EFE2'), Span(15, 17, 'on #F4EFE2'), Span(17, 25, '#15803D on #F4EFE2'), Span(25, 27, 'on #F4EFE2'), Span(27, 37, '#6B6153 on #F4EFE2'), Span(37, 40, '#CFC3AA on #F4EFE2'), Span(40, 46, '#6B6153 on #F4EFE2'), Span(46, 49, '#CFC3AA on #F4EFE2'), Span(49, 52, '#6B6153 on #F4EFE2'), Span(52, 120, 'on #F4EFE2')] '#221E18 on #F4EFE2'>.plain
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1281: AssertionError
+_____________ test_r_val_023_2_kpi_uncapped_overlap_and_orphan_tab _____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_023_2_kpi_uncapped_0')
+
+    def test_r_val_023_2_kpi_uncapped_overlap_and_orphan_tab(tmp_path: Path) -> None:
+        """R-VAL-023/2: KPI strip shows uncapped >200 overlap count, ORPHAN_COMPU_TAB, and symbol-only fallback."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+    
+        cap_rep = analyze_a2l(_write_a2l(tmp_path, "kpi_cap.a2l", _a2l_capped_overlaps_and_orphan_tab(22)))
+        metrics = summarize_audit_metrics(cap_rep)
+        assert metrics["total_overlap_pairs"] == 231
+        assert metrics["orphan_count"] == 1
+    
+        rows = build_kpi_strip(cap_rep, 120, pal)
+        assert len(rows) == 2
+        _assert_bounded_lines(rows, 120)
+>       assert "▲231 OVL" in rows[1].plain
+E       AssertionError: assert '▲231 OVL' in ' Health: ▲200 OVL  ?0 UNMAP  ○0 orphans · No XCP · 3ms                                                                  '
+E        +  where ' Health: ▲200 OVL  ?0 UNMAP  ○0 orphans · No XCP · 3ms                                                                  ' = <text ' Health: ▲200 OVL  ?0 UNMAP  ○0 orphans · No XCP · 3ms                                                                  ' [Span(0, 9, '#6B6153 on #F4EFE2'), Span(9, 17, 'bold #B91C1C on #F4EFE2'), Span(17, 19, 'on #F4EFE2'), Span(19, 27, '#15803D on #F4EFE2'), Span(27, 29, 'on #F4EFE2'), Span(29, 39, '#6B6153 on #F4EFE2'), Span(39, 42, '#CFC3AA on #F4EFE2'), Span(42, 48, '#6B6153 on #F4EFE2'), Span(48, 51, '#CFC3AA on #F4EFE2'), Span(51, 54, '#6B6153 on #F4EFE2'), Span(54, 120, 'on #F4EFE2')] '#221E18 on #F4EFE2'>.plain
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1323: AssertionError
+_________ test_r_val_023_3_kpi_segment_overlap_not_counted_as_addr_ovl _________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_023_3_kpi_segment_o0')
+
+    def test_r_val_023_3_kpi_segment_overlap_not_counted_as_addr_ovl(tmp_path: Path) -> None:
+        """R-VAL-023/3: SEGMENT_OVERLAP and ADDR_OVERLAP_ALIAS are never counted in the KPI ▲N OVL alert badge."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        ready_rgb = _rgb(LEDGER_PALETTE["ready"])
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+    
+        a2l_text = """\
+    ASAP2_VERSION 1 71
+    /begin PROJECT SEG_OVL_PRJ "Segment Overlap Only"
+      /begin MODULE M1 "Mod"
+        /begin MOD_PAR "Mem"
+          /begin MEMORY_SEGMENT SEG1 "Seg 1"
+            DATA FLASH INTERN 0x80000000 0x2000 -1 -1 -1 -1 -1
+          /end MEMORY_SEGMENT
+          /begin MEMORY_SEGMENT SEG2 "Seg 2"
+            DATA FLASH INTERN 0x80001000 0x2000 -1 -1 -1 -1 -1
+          /end MEMORY_SEGMENT
+          /begin MEMORY_SEGMENT MEAS_RAM "RAM"
+            VARIABLES RAM INTERN 0x20000000 0x1000 -1 -1 -1 -1 -1
+          /end MEMORY_SEGMENT
+        /end MOD_PAR
+        /begin COMPU_METHOD CM1 "Id" IDENTICAL "%5.0" "-" /end COMPU_METHOD
+        /begin MEASUREMENT M_A1 "a1" ULONG CM1 1 0 0 100 ECU_ADDRESS 0x20000010 /end MEASUREMENT
+        /begin MEASUREMENT M_A2 "a2" ULONG CM1 1 0 0 100 ECU_ADDRESS 0x20000010 /end MEASUREMENT
+        /begin MEASUREMENT M_B1 "b1" ULONG CM1 1 0 0 100 ECU_ADDRESS 0x20000020 /end MEASUREMENT
+        /begin MEASUREMENT M_B2 "b2" ULONG CM1 1 0 0 100 ECU_ADDRESS 0x20000020 /end MEASUREMENT
+      /end MODULE
+    /end PROJECT
+    """
+        rep = analyze_a2l(_write_a2l(tmp_path, "seg_ovl.a2l", a2l_text))
+        metrics = summarize_audit_metrics(rep)
+        assert metrics["code_counts"].get("SEGMENT_OVERLAP", 0) >= 1
+        assert metrics["total_alias_pairs"] == 2
+        assert metrics["total_overlap_pairs"] == 0
+    
+        rows = build_kpi_strip(rep, 120, pal)
+        assert len(rows) == 2
+        _assert_bounded_lines(rows, 120)
+>       assert "▲0 OVL" in rows[1].plain
+E       AssertionError: assert '▲0 OVL' in ' Health: ▲3 OVL  ?0 UNMAP  ○0 orphans · No XCP · 1ms                                                                    '
+E        +  where ' Health: ▲3 OVL  ?0 UNMAP  ○0 orphans · No XCP · 1ms                                                                    ' = <text ' Health: ▲3 OVL  ?0 UNMAP  ○0 orphans · No XCP · 1ms                                                                    ' [Span(0, 9, '#6B6153 on #F4EFE2'), Span(9, 15, 'bold #B91C1C on #F4EFE2'), Span(15, 17, 'on #F4EFE2'), Span(17, 25, '#15803D on #F4EFE2'), Span(25, 27, 'on #F4EFE2'), Span(27, 37, '#6B6153 on #F4EFE2'), Span(37, 40, '#CFC3AA on #F4EFE2'), Span(40, 46, '#6B6153 on #F4EFE2'), Span(46, 49, '#CFC3AA on #F4EFE2'), Span(49, 52, '#6B6153 on #F4EFE2'), Span(52, 120, 'on #F4EFE2')] '#221E18 on #F4EFE2'>.plain
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1375: AssertionError
+_________ test_r_val_023_4_tree_audit_branch_dim_on_info_and_null_safe _________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_023_4_tree_audit_br0')
+
+    def test_r_val_023_4_tree_audit_branch_dim_on_info_and_null_safe(tmp_path: Path) -> None:
+        """R-VAL-023/4: Audit tree entry uses neutral dim on INFO-only reports and survives None entries."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+        warn_rgb = _rgb(LEDGER_PALETTE["warn"])
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+    
+        # Case A: Real alias-only INFO report -> color_token == "dim" and painted dim in rendered tree.
+        alias_rep = analyze_a2l(_write_a2l(tmp_path, "tree_alias.a2l", _a2l_alias_only(pair_count=2)))
+        alias_entries = build_tree_entries(alias_rep, set())
+        audit_alias = next(e for e in alias_entries if e.key == "sec:audit")
+        assert isinstance(audit_alias, TreeEntry)
+        assert audit_alias.label == "! AUDIT (2)"
+>       assert audit_alias.color_token == "dim"
+E       AssertionError: assert 'warn' == 'dim'
+E         
+E         - dim
+E         + warn
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1395: AssertionError
+___________ test_r_val_023_5_audit_view_25char_codes_unclipped_wide ____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_023_5_audit_view_250')
+
+    def test_r_val_023_5_audit_view_25char_codes_unclipped_wide(tmp_path: Path) -> None:
+        """R-VAL-023/5: Audit view renders 20-to-25-char overlap codes unclipped at w>=64 and ranks mixed-severity bars."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        warn_rgb = _rgb(LEDGER_PALETTE["warn"])
+    
+        # Part A: Real A2L with all 5 classified overlap codes (including 25-char ADDR_OVERLAP_PARTIAL_MEAS).
+        rep = analyze_a2l(_write_a2l(tmp_path, "audit_25char.a2l", _a2l_all_classified_overlaps()))
+        long_codes = (
+            "ADDR_OVERLAP_PARTIAL_MEAS",
+            "ADDR_OVERLAP_BITFIELD_RW",
+            "ADDR_OVERLAP_CAL_EXACT",
+            "ADDR_OVERLAP_PARTIAL",
+            "ADDR_OVERLAP_ALIAS",
+        )
+        assert all(any(f.code == code for f in rep.findings) for code in long_codes)
+    
+        for w in (64, 90):
+            lines, count = render_center_view(rep, "audit", w, 44, pal)
+            assert count == len(rep.findings)
+            _assert_bounded_lines(lines, w, 44)
+            joined = "\n".join(ln.plain for ln in lines)
+            for code in long_codes:
+>               assert code in joined, f"Code {code!r} clipped at width={w}:\n{joined}"
+E               AssertionError: Code 'ADDR_OVERLAP_PARTIAL_MEAS' clipped at width=64:
+E                 ── INTEGRITY AUDIT ─────────────────────────────── 5 findings ──
+E                  ERROR     ⣿⣿⣿⣿⣿⡇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1
+E                  WARNING   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    3
+E                  INFO      ⣿⣿⣿⣿⣿⡇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1
+E                  ADDR_OVERLAP_ALIAS ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1
+E                  ADDR_OVERLAP_BITF… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1
+E                  ADDR_OVERLAP_CAL_… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1
+E                  ADDR_OVERLAP_PART… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1
+E                 ── FINDINGS ───────────────────────────────────────────── 1/5 ──
+E                 ▸ ERR ADDR_OVERLAP_… C_PartA · Symbol 'C_PartA' [0x80000010..0x…
+E                   WRN ADDR_OVERLAP_… C_BfA · Writable 'C_BfA' [0x80000030..0x80…
+E                   WRN ADDR_OVERLAP_… C_ExA · Symbol 'C_ExA' [0x80000020..0x8000…
+E                   WRN ADDR_OVERLAP_… M_PartA · Read-only MEASUREMENT 'M_PartA' …
+E                   INF ADDR_OVERLAP_… M_AliA · Read-only 'M_AliA' [0x20000020..0…
+E                  Detail: L16 0x80000010 Symbol 'C_PartA' [0x80000010..0x8000001…
+E               assert 'ADDR_OVERLAP_PARTIAL_MEAS' in "── INTEGRITY AUDIT ─────────────────────────────── 5 findings ──\n ERROR     ⣿⣿⣿⣿⣿⡇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1\n WARNING   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    3\n INFO      ⣿⣿⣿⣿⣿⡇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1\n ADDR_OVERLAP_ALIAS ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_BITF… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_CAL_… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_PART… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n── FINDINGS ───────────────────────────────────────────── 1/5 ──\n▸ ERR ADDR_OVERLAP_… C_PartA · Symbol 'C_PartA' [0x80000010..0x…\n  WRN ADDR_OVERLAP_… C_BfA · Writable 'C_BfA' [0x80000030..0x80…\n  WRN ADDR_OVERLAP_… C_ExA · Symbol 'C_ExA' [0x80000020..0x8000…\n  WRN ADDR_OVERLAP_… M_PartA · Read-only MEASUREMENT 'M_PartA' …\n  INF ADDR_OVERLAP_… M_AliA · Read-only 'M_AliA' [0x20000020..0…\n Detail: L16 0x80000010 Symbol 'C_PartA' [0x80000010..0x8000001…"
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1467: AssertionError
+____ test_r_val_023_6_audit_view_uncapped_totals_truncation_and_empty_rows _____
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_023_6_audit_view_un0')
+
+    def test_r_val_023_6_audit_view_uncapped_totals_truncation_and_empty_rows(tmp_path: Path) -> None:
+        """R-VAL-023/6: Audit view displays width-aware uncapped totals + capped tag and never misreports empty non-zero rows as clean."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+        ready_rgb = _rgb(LEDGER_PALETTE["ready"])
+    
+        # Part A: Real capped >200 overlap A2L (231 pairs, 22 symbols, truncated) at w=90 and w=64.
+        cap_rep = analyze_a2l(_write_a2l(tmp_path, "audit_capped.a2l", _a2l_capped_overlaps_and_orphan_tab(22)))
+        lines_90, count_90 = render_center_view(cap_rep, "audit", 90, 40, pal)
+        assert count_90 == len(cap_rep.findings)
+        _assert_bounded_lines(lines_90, 90, 40)
+>       totals_90 = _find_line(lines_90, "Totals:", context="audit w=90").plain
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1505: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+lines = [<text '── INTEGRITY AUDIT ─────────────────────────────────────────────────────── 202 findings ──' [Span(0, 3, '#CFC3...TRUNCATED ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1' [Span(1, 19, '#1D4ED8'), Span(20, 38, '#CFC3AA'), Span(38, 43, '#221E18')] ''>, ...]
+needle = 'Totals:', context = 'audit w=90'
+
+    def _find_line(lines: Sequence[Text], needle: str, *, context: str = "") -> Text:
+        for ln in lines:
+            if needle in ln.plain:
+                return ln
+        joined = "\n".join(ln.plain for ln in lines)
+        prefix = f"{context}: " if context else ""
+>       raise AssertionError(f"{prefix}Expected line containing {needle!r}, got:\n{joined}")
+E       AssertionError: audit w=90: Expected line containing 'Totals:', got:
+E       ── INTEGRITY AUDIT ─────────────────────────────────────────────────────── 202 findings ──
+E        ERROR     ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    0
+E        WARNING   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿  200
+E        INFO      ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    2
+E        ADDR_OVERLAP_CAL_… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿  200
+E        FINDINGS_TRUNCATED ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1
+E        ORPHAN_COMPU_TAB   ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1
+E       ── FINDINGS ───────────────────────────────────────────────────────────────────── 1/202 ──
+E       ▸ WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_00 · Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_01 · Symbol 'Cap_01' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_01 · Symbol 'Cap_01' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_01 · Symbol 'Cap_01' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_01 · Symbol 'Cap_01' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_01 · Symbol 'Cap_01' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_01 · Symbol 'Cap_01' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_01 · Symbol 'Cap_01' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_01 · Symbol 'Cap_01' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_01 · Symbol 'Cap_01' [0x80000010..0x80000014) collides exactly w…
+E         WRN ADDR_OVERLAP_… Cap_01 · Symbol 'Cap_01' [0x80000010..0x80000014) collides exactly w…
+E        Detail: L12 0x80000010 Symbol 'Cap_00' [0x80000010..0x80000014) collides exactly with 'C…
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:293: AssertionError
+________ test_r_val_024_1_issues_filter_excludes_alias_and_empty_codes _________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_024_1_issues_filter0')
+
+    def test_r_val_024_1_issues_filter_excludes_alias_and_empty_codes(tmp_path: Path) -> None:
+        """R-VAL-024/1: ISSUES filter excludes alias codes, empty/control-only tokens, raw strings, and bool overlaps."""
+        # Part A: Real analyzed report with partial overlap, alias-only pair, and clean symbols.
+        real_rep = analyze_a2l(_write_a2l(tmp_path, "filter_real.a2l", _a2l_all_classified_overlaps()))
+        real_issues = {s.name for s in filter_symbols(real_rep, "ISSUES")}
+        assert "C_PartA" in real_issues
+        assert "M_PartA" in real_issues
+        assert "M_AliA" not in real_issues
+        assert "M_AliB" not in real_issues
+        assert {"M_AliA", "M_AliB"}.issubset({s.name for s in filter_symbols(real_rep, "ALL")})
+    
+        # Part B: Synthetic hostile issue_codes & bool overlap_count edge cases.
+        synth = A2LReport(
+            symbols=[
+                _make_symbol("Keep_Partial", overlap_count=1, issue_codes=("ADDR_OVERLAP_PARTIAL",)),
+                _make_symbol("Keep_Missing", overlap_count=0, issue_codes=("MISSING_ADDR",)),
+                _make_symbol("Keep_CountOnly", overlap_count=2, issue_codes=()),
+                _make_symbol(
+                    "Drop_AliasCodes",
+                    overlap_count=0,
+                    overlap_severity="INFO",
+                    issue_codes=("ADDR_OVERLAP_ALIAS", "addr_bitfield_view", "ADDR_SUBVIEW"),
+                ),
+                _make_symbol("Drop_EmptyTokens", overlap_count=0, issue_codes=("", "   ", "\x1b[31m\t\u2028")),
+                _make_symbol("Drop_RawStringCodes", overlap_count=0, issue_codes="ADDR_OVERLAP"),
+                _make_symbol("Drop_BoolOverlap", overlap_count=True, issue_codes=()),
+            ]
+        )
+        matched = [s.name for s in filter_symbols(synth, "ISSUES")]
+>       assert matched == ["Keep_Partial", "Keep_Missing", "Keep_CountOnly"]
+E       AssertionError: assert ['Keep_Partia...wStringCodes'] == ['Keep_Partia...ep_CountOnly']
+E         
+E         Left contains 3 more items, first extra item: 'Drop_AliasCodes'
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E           [
+E               'Keep_Partial',
+E               'Keep_Missing',...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1630: AssertionError
+__________ test_r_val_024_2_symbol_stream_severity_and_alias_markers ___________
+
+    def test_r_val_024_2_symbol_stream_severity_and_alias_markers() -> None:
+        """R-VAL-024/2: Symbols stream renders alert ▲, warn ▲, severity-colored !, dim ≈, and clean rows accurately."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        warn_rgb = _rgb(LEDGER_PALETTE["warn"])
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+    
+        rep = A2LReport(
+            symbols=[
+                _make_symbol("Sym_ErrOvl", address=0x80000010, overlap_count=1, overlap_severity="ERROR"),
+                _make_symbol("Sym_WarnOvl", address=0x80000020, overlap_count=1, overlap_severity="WARNING"),
+                _make_symbol(
+                    "Sym_CharMiss",
+                    section="CHARACTERISTIC",
+                    address=None,
+                    overlap_count=0,
+                    issue_codes=("MISSING_ADDR",),
+                ),
+                _make_symbol(
+                    "Sym_MeasMiss",
+                    section="MEASUREMENT",
+                    kind="MEASUREMENT",
+                    address=None,
+                    overlap_count=0,
+                    issue_codes=("MISSING_ADDR",),
+                ),
+                _make_symbol(
+                    "Sym_AliasOnly",
+                    section="MEASUREMENT",
+                    kind="MEASUREMENT",
+                    address=0x20000010,
+                    overlap_count=0,
+                    overlap_severity="INFO",
+                    overlap_with=("Peer_A",),
+                    issue_codes=(),
+                ),
+                _make_symbol(
+                    "Sym_CleanBit",
+                    address=0x80000040,
+                    bit_mask=0x0001,
+                    overlap_count=0,
+                    overlap_severity="",
+                    issue_codes=(),
+                ),
+            ]
+        )
+        lines, total = render_center_view(rep, "symbols", 96, 36, pal)
+        assert total == 6
+        _assert_bounded_lines(lines, 96, 36)
+    
+        # Extract stream rows before the expanded parameter card divider.
+        stream_lines = []
+        for ln in lines:
+            if "PARAM" in ln.plain and "─" in ln.plain:
+                break
+            stream_lines.append(ln)
+    
+        def _row_for(name: str) -> Text:
+            return next(ln for ln in stream_lines if name in ln.plain)
+    
+        r_err = _row_for("Sym_ErrOvl")
+        assert "▲" in r_err.plain
+        assert alert_rgb in _fg_rgbs_from_styles(_styles_for_substring(r_err, "▲"))
+    
+        r_warn = _row_for("Sym_WarnOvl")
+        assert "▲" in r_warn.plain
+        warn_tri_rgbs = _fg_rgbs_from_styles(_styles_for_substring(r_warn, "▲"))
+>       assert warn_rgb in warn_tri_rgbs and alert_rgb not in warn_tri_rgbs
+E       assert ((161, 98, 7) in {(185, 28, 28)})
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1700: AssertionError
+_______ test_r_val_024_3_param_card_dedicated_v12_meta_and_dual_severity _______
+
+    def test_r_val_024_3_param_card_dedicated_v12_meta_and_dual_severity() -> None:
+        """R-VAL-024/3: Parameter card renders dedicated v1.2 metadata row, bool guards, and dual-severity MISSING_ADDR."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        warn_rgb = _rgb(LEDGER_PALETTE["warn"])
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+    
+        # Rich v1.2 metadata alongside long Axes/Link/Disp (dedicated row prevents clipping behind them!).
+        rich_sym = _make_symbol(
+            "Rich_V12_Sym",
+            kind="MAP",
+            module_name="MOD_CTRL",
+            bit_mask=0x00FF,
+            address_extension=2,
+            address_type="PBYTE",
+            size_unknown=True,
+            size_reason="DYNAMIC_LAYOUT",
+            axes=("Axis_VeryLongName_X_01", "Axis_VeryLongName_Y_02"),
+            symbol_link="g_very_long_linker_symbol_name_for_map",
+            display_identifier="DISP.VERY.LONG.IDENTIFIER",
+        )
+        rich_lines = render_param_card(rich_sym, 100, pal)
+        _assert_bounded_lines(rich_lines, 100)
+>       meta_line = _find_line(rich_lines, "Mask: 0x00FF", context="param card v1.2 metadata")
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1743: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+lines = [<text '── PARAM · Rich_V12_Sym ───────────────────────────────────────────────────────────────────── MAP ──' [Span(0,...6B6153'), Span(7, 53, '#221E18'), Span(53, 56, '#CFC3AA'), Span(56, 62, '#6B6153'), Span(62, 100, '#221E18')] ''>, ...]
+needle = 'Mask: 0x00FF', context = 'param card v1.2 metadata'
+
+    def _find_line(lines: Sequence[Text], needle: str, *, context: str = "") -> Text:
+        for ln in lines:
+            if needle in ln.plain:
+                return ln
+        joined = "\n".join(ln.plain for ln in lines)
+        prefix = f"{context}: " if context else ""
+>       raise AssertionError(f"{prefix}Expected line containing {needle!r}, got:\n{joined}")
+E       AssertionError: param card v1.2 metadata: Expected line containing 'Mask: 0x00FF', got:
+E       ── PARAM · Rich_V12_Sym ───────────────────────────────────────────────────────────────────── MAP ──
+E        Addr: 0x80000100 · Len: 4B · Type: ULONG · Seg: CAL_FLASH
+E        CM: NO_COMPU_METHOD · RL: RL_U32 · Unit: -
+E        Limits: [0, 100] · Endian: MSB_LAST · Access: READ_WRITE · L10-12
+E        Desc: Synthetic symbol
+E        Axes: Axis_VeryLongName_X_01, Axis_VeryLongName_Y_02 · Link: g_very_long_linker_symbol_name_for_map
+E       ── RAW A2L SNIPPET ─────────────────────────────────────────────────────────────────────── L10-12 ──
+E         (no raw snippet captured)
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:293: AssertionError
+_____________ test_r_val_024_4_param_card_alias_view_dim_not_alert _____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_024_4_param_card_al0')
+
+    def test_r_val_024_4_param_card_alias_view_dim_not_alert(tmp_path: Path) -> None:
+        """R-VAL-024/4: Alias-only parameter card renders dim Alias line with zero alert styling."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+    
+        # Real analyzed alias-only symbol.
+        rep = analyze_a2l(_write_a2l(tmp_path, "card_alias.a2l", _a2l_alias_only(pair_count=1)))
+        alias_sym = rep.symbols[0]
+        assert alias_sym.overlap_count == 0
+        assert alias_sym.overlap_severity == "INFO"
+        assert len(alias_sym.overlap_with) == 1
+    
+        lines = render_param_card(alias_sym, 80, pal)
+        _assert_bounded_lines(lines, 80)
+>       alias_line = _find_line(lines, "Alias:", context="param card alias-only")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1829: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+lines = [<text '── PARAM · Ali_0_A ────────────────────────────────────────────── MEASUREMENT ──' [Span(0, 3, '#CFC3AA'), Span...AA'), Span(3, 18, 'bold #B45309'), Span(18, 71, '#CFC3AA'), Span(71, 77, '#6B6153'), Span(77, 80, '#CFC3AA')] ''>, ...]
+needle = 'Alias:', context = 'param card alias-only'
+
+    def _find_line(lines: Sequence[Text], needle: str, *, context: str = "") -> Text:
+        for ln in lines:
+            if needle in ln.plain:
+                return ln
+        joined = "\n".join(ln.plain for ln in lines)
+        prefix = f"{context}: " if context else ""
+>       raise AssertionError(f"{prefix}Expected line containing {needle!r}, got:\n{joined}")
+E       AssertionError: param card alias-only: Expected line containing 'Alias:', got:
+E       ── PARAM · Ali_0_A ────────────────────────────────────────────── MEASUREMENT ──
+E        Addr: 0x20000100 · Len: 4B · Type: ULONG · Seg: MEAS_RAM
+E        CM: CM_ID · RL: - · Unit: -
+E        Limits: [0, 100] · Endian: - · Access: READ_ONLY · L10-10
+E        Desc: Alias 0 A
+E       ── RAW A2L SNIPPET ─────────────────────────────────────────────────── L10-10 ──
+E          10 │     /begin MEASUREMENT Ali_0_A "Alias 0 A" ULONG CM_ID 1 0 0 100 ECU_AD…
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:293: AssertionError
+________ test_r_val_024_5_right_dock_mixed_and_unmapped_alias_peers_dim ________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_024_5_right_dock_mi0')
+
+    def test_r_val_024_5_right_dock_mixed_and_unmapped_alias_peers_dim(tmp_path: Path) -> None:
+        """R-VAL-024/5: Right cross-ref dock styles actionable peers vs dim alias peers and never marks zero-peer overlaps clean."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        warn_rgb = _rgb(LEDGER_PALETTE["warn"])
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+        ready_rgb = _rgb(LEDGER_PALETTE["ready"])
+        ink_rgb = _rgb(LEDGER_PALETTE["ink"])
+        base_rep = A2LReport()
+    
+        # Case A: Mixed ERROR actionable + alias peer (T-13).
+        mixed_err = _make_symbol(
+            "Sym_MixedErr",
+            overlap_count=1,
+            overlap_severity="ERROR",
+            overlap_with=("BadPeer", "AliasPeer"),
+            issue_codes=("ADDR_OVERLAP_PARTIAL",),
+        )
+        lines_a = render_right_crossrefs(base_rep, mixed_err, 42, pal)
+        _assert_bounded_lines(lines_a, 42, 48)
+        bad_ln = next(ln for ln in lines_a if "BadPeer" in ln.plain)
+        ali_ln = next(ln for ln in lines_a if "AliasPeer" in ln.plain)
+        assert "▲" in bad_ln.plain
+        assert alert_rgb in _fg_rgbs_from_styles(_styles_for_substring(bad_ln, "▲"))
+        assert ink_rgb in _fg_rgbs_from_styles(_styles_for_substring(bad_ln, "BadPeer"))
+>       assert "≈" in ali_ln.plain and "▲" not in ali_ln.plain
+E       AssertionError: assert ('≈' in ' ▲ AliasPeer')
+E        +  where ' ▲ AliasPeer' = <text ' ▲ AliasPeer' [Span(0, 3, 'bold #B91C1C'), Span(3, 12, '#221E18')] ''>.plain
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:1869: AssertionError
+______ test_r_val_024_6_right_dock_multimodule_compu_layout_segment_match ______
+
+    def test_r_val_024_6_right_dock_multimodule_compu_layout_segment_match() -> None:
+        """R-VAL-024/6: Right dock resolves COMPU_METHOD, RECORD_LAYOUT, and MEMORY_SEGMENT preferring same module + ext."""
+        pal = MappingProxyType(dict(LEDGER_PALETTE))
+    
+        rep = A2LReport(
+            compu_methods=[
+                CompuMethodReport(
+                    name="CM_SHARED",
+                    conversion_type="RAT_FUNC",
+                    format_str="%6.1",
+                    unit="rpm",
+                    formula_summary="f(x) = x * 1",
+                    tab_ref="",
+                    tab_entries=(),
+                    ref_count=1,
+                    unused=False,
+                    line_start=1,
+                    line_end=3,
+                    raw_snippet="",
+                    module_name="MOD_0",
+                ),
+                CompuMethodReport(
+                    name="CM_SHARED",
+                    conversion_type="LINEAR",
+                    format_str="%6.2",
+                    unit="bar",
+                    formula_summary="f(x) = x * 10",
+                    tab_ref="",
+                    tab_entries=(),
+                    ref_count=1,
+                    unused=False,
+                    line_start=10,
+                    line_end=12,
+                    raw_snippet="",
+                    module_name="MOD_1",
+                ),
+            ],
+            record_layouts=[
+                RecordLayoutReport(
+                    name="RL_SHARED",
+                    deposit_summary="UWORD",
+                    byte_order="MSB_LAST",
+                    fields=("FNC_VALUES 1 UWORD",),
+                    ref_count=1,
+                    unused=False,
+                    line_start=4,
+                    line_end=6,
+                    raw_snippet="",
+                    module_name="MOD_0",
+                ),
+                RecordLayoutReport(
+                    name="RL_SHARED",
+                    deposit_summary="FLOAT32_IEEE",
+                    byte_order="MSB_FIRST",
+                    fields=("FNC_VALUES 1 FLOAT32_IEEE",),
+                    ref_count=1,
+                    unused=False,
+                    line_start=14,
+                    line_end=16,
+                    raw_snippet="",
+                    module_name="MOD_1",
+                ),
+            ],
+            segments=[
+                _make_segment(
+                    "SEG_SHARED",
+                    0x80000000,
+                    0x1000,
+                    usage="DATA",
+                    kind="FLASH",
+                    occupancy_pct=11.0,
+                    module_name="MOD_0",
+                    address_extension=0,
+                ),
+                _make_segment(
+                    "SEG_SHARED",
+                    0x90000000,
+                    0x1000,
+                    usage="VARIABLES",
+                    kind="RAM",
+                    occupancy_pct=44.0,
+                    module_name="MOD_1",
+                    address_extension=0,
+                ),
+                _make_segment(
+                    "SEG_SHARED",
+                    0xA0000000,
+                    0x1000,
+                    usage="CODE",
+                    kind="EPROM",
+                    occupancy_pct=88.0,
+                    module_name="MOD_1",
+                    address_extension=2,
+                ),
+            ],
+        )
+    
+        sym_m1_ext2 = _make_symbol(
+            "Sym_M1_Ext2",
+            compu_method="CM_SHARED",
+            record_layout="RL_SHARED",
+            segment_name="SEG_SHARED",
+            module_name="MOD_1",
+            address_extension=2,
+            address=0xA0000100,
+        )
+        lines_m1 = render_right_crossrefs(rep, sym_m1_ext2, 46, pal)
+        _assert_bounded_lines(lines_m1, 46, 48)
+        joined_m1 = "\n".join(ln.plain for ln in lines_m1)
+>       assert "bar" in joined_m1 or "LINEAR" in joined_m1 or "x * 10" in joined_m1
+E       AssertionError: assert ('bar' in '── CROSS-REFS ────────────────────────────────\n Sym_M1_Ext2\n 0xA0000100 · VALUE\n── COMPU_METHOD ──────────────────────────────\n CM_SHARED\n f(x) = x * 1\n Unit: rpm · %6.1\n── RECORD_LAYOUT ─────────────────────────────\n RL_SHARED\n UWORD\n Order: MSB_LAST\n── MEMORY_SEGMENT ────────────────────────────\n SEG_SHARED (4.0K)\n ⣿⡇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀ 11.0%\n── AUDIT & OVERLAPS ──────────────────────────\n Clean (0 issues)\n── EXPORT ────────────────────────────────────\n [e] Slide Export Bar' or 'LINEAR' in '── CROSS-REFS ────────────────────────────────\n Sym_M1_Ext2\n 0xA0000100 · VALUE\n── COMPU_METHOD ──────────────────────────────\n CM_SHARED\n f(x) = x * 1\n Unit: rpm · %6.1\n── RECORD_LAYOUT ─────────────────────────────\n RL_SHARED\n UWORD\n Order: MSB_LAST\n── MEMORY_SEGMENT ────────────────────────────\n SEG_SHARED (4.0K)\n ⣿⡇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀ 11.0%\n── AUDIT & OVERLAPS ──────────────────────────\n Clean (0 issues)\n── EXPORT ────────────────────────────────────\n [e] Slide Export Bar' or 'x * 10' in '── CROSS-REFS ────────────────────────────────\n Sym_M1_Ext2\n 0xA0000100 · VALUE\n── COMPU_METHOD ──────────────────────────────\n CM_SHARED\n f(x) = x * 1\n Unit: rpm · %6.1\n── RECORD_LAYOUT ─────────────────────────────\n RL_SHARED\n UWORD\n Order: MSB_LAST\n── MEMORY_SEGMENT ────────────────────────────\n SEG_SHARED (4.0K)\n ⣿⡇⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀ 11.0%\n── AUDIT & OVERLAPS ──────────────────────────\n Clean (0 issues)\n── EXPORT ────────────────────────────────────\n [e] Slide Export Bar')
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:2051: AssertionError
+_________ test_r_val_024_7_widgets_bounds_and_markup_safety_preserved __________
+
+    def test_r_val_024_7_widgets_bounds_and_markup_safety_preserved() -> None:
+        """R-VAL-024/7: Parameter card, symbols stream, and right dock preserve bounds, literal markup, and read-only palettes."""
+        hostile = _make_symbol(
+            "Hostile_[bold red]SYM[/]\u2028",
+            module_name="[bold red]MOD[/]\u2028\x1b[31m\u202e",
+            bit_mask=0x000F,
+            address_extension=1,
+            address_type="[bold red]PBYTE[/]\u2029",
+            size_unknown=True,
+            size_reason="[bold red]REASON[/]\u2028",
+            overlap_count=1,
+            overlap_severity="ERROR",
+            overlap_with=("[bold red]PEER1[/]\u2028", "[bold red]ALIAS2[/]\u2029"),
+            issue_codes=("[bold red]CODE[/]\u2028",),
+            compu_method="[bold red]CM[/]\u2028",
+            record_layout="[bold red]RL[/]\u2028",
+            segment_name="[bold red]SEG[/]\u2028",
+        )
+        rep = A2LReport(
+            symbols=[None, hostile],  # type: ignore[list-item]
+            compu_methods=[None],  # type: ignore[list-item]
+            record_layouts=[None],  # type: ignore[list-item]
+            segments=[None],  # type: ignore[list-item]
+        )
+    
+        for _name, raw_pal in ALL_HOST_PALETTES:
+            proxy = MappingProxyType(dict(raw_pal))
+            for card_w in (24, 80):
+                card = render_param_card(hostile, card_w, proxy)
+                _assert_bounded_lines(card, card_w)
+                _assert_no_hardcoded_bw(card)
+                _assert_no_markup_or_ctrl_leak(card)
+            for dock_w in (24, 40):
+>               dock = render_right_crossrefs(rep, hostile, dock_w, proxy)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:2129: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/folio_a2l/widgets.py:1817: in render_right_crossrefs
+    cm_match = next(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = <list_iterator object at 0x7efbf0cf4f40>
+
+>       (cm for cm in (getattr(report, "compu_methods", ()) or ()) if cm.name == active_sym.compu_method),
+                                                                      ^^^^^^^
+        None,
+    )
+E   AttributeError: 'NoneType' object has no attribute 'name'
+
+src/folio_a2l/widgets.py:1818: AttributeError
+______________ test_r_val_025_1_live_audit_25char_codes_unclipped ______________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_025_1_live_audit_250')
+
+    async def test_r_val_025_1_live_audit_25char_codes_unclipped(tmp_path: Path) -> None:
+        """R-VAL-025/1: Live A2LInspectorScreen at 150x44 renders 20-to-25-char overlap codes unclipped in Audit view."""
+        a2l_path = _write_a2l(tmp_path, "live_25char.a2l", _a2l_all_classified_overlaps())
+        rep = analyze_a2l(a2l_path)
+        expected_codes = (
+            "ADDR_OVERLAP_PARTIAL_MEAS",
+            "ADDR_OVERLAP_BITFIELD_RW",
+            "ADDR_OVERLAP_CAL_EXACT",
+            "ADDR_OVERLAP_PARTIAL",
+        )
+        assert all(any(f.code == code for f in rep.findings) for code in expected_codes)
+    
+        proxy = MappingProxyType(dict(CORGI_PALETTE))
+        screen = A2LInspectorScreen(a2l_path, pal=proxy)
+        app = _ModalHarnessApp(screen)
+        async with app.run_test(size=(150, 44)) as pilot:
+            await pilot.pause()
+            await pilot.press("6")
+            await pilot.pause()
+    
+            center = screen.query_one("#a2l-center")
+            center_lines = _widget_lines(center)
+            center_text = "\n".join(ln.plain for ln in center_lines)
+            for code in expected_codes:
+>               assert code in center_text, f"Live Audit pane clipped {code!r}:\n{center_text}"
+E               AssertionError: Live Audit pane clipped 'ADDR_OVERLAP_PARTIAL_MEAS':
+E                 ── INTEGRITY AUDIT ────────────────────────────────────────────────── 5 findings ──
+E                  ERROR     ⣿⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1
+E                  WARNING   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    3
+E                  INFO      ⣿⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1
+E                  ADDR_OVERLAP_ALIAS ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1
+E                  ADDR_OVERLAP_BITF… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1
+E                  ADDR_OVERLAP_CAL_… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1
+E                  ADDR_OVERLAP_PART… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1
+E                 ── FINDINGS ──────────────────────────────────────────────────────────────── 1/5 ──
+E                 ▸ ERR ADDR_OVERLAP_… C_PartA · Symbol 'C_PartA' [0x80000010..0x80000014) partially…
+E                   WRN ADDR_OVERLAP_… C_BfA · Writable 'C_BfA' [0x80000030..0x80000032) (BIT_MASK 0…
+E                   WRN ADDR_OVERLAP_… C_ExA · Symbol 'C_ExA' [0x80000020..0x80000024) collides exac…
+E                   WRN ADDR_OVERLAP_… M_PartA · Read-only MEASUREMENT 'M_PartA' [0x20000010..0x2000…
+E                   INF ADDR_OVERLAP_… M_AliA · Read-only 'M_AliA' [0x20000020..0x20000024) aliases …
+E                  Detail: L16 0x80000010 Symbol 'C_PartA' [0x80000010..0x80000014) partially overla…
+E               assert 'ADDR_OVERLAP_PARTIAL_MEAS' in "── INTEGRITY AUDIT ────────────────────────────────────────────────── 5 findings ──\n ERROR     ⣿⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1\n WARNING   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    3\n INFO      ⣿⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1\n ADDR_OVERLAP_ALIAS ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_BITF… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_CAL_… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_PART… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n── FINDINGS ──────────────────────────────────────────────────────────────── 1/5 ──\n▸ ERR ADDR_OVERLAP_… C_PartA · Symbol 'C_PartA' [0x80000010..0x80000014) partially…\n  WRN ADDR_OVERLAP_… C_BfA · Writable 'C_BfA' [0x80000030..0x80000032) (BIT_MASK 0…\n  WRN ADDR_OVERLAP_… C_ExA · Symbol 'C_ExA' [0x80000020..0x80000024) collides exac…\n  WRN ADDR_OVERLAP_… M_PartA · Read-only MEASUREMENT 'M_PartA' [0x20000010..0x2000…\n  INF ADDR_OVERLAP_… M_AliA · Read-only 'M_AliA' [0x20000020..0x20000024) aliases …\n Detail: L16 0x80000010 Symbol 'C_PartA' [0x80000010..0x80000014) partially overla…"
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:2173: AssertionError
+___________ test_r_val_025_2_live_alias_only_kpi_and_tree_zero_alert ___________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_025_2_live_alias_on0')
+
+    async def test_r_val_025_2_live_alias_only_kpi_and_tree_zero_alert(tmp_path: Path) -> None:
+        """R-VAL-025/2: Live screen on alias-only A2L paints KPI ▲0 OVL ready, alias dim, Audit tree dim, and ISSUES empty."""
+        a2l_path = _write_a2l(tmp_path, "live_alias.a2l", _a2l_alias_only(pair_count=2, unmapped=False))
+        rep = analyze_a2l(a2l_path)
+        metrics = summarize_audit_metrics(rep)
+        assert metrics["total_overlap_pairs"] == 0 and metrics["total_alias_pairs"] == 2
+        assert metrics["severity_counts"]["ERROR"] == 0 and metrics["severity_counts"]["WARNING"] == 0
+    
+        proxy = MappingProxyType(dict(LEDGER_PALETTE))
+        alert_rgb = _rgb(LEDGER_PALETTE["alert"])
+        ready_rgb = _rgb(LEDGER_PALETTE["ready"])
+        dim_rgb = _rgb(LEDGER_PALETTE["dim"])
+        warn_rgb = _rgb(LEDGER_PALETTE["warn"])
+    
+        screen = A2LInspectorScreen(a2l_path, pal=proxy)
+        app = _ModalHarnessApp(screen)
+        async with app.run_test(size=(150, 44)) as pilot:
+            await pilot.pause()
+    
+            # KPI strip: ▲0 OVL in ready, ≈2 alias in dim, zero alert spans.
+            kpi_lines = _widget_lines(screen.query_one("#a2l-kpi"))
+>           kpi_r2 = _find_line(kpi_lines, "▲0 OVL", context="live alias-only KPI")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:2202: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+lines = [<text ' ASAP2 1.71  ALIAS_PRJ/ALIAS_MOD · — · 1 Segs · 4 Syms · 0 Grp/0 Fn · 1 CM/0 RL                               ...on #F4EFE2'), Span(46, 49, '#CFC3AA on #F4EFE2'), Span(49, 52, '#6B6153 on #F4EFE2'), Span(52, 150, 'on #F4EFE2')] ''>]
+needle = '▲0 OVL', context = 'live alias-only KPI'
+
+    def _find_line(lines: Sequence[Text], needle: str, *, context: str = "") -> Text:
+        for ln in lines:
+            if needle in ln.plain:
+                return ln
+        joined = "\n".join(ln.plain for ln in lines)
+        prefix = f"{context}: " if context else ""
+>       raise AssertionError(f"{prefix}Expected line containing {needle!r}, got:\n{joined}")
+E       AssertionError: live alias-only KPI: Expected line containing '▲0 OVL', got:
+E        ASAP2 1.71  ALIAS_PRJ/ALIAS_MOD · — · 1 Segs · 4 Syms · 0 Grp/0 Fn · 1 CM/0 RL                                                                       
+E        Health: ▲2 OVL  ?0 UNMAP  ○0 orphans · No XCP · 1ms
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:293: AssertionError
+_____ test_r_val_025_3_live_multimodule_audit_syncs_exact_symbol_and_dock ______
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_025_3_live_multimod0')
+
+    async def test_r_val_025_3_live_multimodule_audit_syncs_exact_symbol_and_dock(tmp_path: Path) -> None:
+        """R-VAL-025/3: Live Audit selection syncs multi-module same-name symbols by non-bool (name, address, line) over valid findings."""
+        # Part A: Real 2-module A2L with SharedParam at 0x80000100 (MOD_A, first) and 0x90000200 (MOD_B, second).
+        multi_path = _write_a2l(tmp_path, "live_multi.a2l", _a2l_multimodule_same_name())
+        multi_rep = analyze_a2l(multi_path)
+        assert multi_rep.symbols[0].name == "SharedParam" and multi_rep.symbols[0].module_name == "MOD_A"
+        assert multi_rep.findings[0].symbol == "SharedParam" and multi_rep.findings[0].address == 0x90000200
+        assert multi_rep.findings[1].symbol == "SharedParam" and multi_rep.findings[1].address == 0x80000100
+    
+        screen = A2LInspectorScreen(multi_path, pal=MappingProxyType(dict(CORGI_PALETTE)))
+        app = _ModalHarnessApp(screen)
+        async with app.run_test(size=(150, 44)) as pilot:
+            await pilot.pause()
+            await pilot.press("6")
+            await pilot.pause()
+    
+            # Finding 0 -> MOD_B SharedParam at 0x90000200 (must NOT sync to first MOD_A symbol!).
+            right_0 = _widget_plain_text(screen.query_one("#a2l-right"))
+>           assert "CM_B" in right_0 and "RL_B" in right_0 and "SEG_B" in right_0, right_0
+E           AssertionError: ── CROSS-REFS ─────────────────
+E              SharedParam
+E              0x80000100 · VALUE
+E             ── COMPU_METHOD ───────────────
+E              CM_A
+E              phys = 1 * raw
+E              Unit: rpm · %6.1
+E             ── RECORD_LAYOUT ──────────────
+E              RL_A
+E              FNC:UWORD(ROW_DIR)
+E             ── MEMORY_SEGMENT ─────────────
+E              SEG_A (4.0K)
+E              ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀  0.1%
+E             ── AUDIT & OVERLAPS ───────────
+E              Tags: ADDR_OVERLAP_CAL_EXACT
+E              ▲ ZPeerA
+E             ── EXPORT ─────────────────────
+E              [e] Slide Export Bar
+E           assert ('CM_B' in '── CROSS-REFS ─────────────────\n SharedParam\n 0x80000100 · VALUE\n── COMPU_METHOD ───────────────\n CM_A\n phys = 1 * raw\n Unit: rpm · %6.1\n── RECORD_LAYOUT ──────────────\n RL_A\n FNC:UWORD(ROW_DIR)\n── MEMORY_SEGMENT ─────────────\n SEG_A (4.0K)\n ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀  0.1%\n── AUDIT & OVERLAPS ───────────\n Tags: ADDR_OVERLAP_CAL_EXACT\n ▲ ZPeerA\n── EXPORT ─────────────────────\n [e] Slide Export Bar')
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:2255: AssertionError
+___________ test_r_val_025_4_live_120x34_and_150x44_bounds_and_fold ____________
+
+tmp_path = PosixPath('/tmp/pytest-of-javiergranados/pytest-4927/test_r_val_025_4_live_120x34_a0')
+
+    async def test_r_val_025_4_live_120x34_and_150x44_bounds_and_fold(tmp_path: Path) -> None:
+        """R-VAL-025/4: Live screen enforces responsive dock fold at 120x34, unfold at 150x44, bounds, and Tab focus."""
+        assert RIGHT_DOCK_MIN_WIDTH == 132
+        a2l_path = _write_a2l(tmp_path, "live_bounds.a2l", _a2l_all_classified_overlaps())
+    
+        screen = A2LInspectorScreen(a2l_path, pal=MappingProxyType(dict(DARKSIDE_PALETTE)))
+        app = _ModalHarnessApp(screen)
+        async with app.run_test(size=(120, 34)) as pilot:
+            await pilot.pause()
+            tree = screen.query_one("#a2l-tree")
+            center = screen.query_one("#a2l-center")
+            right = screen.query_one("#a2l-right")
+    
+            assert right.display is False
+            assert tree.display is True and center.display is True
+            assert tree.region.right <= 120 and center.region.right <= 120
+    
+            # Navigate Audit and Symbols views at 120x34 and test Tab focus switching.
+            await pilot.press("6")
+            await pilot.pause()
+>           assert "ADDR_OVERLAP_PARTIAL_MEAS" in _widget_plain_text(center)
+E           assert 'ADDR_OVERLAP_PARTIAL_MEAS' in "── INTEGRITY AUDIT ────────────────────────────────────────────────────── 5 findings ──\n ERROR     ⣿⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1\n WARNING   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    3\n INFO      ⣿⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1\n ADDR_OVERLAP_ALIAS ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_BITF… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_CAL_… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_PART… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n── FINDINGS ──────────────────────────────────────────────────────────────────── 1/5 ──\n▸ ERR ADDR_OVERLAP_… C_PartA · Symbol 'C_PartA' [0x80000010..0x80000014) partially ove…\n  WRN ADDR_OVERLAP_… C_BfA · Writable 'C_BfA' [0x80000030..0x80000032) (BIT_MASK 0x000…\n  WRN ADDR_OVERLAP_… C_ExA · Symbol 'C_ExA' [0x80000020..0x80000024) collides exactly …\n  WRN ADDR_OVERLAP_… M_PartA · Read-only MEASUREMENT 'M_PartA' [0x20000010..0x20000014…\n  INF ADDR_OVERLAP_… M_AliA · Read-only 'M_AliA' [0x20000020..0x20000024) aliases 'M_A…\n Detail: L16 0x80000010 Symbol 'C_PartA' [0x80000010..0x80000014) partially overlaps '…"
+E            +  where "── INTEGRITY AUDIT ────────────────────────────────────────────────────── 5 findings ──\n ERROR     ⣿⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1\n WARNING   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    3\n INFO      ⣿⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    1\n ADDR_OVERLAP_ALIAS ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_BITF… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_CAL_… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n ADDR_OVERLAP_PART… ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿    1\n── FINDINGS ──────────────────────────────────────────────────────────────────── 1/5 ──\n▸ ERR ADDR_OVERLAP_… C_PartA · Symbol 'C_PartA' [0x80000010..0x80000014) partially ove…\n  WRN ADDR_OVERLAP_… C_BfA · Writable 'C_BfA' [0x80000030..0x80000032) (BIT_MASK 0x000…\n  WRN ADDR_OVERLAP_… C_ExA · Symbol 'C_ExA' [0x80000020..0x80000024) collides exactly …\n  WRN ADDR_OVERLAP_… M_PartA · Read-only MEASUREMENT 'M_PartA' [0x20000010..0x20000014…\n  INF ADDR_OVERLAP_… M_AliA · Read-only 'M_AliA' [0x20000020..0x20000024) aliases 'M_A…\n Detail: L16 0x80000010 Symbol 'C_PartA' [0x80000010..0x80000014) partially overlaps '…" = _widget_plain_text(_FocusablePane(id='a2l-center'))
+
+/home/javiergranados/Github/_parallel/folio-a2l-validation/tests/test_v12_inc4_ui_dossier.py:2350: AssertionError
+=========================== short test summary info ============================
+FAILED ::test_r_val_021_1_atlas_cross_module_mapped_overlap_not_leaked - Asse...
+FAILED ::test_r_val_021_4_atlas_legacy_and_null_safe_unmapped_fallback - Attr...
+FAILED ::test_r_val_022_1_dossier_actionable_overlaps_alert_and_uncapped - As...
+FAILED ::test_r_val_022_2_dossier_alias_only_zero_overlaps_neutral_dim - Asse...
+FAILED ::test_r_val_022_4_dossier_orphan_compu_tab_and_width_40_unclipped - A...
+FAILED ::test_r_val_022_5_dossier_symbol_line_severity_color_no_false_alert
+FAILED ::test_r_val_023_1_kpi_actionable_vs_alias_no_false_alert - AssertionE...
+FAILED ::test_r_val_023_2_kpi_uncapped_overlap_and_orphan_tab - AssertionErro...
+FAILED ::test_r_val_023_3_kpi_segment_overlap_not_counted_as_addr_ovl - Asser...
+FAILED ::test_r_val_023_4_tree_audit_branch_dim_on_info_and_null_safe - Asser...
+FAILED ::test_r_val_023_5_audit_view_25char_codes_unclipped_wide - AssertionE...
+FAILED ::test_r_val_023_6_audit_view_uncapped_totals_truncation_and_empty_rows
+FAILED ::test_r_val_024_1_issues_filter_excludes_alias_and_empty_codes - Asse...
+FAILED ::test_r_val_024_2_symbol_stream_severity_and_alias_markers - assert (...
+FAILED ::test_r_val_024_3_param_card_dedicated_v12_meta_and_dual_severity - A...
+FAILED ::test_r_val_024_4_param_card_alias_view_dim_not_alert - AssertionErro...
+FAILED ::test_r_val_024_5_right_dock_mixed_and_unmapped_alias_peers_dim - Ass...
+FAILED ::test_r_val_024_6_right_dock_multimodule_compu_layout_segment_match
+FAILED ::test_r_val_024_7_widgets_bounds_and_markup_safety_preserved - Attrib...
+FAILED ::test_r_val_025_1_live_audit_25char_codes_unclipped - AssertionError:...
+FAILED ::test_r_val_025_2_live_alias_only_kpi_and_tree_zero_alert - Assertion...
+FAILED ::test_r_val_025_3_live_multimodule_audit_syncs_exact_symbol_and_dock
+FAILED ::test_r_val_025_4_live_120x34_and_150x44_bounds_and_fold - assert 'AD...
+========================= 23 failed, 8 passed in 3.53s =========================

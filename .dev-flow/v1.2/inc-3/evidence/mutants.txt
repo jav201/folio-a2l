@@ -1,0 +1,19 @@
+mutant-run: 6 mutant(s)
+R-VAL-016: KILLED
+    1 failed, 116 passed in 2.56s
+
+R-VAL-017: KILLED
+    1 failed, 116 passed in 2.54s
+
+R-VAL-018: KILLED
+    3 failed, 114 passed in 2.56s
+
+R-CLI-003: KILLED
+    7 failed, 110 passed in 2.64s
+
+R-VAL-019: KILLED
+    4 failed, 113 passed in 2.55s
+
+R-VAL-020: KILLED
+    10 failed, 107 passed in 2.66s
+

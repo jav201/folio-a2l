@@ -6,16 +6,18 @@ and ``rich.text`` / ``rich.cells`` plus ``folio_a2l`` core and render helpers.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 import math
 import os
 from pathlib import Path, PurePath
 import re
+from types import SimpleNamespace
 
 from rich.cells import cell_len
 from rich.text import Text
 
 from .audit import analyze_a2l
+from .export_text import summarize_audit_metrics
 from .model import A2LReport, DEFAULT_MAX_A2L_BYTES, SymbolReport, sanitize_text
 from .render import (
     clip_text,
@@ -141,6 +143,47 @@ def coerce_supported_a2l_path(path: object) -> Path | None:
 def is_supported_a2l_path(path: object) -> bool:
     """Return strict ``bool`` indicating whether ``path`` is a supported ``.a2l`` Path."""
     return coerce_supported_a2l_path(path) is not None
+
+
+def _safe_seq(value: object) -> tuple[object, ...]:
+    """Return a read-only tuple for iterable collections, excluding strings, bytes, and mappings."""
+    if value is None or isinstance(value, (str, bytes, bytearray, memoryview, Mapping)):
+        return ()
+    if isinstance(value, tuple):
+        return value
+    if not isinstance(value, Iterable):
+        return ()
+    try:
+        return tuple(value)
+    except TypeError:
+        return ()
+
+
+def _safe_nonneg_int(value: object) -> int:
+    """Coerce a non-bool integer to a non-negative ``int``."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return int(value) if value > 0 else 0
+
+
+def _map_nonneg_int(mapping: Mapping[object, object], key: str) -> int:
+    """Safely read a non-negative integer value from a mapping without raising."""
+    try:
+        return _safe_nonneg_int(mapping.get(key, 0))
+    except Exception:
+        return 0
+
+
+def _pick_width_fit_runs(
+    candidates: list[list[tuple[str, str]]],
+    width: int,
+) -> list[tuple[str, str]]:
+    """Choose the longest styled run sequence whose plain cell length fits within ``width``."""
+    for cand in candidates:
+        plain = "".join(_clean_line(piece) for piece, _ in cand)
+        if cell_len(plain) <= width:
+            return cand
+    return candidates[-1]
 
 
 def _clamp_dossier_width(width: object) -> int:
@@ -361,10 +404,16 @@ def _format_subtitle(report: A2LReport, width: int, pal: dict[str, str]) -> Text
         parts.append(project)
 
     byte_order = ""
-    if isinstance(report.mod_common, Mapping):
-        raw_bo = report.mod_common.get("BYTE_ORDER") or report.mod_common.get("byte_order")
-        if raw_bo is not None:
-            byte_order = _clean_line(raw_bo).strip()
+    mod_common = getattr(report, "mod_common", None)
+    if isinstance(mod_common, Mapping):
+        for key in ("BYTE_ORDER", "byte_order"):
+            try:
+                raw_bo = mod_common.get(key)
+            except Exception:
+                raw_bo = None
+            if raw_bo is not None:
+                byte_order = _clean_line(raw_bo).strip()
+                break
     if byte_order:
         parts.append(byte_order)
 
@@ -393,42 +442,74 @@ def _render_telemetry_lines(
     width: int,
     pal: dict[str, str],
 ) -> list[Text]:
-    sec_counts = report.section_counts if isinstance(report.section_counts, Mapping) else {}
+    symbols = [s for s in _safe_seq(getattr(report, "symbols", None)) if s is not None]
+    compu_methods = [
+        cm for cm in _safe_seq(getattr(report, "compu_methods", None)) if cm is not None
+    ]
+    record_layouts = [
+        rl for rl in _safe_seq(getattr(report, "record_layouts", None)) if rl is not None
+    ]
+    raw_sec = getattr(report, "section_counts", None)
+    sec_counts = raw_sec if isinstance(raw_sec, Mapping) else {}
+
     char_count = (
-        sum(1 for s in report.symbols if s.section == "CHARACTERISTIC")
-        or int(sec_counts.get("CHARACTERISTIC", 0))
+        sum(
+            1
+            for s in symbols
+            if _clean_line(getattr(s, "section", "")).strip().upper() == "CHARACTERISTIC"
+        )
+        or _map_nonneg_int(sec_counts, "CHARACTERISTIC")
     )
     meas_count = (
-        sum(1 for s in report.symbols if s.section == "MEASUREMENT")
-        or int(sec_counts.get("MEASUREMENT", 0))
+        sum(
+            1
+            for s in symbols
+            if _clean_line(getattr(s, "section", "")).strip().upper() == "MEASUREMENT"
+        )
+        or _map_nonneg_int(sec_counts, "MEASUREMENT")
     )
     axis_count = (
-        sum(1 for s in report.symbols if s.section == "AXIS_PTS")
-        or int(sec_counts.get("AXIS_PTS", 0))
-    )
-    cm_count = len(report.compu_methods)
-    rl_count = len(report.record_layouts)
-
-    ovl_count = (
-        sum(1 for s in report.symbols if s.overlap_count > 0)
-        or sum(1 for f in report.findings if f.code == "ADDR_OVERLAP")
-    )
-    unm_count = (
-        sum(1 for s in report.symbols if "UNMAPPED_ADDR" in s.issue_codes)
-        or sum(
-            int(u.get("count", 0))
-            for u in report.unmapped_ranges
-            if isinstance(u, Mapping)
-            and isinstance(u.get("count", 0), int)
-            and not isinstance(u.get("count", 0), bool)
+        sum(
+            1
+            for s in symbols
+            if _clean_line(getattr(s, "section", "")).strip().upper() == "AXIS_PTS"
         )
+        or _map_nonneg_int(sec_counts, "AXIS_PTS")
     )
-    orphan_count = (
-        sum(1 for cm in report.compu_methods if cm.unused)
-        + sum(1 for rl in report.record_layouts if rl.unused)
-    ) or sum(
-        1 for f in report.findings if f.code in ("ORPHAN_COMPU", "ORPHAN_LAYOUT")
-    )
+    cm_count = len(compu_methods)
+    rl_count = len(record_layouts)
+
+    try:
+        metrics = summarize_audit_metrics(report)
+    except Exception:
+        safe_unmapped: list[dict[str, object]] = []
+        for entry in _safe_seq(getattr(report, "unmapped_ranges", None)):
+            if isinstance(entry, Mapping):
+                try:
+                    cnt = entry.get("count", 0)
+                except Exception:
+                    continue
+                safe_unmapped.append({"count": cnt})
+        proxy = SimpleNamespace(
+            findings=getattr(report, "findings", ()),
+            symbols=getattr(report, "symbols", ()),
+            unmapped_ranges=safe_unmapped,
+            compu_methods=getattr(report, "compu_methods", ()),
+            record_layouts=getattr(report, "record_layouts", ()),
+            total_overlap_pairs=getattr(report, "total_overlap_pairs", 0),
+            total_alias_pairs=getattr(report, "total_alias_pairs", 0),
+            total_parse_errors=getattr(report, "total_parse_errors", 0),
+            actionable_overlap_symbols=getattr(report, "actionable_overlap_symbols", 0),
+            alias_overlap_symbols=getattr(report, "alias_overlap_symbols", 0),
+        )
+        metrics = summarize_audit_metrics(proxy)  # type: ignore[arg-type]
+    ovl_count = _safe_nonneg_int(metrics.get("total_overlap_pairs", 0))
+    actionable_syms = _safe_nonneg_int(metrics.get("actionable_overlap_symbols", 0))
+    if ovl_count == 0 and actionable_syms > 0:
+        ovl_count = actionable_syms
+    alias_count = _safe_nonneg_int(metrics.get("total_alias_pairs", 0))
+    unm_count = _safe_nonneg_int(metrics.get("unmapped_count", 0))
+    orphan_count = _safe_nonneg_int(metrics.get("orphan_count", 0))
 
     if width >= _WIDE_CHIPS_MIN_WIDTH:
         inv_runs: list[tuple[str, str]] = [
@@ -473,33 +554,75 @@ def _render_telemetry_lines(
         ]
 
     ovl_style = f"bold {pal['alert']}" if ovl_count > 0 else pal["dim"]
+    alias_style = pal["dim"]
     unm_style = f"bold {pal['warn']}" if unm_count > 0 else pal["dim"]
     orph_style = pal["warn"] if orphan_count > 0 else pal["dim"]
 
-    if width >= 40:
-        audit_runs: list[tuple[str, str]] = [
-            (f"▲ {ovl_count} overlaps", ovl_style),
-            (" · ", pal["dim"]),
-            (f"? {unm_count} unmapped", unm_style),
-            (" · ", pal["dim"]),
-            (f"○ {orphan_count} orphan", orph_style),
-        ]
-    elif width >= 26:
-        audit_runs = [
-            (f"▲ {ovl_count} ovl", ovl_style),
-            (" · ", pal["dim"]),
-            (f"? {unm_count} unm", unm_style),
-            (" · ", pal["dim"]),
-            (f"○ {orphan_count} orph", orph_style),
+    if alias_count == 0:
+        candidates: list[list[tuple[str, str]]] = [
+            [
+                (f"▲ {ovl_count} overlaps", ovl_style),
+                (" · ", pal["dim"]),
+                (f"? {unm_count} unmapped", unm_style),
+                (" · ", pal["dim"]),
+                (f"○ {orphan_count} orphan", orph_style),
+            ],
+            [
+                (f"▲ {ovl_count} ovl", ovl_style),
+                (" · ", pal["dim"]),
+                (f"? {unm_count} unm", unm_style),
+                (" · ", pal["dim"]),
+                (f"○ {orphan_count} orph", orph_style),
+            ],
+            [
+                (f"▲{ovl_count} ovl", ovl_style),
+                (" ", pal["dim"]),
+                (f"?{unm_count} unm", unm_style),
+                (" ", pal["dim"]),
+                (f"○{orphan_count}", orph_style),
+            ],
         ]
     else:
-        audit_runs = [
-            (f"▲{ovl_count} ovl", ovl_style),
-            (" ", pal["dim"]),
-            (f"?{unm_count} unm", unm_style),
-            (" ", pal["dim"]),
-            (f"○{orphan_count}", orph_style),
+        candidates = [
+            [
+                (f"▲ {ovl_count} ovl", ovl_style),
+                (" · ", pal["dim"]),
+                (f"≈ {alias_count} alias", alias_style),
+                (" · ", pal["dim"]),
+                (f"? {unm_count} unm", unm_style),
+                (" · ", pal["dim"]),
+                (f"○ {orphan_count} orph", orph_style),
+            ],
+            [
+                (f"▲{ovl_count} ovl", ovl_style),
+                (" · ", pal["dim"]),
+                (f"≈{alias_count} alias", alias_style),
+                (" · ", pal["dim"]),
+                (f"?{unm_count} unm", unm_style),
+                (" · ", pal["dim"]),
+                (f"○{orphan_count}", orph_style),
+            ],
+            [
+                (f"▲{ovl_count} ovl", ovl_style),
+                (" ", pal["dim"]),
+                (f"≈{alias_count} al", alias_style),
+                (" ", pal["dim"]),
+                (f"?{unm_count} u", unm_style),
+                (" ", pal["dim"]),
+                (f"○{orphan_count}", orph_style),
+            ],
+            [
+                (f"▲{ovl_count}", ovl_style),
+                (" ", pal["dim"]),
+                (f"≈{alias_count}", alias_style),
+                (" ", pal["dim"]),
+                (f"?{unm_count}", unm_style),
+                (" ", pal["dim"]),
+                (f"○{orphan_count}", orph_style),
+            ],
         ]
+
+    audit_runs = _pick_width_fit_runs(candidates, width)
 
     return [
         _build_clipped_line(inv_runs, width),
@@ -509,14 +632,15 @@ def _render_telemetry_lines(
 
 def _select_top_curves_maps(report: A2LReport) -> list[SymbolReport]:
     """Select up to 5 CURVE/MAP/CUBOID/CUBE_4/CUBE_5 symbols, preferring CURVE/MAP."""
-    curves_maps = [s for s in report.symbols if s.kind in _CURVE_MAP_KINDS]
+    symbols = [s for s in _safe_seq(getattr(report, "symbols", None)) if s is not None]
+    curves_maps = [s for s in symbols if getattr(s, "kind", "") in _CURVE_MAP_KINDS]
     if curves_maps:
         ordered = sorted(
             curves_maps,
-            key=lambda s: (0 if s.kind in _PREFERRED_CURVE_KINDS else 1),
+            key=lambda s: (0 if getattr(s, "kind", "") in _PREFERRED_CURVE_KINDS else 1),
         )
         return ordered[:_TOP_CURVES_LIMIT]
-    return list(report.symbols[:_TOP_CURVES_LIMIT])
+    return list(symbols[:_TOP_CURVES_LIMIT])
 
 
 def _format_symbol_line(
@@ -524,23 +648,28 @@ def _format_symbol_line(
     width: int,
     pal: dict[str, str],
 ) -> Text:
-    raw_kind = _clean_line(sym.kind or sym.section or "SYM").strip()
+    raw_kind = _clean_line(getattr(sym, "kind", "") or getattr(sym, "section", "") or "SYM").strip()
     tag_source = _KIND_DISPLAY_TAGS.get(raw_kind.upper(), raw_kind or "SYM")
     kind_col_w = 6
     kind_tag = clip_text(tag_source, kind_col_w)
     kind_pad = " " * max(0, kind_col_w - cell_len(kind_tag))
-    k_style = f"bold {kind_color(sym.kind, pal)}"
+    k_style = f"bold {kind_color(getattr(sym, 'kind', ''), pal)}"
 
-    sym_name = _clean_line(sym.name) or "(unnamed)"
+    sym_name = _clean_line(getattr(sym, "name", "")) or "(unnamed)"
 
     if width >= 30:
-        addr_str = _clean_line(format_addr(sym.address))
+        addr_str = _clean_line(format_addr(getattr(sym, "address", None)))
         addr_w = cell_len(addr_str)
         name_budget = width - kind_col_w - 1 - 1 - addr_w
         if name_budget >= 4:
             clipped_name = clip_text(sym_name, name_budget)
             name_pad = " " * max(0, name_budget - cell_len(clipped_name))
-            addr_style = pal["alert"] if sym.overlap_count > 0 else pal["dim"]
+            ovl_n = _safe_nonneg_int(getattr(sym, "overlap_count", 0))
+            if ovl_n > 0:
+                ovl_sev = _clean_line(getattr(sym, "overlap_severity", "")).strip().upper()
+                addr_style = pal["warn"] if ovl_sev == "WARNING" else pal["alert"]
+            else:
+                addr_style = pal["dim"]
             return _build_clipped_line(
                 [
                     (kind_tag + kind_pad, k_style),

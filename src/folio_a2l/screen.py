@@ -9,7 +9,7 @@ slide-down export bar.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -111,6 +111,25 @@ _PAIR_ONLY_ACTIONS = frozenset(
         "trigger_pair_unpair",
     }
 )
+
+
+def _safe_seq(value: object) -> tuple[object, ...]:
+    """Return a read-only tuple for iterable collections, excluding strings, bytes, and mappings."""
+    if value is None or isinstance(value, (str, bytes, bytearray, memoryview, Mapping)):
+        return ()
+    if isinstance(value, tuple):
+        return value
+    if not isinstance(value, Iterable):
+        return ()
+    try:
+        return tuple(value)
+    except TypeError:
+        return ()
+
+
+def _is_valid_finding(item: object) -> bool:
+    """Return True iff ``item`` is a non-None finding-like object with severity or code."""
+    return item is not None and (hasattr(item, "severity") or hasattr(item, "code"))
 
 
 def _join_lines(lines: list[Text]) -> Text:
@@ -650,8 +669,13 @@ class A2LInspectorScreen(ModalScreen[bool]):
             err_widget.display = False
             cols_widget.display = True
             self._tree_entries = build_tree_entries(self._report, self._expanded_branches)
-            self._active_sym = self._report.symbols[0] if self._report.symbols else None
-            self._active_sym_index = 0 if self._report.symbols else None
+            valid_syms = [
+                (s_idx, s)
+                for s_idx, s in enumerate(_safe_seq(getattr(self._report, "symbols", None)))
+                if s is not None
+            ]
+            self._active_sym = valid_syms[0][1] if valid_syms else None
+            self._active_sym_index = valid_syms[0][0] if valid_syms else None
             self.query_one("#a2l-tree", _FocusablePane).focus()
         else:
             cols_widget.display = False
@@ -880,6 +904,9 @@ class A2LInspectorScreen(ModalScreen[bool]):
             self._active_sym = None
             self._active_sym_index = None
             return
+        valid_symbols: list[SymbolReport] = [
+            s for s in _safe_seq(getattr(self._report, "symbols", None)) if s is not None
+        ]
         if self._active_section == "symbols":
             matched = filter_symbols(
                 self._report,
@@ -904,19 +931,77 @@ class A2LInspectorScreen(ModalScreen[bool]):
                 self._active_sym = None
                 self._active_sym_index = None
             return
-        if self._active_section == "audit" and self._report.findings:
-            idx = max(0, min(len(self._report.findings) - 1, self._section_cursors["audit"]))
-            self._section_cursors["audit"] = idx
-            sym_name = self._report.findings[idx].symbol
-            if sym_name:
-                for s_idx, s in enumerate(self._report.symbols):
-                    if s.name == sym_name:
-                        self._active_sym = s
-                        self._active_sym_index = s_idx
+        if self._active_section == "audit":
+            valid_findings = [
+                f
+                for f in _safe_seq(getattr(self._report, "findings", None))
+                if _is_valid_finding(f)
+            ]
+            if valid_findings:
+                idx = max(0, min(len(valid_findings) - 1, self._section_cursors["audit"]))
+                self._section_cursors["audit"] = idx
+                finding = valid_findings[idx]
+                raw_sym = getattr(finding, "symbol", "")
+                sym_name = raw_sym if isinstance(raw_sym, str) else ""
+                if sym_name and valid_symbols:
+                    raw_addr = getattr(finding, "address", None)
+                    f_addr = (
+                        int(raw_addr)
+                        if isinstance(raw_addr, int) and not isinstance(raw_addr, bool)
+                        else None
+                    )
+                    raw_line = getattr(finding, "line", None)
+                    f_line = (
+                        int(raw_line)
+                        if isinstance(raw_line, int)
+                        and not isinstance(raw_line, bool)
+                        and raw_line > 0
+                        else None
+                    )
+
+                    exact_match: SymbolReport | None = None
+                    addr_match: SymbolReport | None = None
+                    line_match: SymbolReport | None = None
+                    name_match: SymbolReport | None = None
+
+                    for s in valid_symbols:
+                        if getattr(s, "name", None) != sym_name:
+                            continue
+                        if name_match is None:
+                            name_match = s
+                        raw_s_addr = getattr(s, "address", None)
+                        s_addr = (
+                            int(raw_s_addr)
+                            if isinstance(raw_s_addr, int) and not isinstance(raw_s_addr, bool)
+                            else None
+                        )
+                        raw_s_line = getattr(s, "line_start", None)
+                        s_line = (
+                            int(raw_s_line)
+                            if isinstance(raw_s_line, int)
+                            and not isinstance(raw_s_line, bool)
+                            and raw_s_line > 0
+                            else None
+                        )
+                        if (f_addr is not None or f_line is not None) and exact_match is None:
+                            if (f_addr is None or s_addr == f_addr) and (
+                                f_line is None or s_line == f_line
+                            ):
+                                exact_match = s
+                                break
+                        if f_addr is not None and s_addr == f_addr and addr_match is None:
+                            addr_match = s
+                        if f_line is not None and s_line == f_line and line_match is None:
+                            line_match = s
+
+                    found = exact_match or addr_match or line_match or name_match
+                    if found is not None:
+                        self._active_sym = found
+                        self._active_sym_index = self._find_symbol_index(found)
                         return
-        if self._active_sym is None and self._report.symbols:
-            self._active_sym = self._report.symbols[0]
-            self._active_sym_index = 0
+        if self._active_sym is None and valid_symbols:
+            self._active_sym = valid_symbols[0]
+            self._active_sym_index = self._find_symbol_index(self._active_sym)
         elif self._active_sym is not None:
             found_idx = self._find_symbol_index(self._active_sym)
             if found_idx is not None:
@@ -1276,6 +1361,8 @@ class A2LInspectorScreen(ModalScreen[bool]):
         right_w = right_dock.content_size.width if right_dock.content_size.width >= 20 else 31
 
         # Paint focus delta + content
+        if not self._tree_entries:
+            self._tree_entries = build_tree_entries(self._report, self._expanded_branches)
         self._paint_pane_focus_styles()
         self._sync_active_symbol()
 
@@ -1437,15 +1524,20 @@ class A2LInspectorScreen(ModalScreen[bool]):
             return
 
         # Center pane activation: drill down from overview segment to scoped symbols
-        if self._active_section == "overview" and self._report.segments:
-            seg_idx = max(0, min(len(self._report.segments) - 1, self._section_cursors["overview"]))
-            seg = self._report.segments[seg_idx]
-            self._active_section = "symbols"
-            self._scope_kind = "segment"
-            self._scope_name = seg.name
-            self._section_cursors["symbols"] = 0
-            self._sync_active_symbol()
-            self._refresh_all()
+        if self._active_section == "overview":
+            valid_segs = [
+                s for s in _safe_seq(getattr(self._report, "segments", None)) if s is not None
+            ]
+            if valid_segs:
+                seg_idx = max(0, min(len(valid_segs) - 1, self._section_cursors["overview"]))
+                seg = valid_segs[seg_idx]
+                raw_name = getattr(seg, "name", "")
+                self._active_section = "symbols"
+                self._scope_kind = "segment"
+                self._scope_name = raw_name if isinstance(raw_name, str) else _clean_screen_text(raw_name)
+                self._section_cursors["symbols"] = 0
+                self._sync_active_symbol()
+                self._refresh_all()
 
     def action_cycle_filter(self) -> None:
         if isinstance(self.focused, Input) or self._report is None:
