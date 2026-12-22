@@ -15,6 +15,12 @@ import stat
 import time
 from typing import Any
 
+from folio_a2l.cache import (
+    compute_content_hash,
+    get_cached_report,
+    is_cache_disabled,
+    store_cached_report,
+)
 from folio_a2l.model import (
     A2LReport,
     AuditFinding,
@@ -5219,6 +5225,7 @@ def analyze_a2l(
     path: str | os.PathLike[str],
     *,
     max_bytes: int = DEFAULT_MAX_A2L_BYTES,
+    use_cache: bool = True,
 ) -> A2LReport:
     """Validate, parse, and audit an ASAP2 A2L file into an A2LReport."""
     t0 = time.perf_counter()
@@ -5236,6 +5243,23 @@ def analyze_a2l(
         raise ValueError(f"A2L file exceeds size limit of {max_bytes} bytes")
 
     size_bytes = len(raw_bytes)
+    content_hash: str | None = None
+    if use_cache and not is_cache_disabled():
+        content_hash = compute_content_hash(raw_bytes)
+        cached = get_cached_report(
+            content_hash,
+            resolved_path=resolved_path,
+            size_bytes=size_bytes,
+        )
+        if cached is not None:
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            cached.parse_ms = (
+                round(elapsed_ms, 1)
+                if math.isfinite(elapsed_ms) and elapsed_ms >= 0.0
+                else 0.0
+            )
+            return cached
+
     raw_text, encoding_errors = detect_binary_or_utf16(raw_bytes)
     if raw_text.startswith("\ufeff"):
         raw_text = raw_text[1:]
@@ -5261,7 +5285,7 @@ def analyze_a2l(
     )
     flat_sections = flatten_sections(sections)
 
-    metadata = extract_metadata(clean_text, flat_sections)
+    metadata = extract_metadata(clean_text, flat_sections, comments_stripped=True)
     mod_common: dict[str, str] = dict(metadata.get("mod_common") or {})
     mod_par: dict[str, Any] = dict(metadata.get("mod_par") or {})
     modules_meta: list[dict[str, Any]] = list(metadata.get("modules") or [])
@@ -5350,7 +5374,7 @@ def analyze_a2l(
         else 0.0
     )
 
-    return A2LReport(
+    report = A2LReport(
         filename=sanitize_text(resolved_path.name),
         path=sanitize_text(str(resolved_path)),
         size_bytes=size_bytes,
@@ -5383,3 +5407,6 @@ def analyze_a2l(
         actionable_overlap_symbols=stats_out.get("actionable_overlap_symbols", 0),
         alias_overlap_symbols=stats_out.get("alias_overlap_symbols", 0),
     )
+    if content_hash is not None:
+        store_cached_report(content_hash, report)
+    return report

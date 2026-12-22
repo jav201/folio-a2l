@@ -22,6 +22,9 @@ from folio_a2l.model import (
 # Single-pass comment scanner regexes (zero backtracking, O(N) linear)
 _COMMENT_START_RE = re.compile(r'"|/\*|//|\*/')
 _STRING_END_RE = re.compile(r'\\.|"', re.DOTALL)
+_TOKEN_RE = re.compile(r'"((?:\\.|[^"\\])*\\?)(?:"|$)|([^\s"]+)', re.DOTALL)
+_TOKEN_UNESCAPE_RE = re.compile(r'\\(["\\])')
+_DIRECTIVE_OR_QUOTE_RE = re.compile(r'["/]')
 
 # ASAP2_VERSION header regexes
 _ASAP2_VERSION_PAIR_RE = re.compile(r"\bASAP2_VERSION\s+(\d+)\s+(\d+)")
@@ -354,38 +357,15 @@ def _format_num(val: float) -> str:
 def _tokenize_a2l(text: str) -> list[tuple[str, bool]]:
     """Tokenize ASAP2 text into ``(value, is_quoted)`` tuples."""
     tokens: list[tuple[str, bool]] = []
-    n = len(text)
-    i = 0
-    while i < n:
-        ch = text[i]
-        if ch.isspace():
-            i += 1
-            continue
-        if ch == '"':
-            i += 1
-            chars: list[str] = []
-            while i < n:
-                c = text[i]
-                if c == "\\" and i + 1 < n:
-                    nxt = text[i + 1]
-                    if nxt in ('"', "\\"):
-                        chars.append(nxt)
-                        i += 2
-                        continue
-                    chars.append(c)
-                    i += 1
-                    continue
-                if c == '"':
-                    i += 1
-                    break
-                chars.append(c)
-                i += 1
-            tokens.append(("".join(chars), True))
+    append = tokens.append
+    for m in _TOKEN_RE.finditer(text):
+        quoted = m.group(1)
+        if quoted is not None:
+            if "\\" in quoted:
+                quoted = _TOKEN_UNESCAPE_RE.sub(r"\1", quoted)
+            append((quoted, True))
         else:
-            start = i
-            while i < n and not text[i].isspace() and text[i] != '"':
-                i += 1
-            tokens.append((text[start:i], False))
+            append((m.group(2), False))
     return tokens
 
 
@@ -618,6 +598,8 @@ def _parse_include_target_on_line(
 
 def extract_includes(text: str) -> list[tuple[int, str]]:
     """Extract ordered ``(1-based line_no, sanitized_target)`` pairs for unquoted ``/include``."""
+    if not text or "/include" not in text:
+        return []
     if text.startswith("\ufeff"):
         text = text[1:]
     raw_lines = (
@@ -673,20 +655,31 @@ def _scan_line_directives(
     start: int = 0,
 ) -> tuple[list[tuple[int, int, str, str]], bool]:
     """Scan a single line for unquoted ``/begin``, ``/end``, and ``/include`` directives."""
+    if in_string:
+        if '"' not in line:
+            return ([], True)
+    elif '"' not in line and "/" not in line:
+        return ([], False)
+
     events: list[tuple[int, int, str, str]] = []
     n = len(line)
     i = start
 
     while i < n:
-        ch = line[i]
         if in_string:
-            if ch == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if ch == '"':
+            sm = _STRING_END_RE.search(line, i)
+            if sm is None:
+                break
+            if sm.group(0) == '"':
                 in_string = False
-            i += 1
+            i = sm.end()
             continue
+
+        dm = _DIRECTIVE_OR_QUOTE_RE.search(line, i)
+        if dm is None:
+            break
+        i = dm.start()
+        ch = line[i]
 
         if ch == '"':
             in_string = True
@@ -1134,20 +1127,36 @@ def _parse_mod_par_section(sec: dict[str, Any]) -> dict[str, Any]:
 def extract_metadata(
     raw_text: str,
     flat_sections: list[dict[str, Any]],
+    *,
+    comments_stripped: bool = False,
 ) -> dict[str, Any]:
     """Extract and sanitize ASAP2 header, project, per-module, MOD_COMMON, and MOD_PAR metadata."""
     clean_raw = raw_text[1:] if raw_text.startswith("\ufeff") else raw_text
-    uncommented, _ = strip_a2l_comments(clean_raw)
-    masked = _mask_quoted_strings(uncommented)
+    if comments_stripped:
+        uncommented = clean_raw
+    else:
+        uncommented, _ = strip_a2l_comments(clean_raw)
 
     asap2_version = ""
-    vm = _ASAP2_VERSION_PAIR_RE.search(masked)
-    if vm:
-        asap2_version = sanitize_text(f"{vm.group(1)}.{vm.group(2)}")
-    else:
-        vs = _ASAP2_VERSION_SINGLE_RE.search(masked)
-        if vs:
-            asap2_version = sanitize_text(vs.group(1))
+    if "ASAP2_VERSION" in uncommented:
+        first_q = uncommented.find('"')
+        prefix = uncommented if first_q == -1 else uncommented[:first_q]
+        vm = _ASAP2_VERSION_PAIR_RE.search(prefix)
+        if vm:
+            asap2_version = sanitize_text(f"{vm.group(1)}.{vm.group(2)}")
+        elif first_q == -1:
+            vs = _ASAP2_VERSION_SINGLE_RE.search(prefix)
+            if vs:
+                asap2_version = sanitize_text(vs.group(1))
+        else:
+            masked = _mask_quoted_strings(uncommented)
+            vm = _ASAP2_VERSION_PAIR_RE.search(masked)
+            if vm:
+                asap2_version = sanitize_text(f"{vm.group(1)}.{vm.group(2)}")
+            else:
+                vs = _ASAP2_VERSION_SINGLE_RE.search(masked)
+                if vs:
+                    asap2_version = sanitize_text(vs.group(1))
 
     project_name = ""
     project_comment = ""
