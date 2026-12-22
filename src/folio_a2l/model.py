@@ -55,23 +55,37 @@ def sanitize_text(
     - Optionally clamps the result to ``max_len`` characters.
     """
     if raw is None:
-        text = ""
-    elif isinstance(raw, str):
+        return ""
+    if type(raw) is str:
+        if raw.isascii() and raw.isprintable():
+            if max_len is None:
+                return raw
+            if max_len <= 0:
+                return ""
+            return raw[:max_len] if len(raw) > max_len else raw
         text = raw
+    elif isinstance(raw, str):
+        text = str.__str__(raw)
     else:
         text = str(raw)
 
-    text = _ANSI_ESCAPE_RE.sub("", text)
+    is_ascii = text.isascii()
+    if not is_ascii or "\x1b" in text:
+        text = _ANSI_ESCAPE_RE.sub("", text)
 
     if multiline:
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
-        text = text.replace("\t", "    ")
+        if "\r" in text:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+        if "\t" in text:
+            text = text.replace("\t", "    ")
         text = _CTRL_MULTILINE_RE.sub("", text)
     else:
-        text = text.replace("\t", " ")
+        if "\t" in text:
+            text = text.replace("\t", " ")
         text = _CTRL_SINGLELINE_RE.sub("", text)
 
-    text = _BIDI_RE.sub("", text)
+    if not is_ascii:
+        text = _BIDI_RE.sub("", text)
 
     if max_len is not None:
         if max_len <= 0:

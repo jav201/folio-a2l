@@ -23,6 +23,7 @@ FORBIDDEN_UI_MODULES = frozenset({"textual"})
 NON_UI_FILENAMES = (
     "__init__.py",
     "model.py",
+    "cache.py",
     "parser.py",
     "audit.py",
     "firmware.py",
@@ -226,6 +227,7 @@ def test_law_guard_runtime_lazy_imports_subprocess() -> None:
         "import sys\n"
         "import folio_a2l\n"
         "import folio_a2l.model\n"
+        "import folio_a2l.cache\n"
         "import folio_a2l.parser\n"
         "import folio_a2l.audit\n"
         "import folio_a2l.firmware\n"
