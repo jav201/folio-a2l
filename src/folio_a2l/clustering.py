@@ -254,18 +254,21 @@ def _build_overlap_clusters(
     mode: str,
     raw_counts_by_code: dict[str, int],
     symbols: list[SymbolReport],
+    extra_symbols: dict[int, SymbolReport] | None,
     layout_map: dict[tuple[str, str], RecordLayoutReport],
     layout_fallback: dict[str, RecordLayoutReport],
     overlap_findings: list[AuditFinding],
     overlap_detail: dict[str, Any] | None,
 ) -> list[ActionableCluster]:
     """Build island or pattern clusters for all active overlap codes."""
-    num_syms = len(symbols)
+    sym_lookup: dict[int, SymbolReport] = {idx: sym for idx, sym in enumerate(symbols)}
+    if extra_symbols:
+        sym_lookup.update(extra_symbols)
 
-    # Index symbols by (module_name, address_extension, name) for peer resolution.
+    # Index symbols (including INSTANCE/BLOB spans) by (module_name, address_extension, name).
     sym_idx_by_scope_name: dict[tuple[str, int, str], list[int]] = defaultdict(list)
     sym_idx_by_name: dict[str, list[int]] = defaultdict(list)
-    for idx, sym in enumerate(symbols):
+    for idx, sym in sorted(sym_lookup.items()):
         if sym.name:
             sym_idx_by_scope_name[(sym.module_name, sym.address_extension, sym.name)].append(idx)
             sym_idx_by_name[sym.name].append(idx)
@@ -321,33 +324,33 @@ def _build_overlap_clusters(
         if overlap_detail is not None:
             if sev == "ERROR":
                 for s_idx, cnt in sym_err_cnt.items():
-                    if cnt > 0 and 0 <= s_idx < num_syms:
+                    if cnt > 0 and s_idx in sym_lookup:
                         participating.add(s_idx)
             elif sev == "WARNING":
                 for s_idx, codes_set in sym_act_codes.items():
-                    if code in codes_set and 0 <= s_idx < num_syms:
+                    if code in codes_set and s_idx in sym_lookup:
                         participating.add(s_idx)
             else:
                 for s_idx, codes_set in sym_info_codes.items():
-                    if code in codes_set and 0 <= s_idx < num_syms:
+                    if code in codes_set and s_idx in sym_lookup:
                         participating.add(s_idx)
         for a_idx, b_idx, _f in code_witnesses:
-            if a_idx is not None and 0 <= a_idx < num_syms:
+            if a_idx is not None and a_idx in sym_lookup:
                 participating.add(a_idx)
-            if b_idx is not None and 0 <= b_idx < num_syms:
+            if b_idx is not None and b_idx in sym_lookup:
                 participating.add(b_idx)
         if code == "ADDR_OVERLAP_PARTIAL":
             for a_idx, b_idx in err_extra_edges:
-                if 0 <= a_idx < num_syms:
+                if a_idx in sym_lookup:
                     participating.add(a_idx)
-                if 0 <= b_idx < num_syms:
+                if b_idx in sym_lookup:
                     participating.add(b_idx)
 
         # Pattern mode collapses WARNING / INFO overlap codes into one bucket per code;
         # ERROR overlaps ALWAYS stay split by connected-component island.
         if mode == "pattern" and sev != "ERROR":
             sym_names_all = sorted(
-                {symbols[i].name for i in participating if symbols[i].name}
+                {sym_lookup[i].name for i in participating if sym_lookup[i].name}
                 | {
                     nm
                     for _a, _b, f in code_witnesses
@@ -355,17 +358,17 @@ def _build_overlap_clusters(
                     if nm
                 }
             )
-            addrs = [symbols[i].address for i in participating if symbols[i].address is not None]
+            addrs = [sym_lookup[i].address for i in participating if sym_lookup[i].address is not None]
             ends = [
-                symbols[i].address + (symbols[i].length or 0)
+                sym_lookup[i].address + (sym_lookup[i].length or 0)
                 for i in participating
-                if symbols[i].address is not None
+                if sym_lookup[i].address is not None
             ]
             if not addrs:
                 addrs = [f.address for _a, _b, f in code_witnesses if f.address is not None]
                 ends = list(addrs)
             rl = next(
-                (symbols[i].record_layout for i in sorted(participating) if symbols[i].record_layout),
+                (sym_lookup[i].record_layout for i in sorted(participating) if sym_lookup[i].record_layout),
                 "",
             )
             sample_f = tuple(f for _a, _b, f in code_witnesses[:_MAX_SAMPLE_FINDINGS])
@@ -422,9 +425,9 @@ def _build_overlap_clusters(
         witness_edges: list[tuple[int | str, int | str, AuditFinding | None]] = []
 
         for a_idx, b_idx, finding in code_witnesses:
-            na: int | str = a_idx if (a_idx is not None and 0 <= a_idx < num_syms) else (finding.symbol or f"sym:{id(finding)}")
+            na: int | str = a_idx if (a_idx is not None and a_idx in sym_lookup) else (finding.symbol or f"sym:{id(finding)}")
             peer_fallback = _extract_peer_from_finding(finding)
-            nb: int | str = b_idx if (b_idx is not None and 0 <= b_idx < num_syms) else (peer_fallback or na)
+            nb: int | str = b_idx if (b_idx is not None and b_idx in sym_lookup) else (peer_fallback or na)
             parent.setdefault(na, na)
             parent.setdefault(nb, nb)
             if na != nb:
@@ -436,7 +439,7 @@ def _build_overlap_clusters(
 
         if code == "ADDR_OVERLAP_PARTIAL":
             for a_idx, b_idx in err_extra_edges:
-                if not (0 <= a_idx < num_syms and 0 <= b_idx < num_syms):
+                if a_idx not in sym_lookup or b_idx not in sym_lookup:
                     continue
                 parent.setdefault(a_idx, a_idx)
                 parent.setdefault(b_idx, b_idx)
@@ -453,7 +456,7 @@ def _build_overlap_clusters(
                 peer_names = peers_source.get(s_idx)
                 if not peer_names:
                     continue
-                s_sym = symbols[s_idx]
+                s_sym = sym_lookup[s_idx]
                 for p_nm in peer_names:
                     cands = sym_idx_by_scope_name.get(
                         (s_sym.module_name, s_sym.address_extension, p_nm), ()
@@ -516,7 +519,7 @@ def _build_overlap_clusters(
                 comp_raw_cnt = max(len(edges), 1)
 
             # Collect affected symbol names and address span.
-            name_set: set[str] = {symbols[i].name for i in sym_idxs if symbols[i].name}
+            name_set: set[str] = {sym_lookup[i].name for i in sym_idxs if sym_lookup[i].name}
             for na, nb, f in edges:
                 if isinstance(na, str) and na:
                     name_set.add(na)
@@ -526,11 +529,11 @@ def _build_overlap_clusters(
                     name_set.add(f.symbol)
             affected_sorted = sorted(name_set)
 
-            addrs = [symbols[i].address for i in sym_idxs if symbols[i].address is not None]
+            addrs = [sym_lookup[i].address for i in sym_idxs if sym_lookup[i].address is not None]
             ends = [
-                symbols[i].address + (symbols[i].length or 0)
+                sym_lookup[i].address + (sym_lookup[i].length or 0)
                 for i in sym_idxs
-                if symbols[i].address is not None
+                if sym_lookup[i].address is not None
             ]
             if not addrs:
                 addrs = [f.address for _, _, f in edges if f is not None and f.address is not None]
@@ -544,16 +547,16 @@ def _build_overlap_clusters(
                 pair_iter: list[tuple[SymbolReport, SymbolReport]] = []
                 for na, nb, _f in edges[:64]:
                     if isinstance(na, int) and isinstance(nb, int) and na != nb:
-                        pair_iter.append((symbols[na], symbols[nb]))
+                        pair_iter.append((sym_lookup[na], sym_lookup[nb]))
                 if not pair_iter and len(sym_idxs) >= 2:
                     ordered_by_addr = sorted(
                         sym_idxs,
                         key=lambda i: (
-                            symbols[i].address if symbols[i].address is not None else -1,
-                            symbols[i].name,
+                            sym_lookup[i].address if sym_lookup[i].address is not None else -1,
+                            sym_lookup[i].name,
                         ),
                     )
-                    pair_iter.append((symbols[ordered_by_addr[0]], symbols[ordered_by_addr[1]]))
+                    pair_iter.append((sym_lookup[ordered_by_addr[0]], sym_lookup[ordered_by_addr[1]]))
                 for sa, sb in pair_iter:
                     ov_name, ov_bytes, pair_hints = _pair_linker_gap_forensics(
                         sa, sb, layout_map, layout_fallback
@@ -587,22 +590,22 @@ def _build_overlap_clusters(
                     sym_idxs,
                     key=lambda i: (
                         -(deg_map.get(i, 0) or edge_deg.get(i, 0)),
-                        symbols[i].address if symbols[i].address is not None else (1 << 64),
-                        symbols[i].name,
+                        sym_lookup[i].address if sym_lookup[i].address is not None else (1 << 64),
+                        sym_lookup[i].name,
                     ),
                 )
-                primary = symbols[best_idx].name or (affected_sorted[0] if affected_sorted else code)
+                primary = sym_lookup[best_idx].name or (affected_sorted[0] if affected_sorted else code)
             else:
                 primary = affected_sorted[0] if affected_sorted else code
 
             primary_sym_obj = next(
-                (symbols[i] for i in sym_idxs if symbols[i].name == primary),
-                symbols[sym_idxs[0]] if sym_idxs else None,
+                (sym_lookup[i] for i in sym_idxs if sym_lookup[i].name == primary),
+                sym_lookup[sym_idxs[0]] if sym_idxs else None,
             )
             rl = (
                 primary_sym_obj.record_layout
                 if (primary_sym_obj is not None and primary_sym_obj.record_layout)
-                else next((symbols[i].record_layout for i in sym_idxs if symbols[i].record_layout), "")
+                else next((sym_lookup[i].record_layout for i in sym_idxs if sym_lookup[i].record_layout), "")
             )
 
             peer_cnt = max(1, len(affected_sorted) - 1) if len(affected_sorted) > 1 else comp_raw_cnt
@@ -801,6 +804,7 @@ def build_audit_summary_v2(
     record_layouts: list[RecordLayoutReport],
     *,
     overlap_detail: dict[str, Any] | None = None,
+    extra_symbols: dict[int, SymbolReport] | None = None,
     total_seg_overlap_pairs: int = 0,
     effective_parse_total: int = 0,
 ) -> AuditSummaryV2:
@@ -895,6 +899,7 @@ def build_audit_summary_v2(
         mode="island",
         raw_counts_by_code=raw_counts_by_code,
         symbols=symbols,
+        extra_symbols=extra_symbols,
         layout_map=layout_map,
         layout_fallback=layout_fallback,
         overlap_findings=overlap_findings,
@@ -911,6 +916,7 @@ def build_audit_summary_v2(
         mode="pattern",
         raw_counts_by_code=raw_counts_by_code,
         symbols=symbols,
+        extra_symbols=extra_symbols,
         layout_map=layout_map,
         layout_fallback=layout_fallback,
         overlap_findings=overlap_findings,
