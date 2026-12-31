@@ -710,6 +710,12 @@ def _build_payload(
             "sev_counts": dict(sev_counts),
             "code_counts": dict(code_counts),
             "total_overlap_pairs": metrics["total_overlap_pairs"],
+            "total_error_overlap_pairs": _safe_nonneg_int(
+                getattr(report, "total_error_overlap_pairs", 0)
+            ),
+            "total_warning_overlap_pairs": _safe_nonneg_int(
+                getattr(report, "total_warning_overlap_pairs", 0)
+            ),
             "total_alias_pairs": metrics["total_alias_pairs"],
             "total_parse_errors": metrics["total_parse_errors"],
             "actionable_overlap_symbols": metrics["actionable_overlap_symbols"],
@@ -726,6 +732,11 @@ def _build_payload(
         "protocol": as_dict(data.get("protocol"), {}),
         "findings": as_list(data.get("findings")),
         "firmware": _normalize_firmware_payload(getattr(report, "firmware", None)),
+        "audit_summary": (
+            data.get("audit_summary")
+            if isinstance(data.get("audit_summary"), dict)
+            else None
+        ),
     }
 
 
@@ -1117,6 +1128,194 @@ _REPORT_CSS = r"""
   @media print {
     .topbar, .sidebar, .toolbar, .pager, .btn { display: none !important; }
     .shell { display: block; }
+  /* Audit v2 Variant C+ Spatial Atlas & Split Forensic Workbench */
+  .av2-verdict {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    padding: 2px 9px;
+    border-radius: 999px;
+    margin-left: 8px;
+    vertical-align: middle;
+  }
+  .av2-v-BLOCK { background: var(--alert); color: #FFFFFF; }
+  .av2-v-WARN { background: var(--warn); color: #111111; }
+  .av2-v-PASS { background: var(--ready); color: #0D0D0D; }
+  .av2-gates {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0 12px;
+  }
+  .av2-gate {
+    text-align: left;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    color: var(--ink);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .av2-gate:hover { border-color: var(--accent); }
+  .av2-gate.active { box-shadow: inset 0 0 0 1px var(--accent); border-color: var(--accent); background: var(--selected); }
+  .av2-gate.g-BLOCK { border-top-color: var(--alert); }
+  .av2-gate.g-WARN { border-top-color: var(--warn); }
+  .av2-gate.g-PASS { border-top-color: var(--ready); }
+  .av2-gate-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .av2-gate-name { font-size: 11px; font-weight: 700; letter-spacing: 0.03em; }
+  .av2-gate-nums { font-size: 11px; color: var(--dim); }
+  .av2-atlas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    align-items: center;
+  }
+  .av2-atlas-lbl { font-size: 11px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 4px; }
+  .av2-zone {
+    border: 1px solid var(--border);
+    background: var(--elevated);
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .av2-zone:hover { border-color: var(--accent); }
+  .av2-zone.active { background: var(--accent); color: #0D0D0D; border-color: var(--accent); font-weight: 700; }
+  html[data-theme="light"] .av2-zone.active { color: #FFFFFF; }
+  .av2-zone.z-err { border-left: 3px solid var(--alert); }
+  .av2-zone.z-warn { border-left: 3px solid var(--warn); }
+  .av2-ctrl {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .av2-seg {
+    display: inline-flex;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .av2-seg button {
+    border: none;
+    background: transparent;
+    color: var(--dim);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .av2-seg button.active { background: var(--accent); color: #0D0D0D; }
+  html[data-theme="light"] .av2-seg button.active { color: #FFFFFF; }
+  .av2-wb {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .av2-panel {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .av2-stream-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .av2-stream-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 540px;
+    overflow-y: auto;
+  }
+  .av2-card {
+    text-align: left;
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 10px;
+    color: var(--ink);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .av2-card:hover { border-color: var(--accent); }
+  .av2-card.selected { background: var(--selected); border-color: var(--accent); }
+  .av2-card.c-ERROR { border-left-color: var(--alert); }
+  .av2-card.c-WARNING { border-left-color: var(--warn); }
+  .av2-card.c-INFO { border-left-color: var(--source); }
+  .av2-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .av2-card-hl { font-size: 12.5px; font-weight: 600; color: var(--ink); margin-bottom: 3px; word-break: break-word; }
+  .av2-card-meta { font-size: 11px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 8px; }
+  .av2-pager { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 10px; font-size: 12px; }
+  .av2-insp-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .av2-proof {
+    background: var(--alert-soft);
+    border: 1px solid var(--alert);
+    border-radius: 7px;
+    padding: 9px 11px;
+    margin: 8px 0;
+    font-size: 12px;
+  }
+  .av2-proof.p-info-box { background: var(--source-soft); border-color: var(--source); }
+  .av2-action {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin: 8px 0;
+    font-size: 12px;
+  }
+  .av2-geom {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin: 8px 0;
+  }
+  .av2-geom-track {
+    height: 12px;
+    background: var(--elevated);
+    border-radius: 4px;
+    overflow: hidden;
+    display: flex;
+    margin: 6px 0 4px;
+  }
+  .av2-geom-ok { background: var(--ready); height: 100%; }
+  .av2-geom-ov { background: var(--alert); height: 100%; }
+  .av2-hidden { display: none !important; }
+  @media (max-width: 1020px) {
+    .av2-gates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .av2-wb { grid-template-columns: 1fr; }
+  }
+  @media print {
+    .av2-stream-list { max-height: none; overflow: visible; }
+    .av2-ctrl, .av2-pager { display: none; }
     section.block { break-inside: avoid; border: 1px solid #999; }
     .fw-banner { break-inside: avoid; border: 1px solid var(--border); border-left: 3px solid var(--source); background: var(--panel); }
   }
@@ -1141,6 +1340,15 @@ const state = {
   rlQuery: "",
   rlUnused: false,
   auditCode: "ALL",
+  av2Mode: "island",
+  av2Sev: "EW",
+  av2Gate: "ALL",
+  av2Zone: "ALL",
+  av2Code: "ALL",
+  av2Query: "",
+  av2Limit: 50,
+  av2SelectedId: null,
+  av2InspTab: "forensics",
 };
 
 const ESC_MAP = {
@@ -1260,6 +1468,14 @@ const ERROR_ISSUE_CODES = new Set([
   "MISSING_TYPEDEF",
   "ADDR_OVERLAP_PARTIAL",
   "ADDR_OVERLAP",
+  "AXIS_COUNT_MISMATCH",
+  "RAT_FUNC_ZERO_DENOM",
+  "FW_CHECKSUM_ERROR",
+  "FW_OVERLAP_CONFLICT",
+  "CROSS_S19_PARTIAL_OUT_OF_RANGE",
+  "CROSS_S19_AXIS_COUNT_MISMATCH",
+  "CROSS_S19_FLOAT_NAN_INF",
+  "CROSS_S19_AXIS_NOT_MONOTONIC",
 ]);
 const INFO_ISSUE_CODES = new Set([
   "ADDR_OVERLAP_ALIAS",
@@ -1270,6 +1486,7 @@ const INFO_ISSUE_CODES = new Set([
   "ORPHAN_COMPU_TAB",
   "NO_MEMORY_SEGMENTS",
   "FINDINGS_TRUNCATED",
+  "FIX_AXIS_WITH_NO_AXIS_PTS",
 ]);
 const ALIAS_OVERLAP_CODES = new Set([
   "ADDR_OVERLAP_ALIAS",
@@ -1997,6 +2214,7 @@ function renderAudit() {
       ? "No findings match the selected code."
       : (hasTotals ? "No individual audit finding rows recorded." : "No audit findings — report is clean.");
     body.innerHTML = `<tr><td colspan="5" class="muted">${esc(emptyMsg)}</td></tr>`;
+    renderAuditV2();
     return;
   }
 
@@ -2027,6 +2245,478 @@ function renderAudit() {
   body.innerHTML = rowsHtml;
   body.querySelectorAll("button[data-jump]").forEach((b) => {
     b.addEventListener("click", () => jumpToSymbol(b.dataset.jump));
+  });
+  renderAuditV2();
+}
+
+function av2RecommendedAction(code, tag) {
+  const t = String(tag || "");
+  if (t.startsWith("PROVEN_DATATYPE_")) {
+    return "S19 header confirms declared dimensions: update A2L RECORD_LAYOUT datatype width to match ELF element size before allowing calibration writes.";
+  }
+  if (t.startsWith("PROVEN_AXIS_DIM_")) {
+    return "S19 header proves smaller runtime array dimensions: update A2L AXIS_DESCR point counts to match compiled C array dimensions.";
+  }
+  if (t === "PROVEN_NO_INLINE_HEADER") {
+    return "S19 proves C object has no inline NO_AXIS_PTS header: switch RECORD_LAYOUT to a headerless FNC_VALUES layout.";
+  }
+  const map = {
+    ADDR_OVERLAP_PARTIAL: "Inspect linker .map size vs A2L RECORD_LAYOUT and axis dimensions; verify S19 boundary bytes before allowing writes.",
+    ADDR_OVERLAP_BITFIELD_RW: "Spot-check container word + bit-flag pairs; normal for switch-word calibration (avoid editing both simultaneously).",
+    ADDR_OVERLAP_CAL_EXACT: "Spot-check exact collision; add shared SYMBOL_LINK if intentional alias/union.",
+    ADDR_OVERLAP_PARTIAL_MEAS: "Read-only RAM view overlap; add SYMBOL_LINK struct paths to downgrade to INFO subviews.",
+    AXIS_COUNT_MISMATCH: "Fix AXIS_DESCR block count to match CURVE(1)/MAP(2)/CUBOID(3)/CUBE_4(4)/CUBE_5(5).",
+    RAT_FUNC_ZERO_DENOM: "Fix COMPU_METHOD COEFFS so denominator (d, e, f) is non-zero.",
+    LIMIT_EXCEEDS_DATATYPE: "Tighten LOWER_LIMIT..UPPER_LIMIT to fit the integer datatype range.",
+    UNALIGNED_ADDRESS: "Verify ECU address against MOD_COMMON / RECORD_LAYOUT ALIGNMENT_* requirements.",
+    FIX_AXIS_WITH_NO_AXIS_PTS: "Confirm C struct physically stores inline NO_AXIS_PTS_* headers alongside FIX_AXIS.",
+    FW_CHECKSUM_ERROR: "Regenerate firmware S19/HEX image — invalid record checksums detected.",
+    FW_OVERLAP_CONFLICT: "Fix linker script or S19/HEX merge pipeline — conflicting data records at same address.",
+    CROSS_S19_PARTIAL_OUT_OF_RANGE: "Symbol span crosses firmware segment boundary — verify A2L length and flash build coverage.",
+    CROSS_S19_AXIS_COUNT_MISMATCH: "Reconcile stored NO_AXIS_PTS value in Flash against A2L AXIS_DESCR max points.",
+    CROSS_S19_FLOAT_NAN_INF: "Replace non-finite IEEE float in Flash with a valid calibrated value before flashing ECU.",
+    CROSS_S19_AXIS_NOT_MONOTONIC: "Repair non-monotonic AXIS_PTS breakpoints in Flash — breaks binary-search interpolation.",
+    CROSS_S19_ALL_FF_ERASED: "Confirm whether 100% 0xFF flash region is intentionally unused or unprogrammed.",
+    CROSS_S19_VALUE_OUT_OF_LIMITS: "Review decoded physical Flash value against A2L LOWER_LIMIT..UPPER_LIMIT.",
+    CROSS_S19_INVALID_ENUM: "Verify raw integer value in Flash against COMPU_VTAB enumeration.",
+  };
+  return hasOwn(map, code) ? map[code] : "Review finding details against linker .map and A2L generator configuration.";
+}
+
+function av2ClusterZone(cl, segments) {
+  const addr = cl && cl.addr_start;
+  if (addr === null || addr === undefined || !Number.isFinite(Number(addr))) {
+    return "GLOBAL";
+  }
+  const num = Number(addr);
+  for (const seg of segments) {
+    if (seg && Number(seg.base) <= num && num < Number(seg.end)) {
+      return String(seg.name || "(segment)");
+    }
+  }
+  return "(unmapped)";
+}
+
+function buildAuditClustersCsv(clusters) {
+  const hdr = [
+    "cluster_id",
+    "severity",
+    "domain",
+    "code",
+    "root_cause_tag",
+    "raw_finding_count",
+    "primary_symbol",
+    "record_layout",
+    "addr_start",
+    "addr_end",
+    "headline",
+    "affected_symbols",
+    "forensics",
+  ];
+  const lines = [hdr.join(",")];
+  for (const cl of clusters || []) {
+    if (!cl || typeof cl !== "object") continue;
+    const row = [
+      cl.cluster_id || "",
+      cl.severity || "",
+      cl.domain || "",
+      cl.code || "",
+      cl.root_cause_tag || "",
+      String(safeNonneg(cl.raw_finding_count)),
+      cl.primary_symbol || "",
+      cl.record_layout || "",
+      cl.addr_start !== null && cl.addr_start !== undefined ? fmtHex(cl.addr_start) : "",
+      cl.addr_end !== null && cl.addr_end !== undefined ? fmtHex(cl.addr_end) : "",
+      cl.headline || "",
+      Array.isArray(cl.affected_symbols) ? cl.affected_symbols.join(";") : "",
+      Array.isArray(cl.forensics_summary) ? cl.forensics_summary.join(" | ") : "",
+    ].map((v) => quoteCsvCell(neutralizeCsvCell(v, false)));
+    lines.push(row.join(","));
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+function av2GetFilteredClusters(av2) {
+  const segments = Array.isArray(REPORT.segments) ? REPORT.segments : [];
+  const src = state.av2Mode === "pattern"
+    ? (Array.isArray(av2.pattern_clusters) ? av2.pattern_clusters : [])
+    : (Array.isArray(av2.island_clusters) ? av2.island_clusters : []);
+  const q = String(state.av2Query || "").trim().toLowerCase();
+  return src.filter((cl) => {
+    if (!cl || typeof cl !== "object") return false;
+    const sev = String(cl.severity || "").toUpperCase();
+    if (state.av2Sev === "ERROR" && sev !== "ERROR") return false;
+    if (state.av2Sev === "EW" && sev !== "ERROR" && sev !== "WARNING") return false;
+    if (state.av2Gate !== "ALL" && String(cl.domain || "") !== state.av2Gate) return false;
+    if (state.av2Code !== "ALL" && String(cl.code || "") !== state.av2Code) return false;
+    if (state.av2Zone !== "ALL" && av2ClusterZone(cl, segments) !== state.av2Zone) return false;
+    if (q) {
+      const hay = [
+        cl.cluster_id,
+        cl.code,
+        cl.primary_symbol,
+        cl.record_layout,
+        cl.headline,
+        cl.root_cause_tag,
+        cl.addr_start !== null && cl.addr_start !== undefined ? fmtHex(cl.addr_start) : "",
+        ...(Array.isArray(cl.affected_symbols) ? cl.affected_symbols : []),
+        ...(Array.isArray(cl.forensics_summary) ? cl.forensics_summary : []),
+      ].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderAuditV2() {
+  const root = document.getElementById("auditV2Root");
+  const rawWrap = document.getElementById("auditRawWrap");
+  const av2 = REPORT.audit_summary;
+  if (!root) return;
+  if (!av2 || typeof av2 !== "object") {
+    root.classList.add("av2-hidden");
+    if (rawWrap) rawWrap.classList.remove("av2-hidden");
+    return;
+  }
+  root.classList.remove("av2-hidden");
+
+  const verdictEl = document.getElementById("auditVerdict");
+  if (verdictEl) {
+    const v = String(av2.overall_verdict || "PASS").toUpperCase();
+    verdictEl.className = `av2-verdict av2-v-${v === "BLOCK" || v === "WARN" ? v : "PASS"}`;
+    verdictEl.textContent = v;
+  }
+
+  // 1) 5-Domain Verification Gate Strip
+  const gatesHost = document.getElementById("auditGatesStrip");
+  const gates = Array.isArray(av2.gates) ? av2.gates : [];
+  if (gatesHost) {
+    gatesHost.innerHTML = gates.map((g) => {
+      const dom = String(g.domain || "");
+      const st = String(g.status || "PASS").toUpperCase();
+      const act = state.av2Gate === dom ? "active" : "";
+      const stCls = st === "BLOCK" ? "p-alert" : (st === "WARN" ? "p-warn" : "p-ready");
+      const capTxt = safeNonneg(g.truncated_detail_rows) > 0
+        ? ` · ${safeNonneg(g.truncated_detail_rows)} capped`
+        : "";
+      return `<button type="button" class="av2-gate g-${esc(st)} ${act}" data-gate="${esc(dom)}">` +
+        `<div class="av2-gate-top"><span class="av2-gate-name mono">${esc(dom)}</span><span class="pill ${stCls}">${esc(st)}</span></div>` +
+        `<div class="av2-gate-nums mono">E:${safeNonneg(g.error_count)} W:${safeNonneg(g.warning_count)} I:${safeNonneg(g.info_count)} · ${safeNonneg(g.actionable_clusters)} cl.${esc(capTxt)}</div>` +
+        `</button>`;
+    }).join("");
+    gatesHost.querySelectorAll("button[data-gate]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const d = btn.dataset.gate;
+        state.av2Gate = state.av2Gate === d ? "ALL" : d;
+        state.av2Limit = 50;
+        if (state.av2Mode === "ledger" || state.av2Mode === "raw") state.av2Mode = "island";
+        renderAuditV2();
+      });
+    });
+  }
+
+  // 2) Spatial Memory Atlas Zone Bar (segments + unmapped + dedicated Global / Unaddressed)
+  const atlasHost = document.getElementById("auditAtlasBar");
+  const segments = Array.isArray(REPORT.segments) ? REPORT.segments : [];
+  const allIslands = Array.isArray(av2.island_clusters) ? av2.island_clusters : [];
+  const zoneCounts = Object.create(null);
+  for (const cl of allIslands) {
+    const z = av2ClusterZone(cl, segments);
+    if (!zoneCounts[z]) zoneCounts[z] = { err: 0, warn: 0, total: 0 };
+    zoneCounts[z].total++;
+    if (cl.severity === "ERROR") zoneCounts[z].err++;
+    else if (cl.severity === "WARNING") zoneCounts[z].warn++;
+  }
+  if (atlasHost) {
+    const zoneOrder = ["ALL"];
+    for (const seg of segments) {
+      const nm = String(seg.name || "");
+      if (nm && !zoneOrder.includes(nm)) zoneOrder.push(nm);
+    }
+    if (zoneCounts["(unmapped)"]) zoneOrder.push("(unmapped)");
+    zoneOrder.push("GLOBAL");
+    let zHtml = `<span class="av2-atlas-lbl">Spatial Atlas</span>`;
+    for (const z of zoneOrder) {
+      const zc = zoneCounts[z] || { err: 0, warn: 0, total: 0 };
+      const label = z === "ALL" ? "All Zones" : (z === "GLOBAL" ? "(Global / Unaddressed)" : z);
+      const act = state.av2Zone === z ? "active" : "";
+      const heat = z !== "ALL" ? (zc.err > 0 ? "z-err" : (zc.warn > 0 ? "z-warn" : "")) : "";
+      const badge = z === "ALL"
+        ? `${allIslands.length}`
+        : `E:${zc.err} W:${zc.warn}`;
+      zHtml += `<button type="button" class="av2-zone ${heat} ${act}" data-zone="${esc(z)}"><span>${esc(label)}</span><span class="mono muted" style="font-size:10.5px">${esc(badge)}</span></button>`;
+    }
+    atlasHost.innerHTML = zHtml;
+    atlasHost.querySelectorAll("button[data-zone]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.av2Zone = btn.dataset.zone;
+        state.av2Limit = 50;
+        if (state.av2Mode === "ledger" || state.av2Mode === "raw") state.av2Mode = "island";
+        renderAuditV2();
+      });
+    });
+  }
+
+  // Sync mode & severity control button active states
+  const modeBtns = {
+    island: "av2ModeIsland",
+    pattern: "av2ModePattern",
+    ledger: "av2ModeLedger",
+    raw: "av2ModeRaw",
+  };
+  for (const [m, id] of Object.entries(modeBtns)) {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("active", state.av2Mode === m);
+  }
+  const sevBtns = { ERROR: "av2SevErr", EW: "av2SevEw", ALL: "av2SevAll" };
+  for (const [s, id] of Object.entries(sevBtns)) {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("active", state.av2Sev === s);
+  }
+
+  const wbEl = document.getElementById("av2Workbench");
+  const ledgerEl = document.getElementById("av2LedgerWrap");
+  if (wbEl) wbEl.classList.toggle("av2-hidden", state.av2Mode !== "island" && state.av2Mode !== "pattern");
+  if (ledgerEl) ledgerEl.classList.toggle("av2-hidden", state.av2Mode !== "ledger");
+  if (rawWrap) rawWrap.classList.toggle("av2-hidden", state.av2Mode !== "raw");
+
+  // 3) Always update Untruncated Code Accounting Ledger
+  const ledgerBody = document.getElementById("av2LedgerBody");
+  if (ledgerBody) {
+    const rawByCode = av2.raw_counts_by_code || {};
+    const truncByCode = av2.truncated_by_code || {};
+    const clByCode = Object.create(null);
+    const metaByCode = Object.create(null);
+    for (const cl of allIslands) {
+      const c = String(cl.code || "");
+      clByCode[c] = (clByCode[c] || 0) + 1;
+      if (!metaByCode[c]) metaByCode[c] = { sev: cl.severity, dom: cl.domain };
+    }
+    const entries = Object.entries(rawByCode);
+    if (!entries.length) {
+      ledgerBody.innerHTML = `<tr><td colspan="6" class="muted">Zero findings across all domains — clean audit.</td></tr>`;
+    } else {
+      ledgerBody.innerHTML = entries.map(([code, rawCnt]) => {
+        const m = metaByCode[code] || {
+          sev: ERROR_ISSUE_CODES.has(code) ? "ERROR" : (INFO_ISSUE_CODES.has(code) ? "INFO" : "WARNING"),
+          dom: "A2L_STRUCTURE",
+        };
+        const sc = m.sev === "ERROR" ? "p-alert" : (m.sev === "WARNING" ? "p-warn" : "p-dim");
+        const bCls = m.sev === "ERROR" ? "alert" : (m.sev === "WARNING" ? "warn" : "");
+        const capped = safeNonneg(truncByCode[code]);
+        return `<tr>` +
+          `<td><span class="pill ${sc}">${esc(m.sev)}</span></td>` +
+          `<td class="mono muted">${esc(m.dom)}</td>` +
+          `<td><button type="button" class="sym-jump mono ${bCls}" data-lcode="${esc(code)}">${esc(code)}</button></td>` +
+          `<td class="mono">${safeNonneg(rawCnt)}</td>` +
+          `<td class="mono">${safeNonneg(clByCode[code])}</td>` +
+          `<td class="mono ${capped > 0 ? "muted" : ""}">${capped > 0 ? `${capped} omitted` : "0"}</td>` +
+          `</tr>`;
+      }).join("");
+      ledgerBody.querySelectorAll("button[data-lcode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.av2Code = btn.dataset.lcode;
+          state.av2Sev = "ALL";
+          state.av2Mode = "island";
+          state.av2Limit = 50;
+          renderAuditV2();
+        });
+      });
+    }
+  }
+
+  // 4) Split Workbench: Left Actionable Defect Stream + Right 3-Tab Forensic Inspector
+  const filtered = av2GetFilteredClusters(av2);
+  const streamMeta = document.getElementById("av2StreamMeta");
+  const streamList = document.getElementById("av2StreamList");
+  const pagerEl = document.getElementById("av2Pager");
+  const shown = filtered.slice(0, state.av2Limit);
+
+  if (streamMeta) {
+    const activeTags = [];
+    if (state.av2Gate !== "ALL") activeTags.push(`gate=${state.av2Gate}`);
+    if (state.av2Zone !== "ALL") activeTags.push(`zone=${state.av2Zone}`);
+    if (state.av2Code !== "ALL") activeTags.push(`code=${state.av2Code}`);
+    const tagTxt = activeTags.length ? ` · [${activeTags.join(", ")}]` : "";
+    streamMeta.textContent = `Showing 1..${shown.length} of ${filtered.length} cluster(s)${tagTxt}`;
+  }
+
+  if (!filtered.some((c) => c.cluster_id === state.av2SelectedId)) {
+    state.av2SelectedId = filtered.length ? filtered[0].cluster_id : null;
+  }
+
+  if (streamList) {
+    if (!shown.length) {
+      streamList.innerHTML = `<div class="muted" style="padding:14px">No actionable clusters match the active filters.</div>`;
+    } else {
+      streamList.innerHTML = shown.map((cl) => {
+        const sev = String(cl.severity || "INFO").toUpperCase();
+        const sc = sev === "ERROR" ? "p-alert" : (sev === "WARNING" ? "p-warn" : "p-dim");
+        const sel = cl.cluster_id === state.av2SelectedId ? "selected" : "";
+        const spanTxt = cl.addr_start !== null && cl.addr_start !== undefined
+          ? `${fmtHex(cl.addr_start)}${cl.addr_end && cl.addr_end > cl.addr_start ? ".." + fmtHex(cl.addr_end) : ""}`
+          : "(global)";
+        const tagBadge = cl.root_cause_tag && cl.root_cause_tag !== cl.code
+          ? `<span class="pill p-source">${esc(cl.root_cause_tag)}</span>`
+          : "";
+        return `<button type="button" class="av2-card c-${esc(sev)} ${sel}" data-cid="${esc(cl.cluster_id)}">` +
+          `<div class="av2-card-top"><span class="pill ${sc}">${esc(sev)}</span><span class="mono" style="font-size:11px;font-weight:700">${esc(cl.cluster_id)}</span><span class="mono muted" style="font-size:11px">${esc(cl.code)}</span>${tagBadge}</div>` +
+          `<div class="av2-card-hl">${esc(cl.headline)}</div>` +
+          `<div class="av2-card-meta mono"><span>${safeNonneg(cl.raw_finding_count)} raw row(s)</span><span>${esc(cl.domain)}</span><span>${esc(spanTxt)}</span></div>` +
+          `</button>`;
+      }).join("");
+      streamList.querySelectorAll("button[data-cid]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.av2SelectedId = btn.dataset.cid;
+          renderAuditV2();
+        });
+      });
+    }
+  }
+
+  if (pagerEl) {
+    if (shown.length < filtered.length) {
+      pagerEl.innerHTML = `<span class="muted mono">${filtered.length - shown.length} more cluster(s)</span>` +
+        `<div style="display:flex;gap:6px"><button type="button" class="btn" id="av2LoadMoreBtn">Load +50</button><button type="button" class="btn" id="av2ShowAllBtn">Show All (${filtered.length})</button></div>`;
+      const lm = document.getElementById("av2LoadMoreBtn");
+      const sa = document.getElementById("av2ShowAllBtn");
+      if (lm) lm.addEventListener("click", () => { state.av2Limit += 50; renderAuditV2(); });
+      if (sa) sa.addEventListener("click", () => { state.av2Limit = filtered.length; renderAuditV2(); });
+    } else {
+      pagerEl.innerHTML = `<span class="muted mono">${filtered.length ? `All ${filtered.length} cluster(s) displayed` : ""}</span>`;
+    }
+  }
+
+  // 5) Right 3-Tab Forensic Inspector
+  const inspHost = document.getElementById("av2Inspector");
+  if (!inspHost) return;
+  const selCl = filtered.find((c) => c.cluster_id === state.av2SelectedId) || null;
+  if (!selCl) {
+    inspHost.innerHTML = `<div class="muted" style="padding:16px">Select a cluster on the left to inspect forensics, underlying findings, and A2L metadata.</div>`;
+    return;
+  }
+
+  const symByName = Object.create(null);
+  for (const s of (Array.isArray(REPORT.symbols) ? REPORT.symbols : [])) {
+    if (s && s.name && !symByName[s.name]) symByName[s.name] = s;
+  }
+  const rlByName = Object.create(null);
+  for (const r of (Array.isArray(REPORT.record_layouts) ? REPORT.record_layouts : [])) {
+    if (r && r.name && !rlByName[r.name]) rlByName[r.name] = r;
+  }
+  const pSym = symByName[selCl.primary_symbol] || null;
+  const pRl = pSym && pSym.record_layout ? rlByName[pSym.record_layout] : (selCl.record_layout ? rlByName[selCl.record_layout] : null);
+
+  const sev = String(selCl.severity || "INFO").toUpperCase();
+  const sc = sev === "ERROR" ? "p-alert" : (sev === "WARNING" ? "p-warn" : "p-dim");
+  const tabHtml = `<div class="av2-insp-tabs">` +
+    `<button type="button" class="chip ${state.av2InspTab === "forensics" ? "active" : ""}" data-itab="forensics">1. Forensics &amp; Geometry</button>` +
+    `<button type="button" class="chip ${state.av2InspTab === "raw" ? "active" : ""}" data-itab="raw">2. Underlying Findings (${(selCl.sample_findings || []).length}/${safeNonneg(selCl.raw_finding_count)})</button>` +
+    `<button type="button" class="chip ${state.av2InspTab === "meta" ? "active" : ""}" data-itab="meta">3. A2L Symbol &amp; Layout</button>` +
+    `</div>`;
+
+  let bodyHtml = "";
+  if (state.av2InspTab === "forensics") {
+    const hints = Array.isArray(selCl.forensics_summary) ? selCl.forensics_summary : [];
+    const proofsHtml = hints.map((h) => {
+      const isS19 = String(h).includes("S19 PROVES") || String(h).includes("EXACT ");
+      return `<div class="av2-proof ${isS19 ? "" : "p-info-box"} mono">${esc(h)}</div>`;
+    }).join("");
+
+    // Flash geometry bar for partial overlaps when primary + peer symbols are available
+    let geomHtml = "";
+    const aff = Array.isArray(selCl.affected_symbols) ? selCl.affected_symbols : [];
+    if (selCl.code === "ADDR_OVERLAP_PARTIAL" && aff.length >= 2) {
+      const resolvedSyms = aff
+        .map((n) => symByName[n])
+        .filter((s) => s && s.address !== null && s.address !== undefined && s.length > 0)
+        .sort((a, b) => Number(a.address) - Number(b.address));
+      if (resolvedSyms.length >= 2) {
+        const s0 = resolvedSyms[0];
+        const s1 = resolvedSyms[1];
+        const gap = Math.max(0, Number(s1.address) - Number(s0.address));
+        const a2lLen = Number(s0.length);
+        const overrun = Math.max(0, (Number(s0.address) + a2lLen) - Number(s1.address));
+        if (a2lLen > 0 && overrun > 0) {
+          const okPct = Math.max(0, Math.min(100, Math.round((gap / a2lLen) * 100)));
+          const ovPct = 100 - okPct;
+          geomHtml = `<div class="av2-geom">` +
+            `<div class="mono" style="font-size:11.5px;font-weight:700">Flash Geometry: ${esc(s0.name)} (${a2lLen} B) vs ${esc(s1.name)} @ ${fmtHex(s1.address)}</div>` +
+            `<div class="av2-geom-track"><div class="av2-geom-ok" style="width:${okPct}%"></div><div class="av2-geom-ov" style="width:${ovPct}%"></div></div>` +
+            `<div class="mono muted" style="font-size:11px">Linker gap: ${gap} B (${okPct}%) · Overrun: ${overrun} B (${ovPct}%)</div>` +
+            `</div>`;
+        }
+      }
+    }
+
+    const affHtml = aff.length
+      ? `<div style="margin-top:10px"><div class="muted" style="font-size:11.5px;margin-bottom:5px">Affected Symbols (${aff.length})</div><div style="display:flex;flex-wrap:wrap;gap:5px">` +
+        aff.map((nm) => symByName[nm]
+          ? `<button type="button" class="sym-jump mono" data-jump="${esc(nm)}">${esc(nm)}</button>`
+          : `<span class="pill p-dim mono">${esc(nm)}</span>`
+        ).join("") + `</div></div>`
+      : "";
+
+    bodyHtml = `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px">` +
+      `<span class="pill ${sc}">${esc(sev)}</span><span class="mono" style="font-weight:700">${esc(selCl.cluster_id)}</span>` +
+      `<span class="pill p-dim mono">${esc(selCl.domain)}</span><span class="pill p-source mono">${esc(selCl.root_cause_tag || selCl.code)}</span></div>` +
+      `<div style="font-weight:700;font-size:13.5px;margin-bottom:6px">${esc(selCl.headline)}</div>` +
+      `<div class="mono muted" style="font-size:11.5px;margin-bottom:8px">Exact raw findings: ${safeNonneg(selCl.raw_finding_count)} · Primary: ${esc(selCl.primary_symbol || "—")} · Layout: ${esc(selCl.record_layout || "—")}</div>` +
+      geomHtml + proofsHtml +
+      `<div class="av2-action"><strong>Recommended Action:</strong> ${esc(av2RecommendedAction(selCl.code, selCl.root_cause_tag))}</div>` +
+      affHtml;
+  } else if (state.av2InspTab === "raw") {
+    const samples = Array.isArray(selCl.sample_findings) ? selCl.sample_findings : [];
+    if (!samples.length) {
+      bodyHtml = `<div class="muted">No sample raw finding rows captured (aggregate cluster representing ${safeNonneg(selCl.raw_finding_count)} exact row(s)).</div>`;
+    } else {
+      bodyHtml = `<div style="overflow-x:auto"><table><thead><tr><th>Sev</th><th>Code</th><th>Symbol</th><th>Addr</th><th>Line</th><th>Message</th></tr></thead><tbody>` +
+        samples.map((sf) => `<tr><td><span class="pill ${sf.severity === "ERROR" ? "p-alert" : (sf.severity === "WARNING" ? "p-warn" : "p-dim")}">${esc(sf.severity)}</span></td>` +
+          `<td class="mono">${esc(sf.code)}</td><td class="mono">${esc(sf.symbol || "—")}</td>` +
+          `<td class="mono muted">${fmtHex(sf.address)}</td><td class="mono muted">${sf.line ? esc(sf.line) : "—"}</td>` +
+          `<td>${esc(sf.message)}</td></tr>`).join("") +
+        `</tbody></table></div>`;
+      if (safeNonneg(selCl.raw_finding_count) > samples.length) {
+        bodyHtml += `<div class="muted mono" style="font-size:11px;margin-top:6px">Showing ${samples.length} sample row(s) of ${safeNonneg(selCl.raw_finding_count)} exact findings in this cluster.</div>`;
+      }
+    }
+  } else {
+    if (!pSym && !pRl) {
+      bodyHtml = `<div class="muted">No A2L symbol or RECORD_LAYOUT metadata bound to this cluster (global/firmware/file-level finding).</div>`;
+    } else {
+      let metaParts = "";
+      if (pSym) {
+        const fwv = getFwValue(pSym._origIdx, pSym.name);
+        const fwRow = fwv ? `<tr><th>Firmware Value</th><td class="mono">${esc(fwv.display_value || fwv.status)} (${esc(fwv.raw_hex || "—")})</td></tr>` : "";
+        metaParts += `<table><tbody>` +
+          `<tr><th>Symbol</th><td class="mono">${esc(pSym.name)} (${esc(pSym.section)} / ${esc(pSym.kind)})</td></tr>` +
+          `<tr><th>Address &amp; Size</th><td class="mono">${fmtHex(pSym.address)} · ${pSym.length ? esc(pSym.length) + " B" : "unknown"} · ${esc(pSym.segment_name || "(unmapped)")}</td></tr>` +
+          `<tr><th>Datatype &amp; Endian</th><td class="mono">${esc(pSym.datatype || "—")} · ${esc(pSym.endian || "—")} · ${esc(pSym.access || "—")}</td></tr>` +
+          `<tr><th>Limits &amp; Compu</th><td class="mono">[${esc(pSym.lower_limit || "—")} .. ${esc(pSym.upper_limit || "—")}] · ${esc(pSym.compu_method || "—")}</td></tr>` +
+          `<tr><th>Axes</th><td class="mono">${(pSym.axes && pSym.axes.length) ? esc(pSym.axes.join(" | ")) : "—"}</td></tr>` +
+          fwRow +
+          `</tbody></table>`;
+        if (pSym.raw_snippet) {
+          metaParts += `<div class="muted" style="font-size:11px;margin:8px 0 4px">Raw A2L Block</div><pre class="code-box mono" style="font-size:11px;max-height:180px;overflow:auto">${esc(pSym.raw_snippet)}</pre>`;
+        }
+      }
+      if (pRl) {
+        metaParts += `<div class="muted" style="font-size:11px;margin:8px 0 4px">RECORD_LAYOUT: ${esc(pRl.name)}</div>` +
+          `<pre class="code-box mono" style="font-size:11px;max-height:140px;overflow:auto">${esc((pRl.fields || []).join("\n") || pRl.deposit_summary || "")}</pre>`;
+      }
+      bodyHtml = metaParts;
+    }
+  }
+
+  inspHost.innerHTML = tabHtml + bodyHtml;
+  inspHost.querySelectorAll("button[data-itab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.av2InspTab = btn.dataset.itab;
+      renderAuditV2();
+    });
+  });
+  inspHost.querySelectorAll("button[data-jump]").forEach((btn) => {
+    btn.addEventListener("click", () => jumpToSymbol(btn.dataset.jump));
   });
 }
 
@@ -2214,6 +2904,42 @@ function init() {
     downloadBlob(safeBaseName + "_report.json", "application/json;charset=utf-8", JSON.stringify(REPORT, null, 2));
   });
 
+  const bindClick = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("click", fn);
+  };
+  bindClick("av2ModeIsland", () => { state.av2Mode = "island"; state.av2Limit = 50; renderAuditV2(); });
+  bindClick("av2ModePattern", () => { state.av2Mode = "pattern"; state.av2Limit = 50; renderAuditV2(); });
+  bindClick("av2ModeLedger", () => { state.av2Mode = "ledger"; renderAuditV2(); });
+  bindClick("av2ModeRaw", () => { state.av2Mode = "raw"; renderAuditV2(); });
+  bindClick("av2SevErr", () => { state.av2Sev = "ERROR"; state.av2Limit = 50; renderAuditV2(); });
+  bindClick("av2SevEw", () => { state.av2Sev = "EW"; state.av2Limit = 50; renderAuditV2(); });
+  bindClick("av2SevAll", () => { state.av2Sev = "ALL"; state.av2Limit = 50; renderAuditV2(); });
+  bindClick("av2ClearFilters", () => {
+    state.av2Gate = "ALL";
+    state.av2Zone = "ALL";
+    state.av2Code = "ALL";
+    state.av2Sev = "EW";
+    state.av2Query = "";
+    state.av2Limit = 50;
+    const sEl = document.getElementById("av2Search");
+    if (sEl) sEl.value = "";
+    renderAuditV2();
+  });
+  const av2SearchEl = document.getElementById("av2Search");
+  if (av2SearchEl) {
+    av2SearchEl.addEventListener("input", (e) => {
+      state.av2Query = e.target.value;
+      state.av2Limit = 50;
+      renderAuditV2();
+    });
+  }
+  bindClick("exportAuditCsvBtn", () => {
+    const av2 = REPORT.audit_summary;
+    const clusters = av2 ? av2GetFilteredClusters(av2) : [];
+    downloadBlob(safeBaseName + "_audit_clusters.csv", "text/csv;charset=utf-8", buildAuditClustersCsv(clusters));
+  });
+
   renderSegments();
   renderSymbols();
   renderHierarchy();
@@ -2390,6 +3116,41 @@ def render_html_report(report: A2LReport) -> str:
         'const REPORT = JSON.parse(document.getElementById("reportData").textContent);\n'
         f"{_REPORT_JS_BODY}"
     )
+
+    audit_summary_obj = getattr(report, "audit_summary", None)
+    av2_verdict = (
+        str(getattr(audit_summary_obj, "overall_verdict", "PASS") or "PASS").upper()
+        if audit_summary_obj is not None
+        else ("BLOCK" if err_count > 0 else ("WARN" if warn_count > 0 else "PASS"))
+    )
+    if av2_verdict not in ("BLOCK", "WARN", "PASS"):
+        av2_verdict = "PASS"
+    av2_verdict_html = (
+        f'<span id="auditVerdict" class="av2-verdict av2-v-{av2_verdict}">{av2_verdict}</span>'
+    )
+    av2_gates_ssr = ""
+    if audit_summary_obj is not None:
+        gate_cards: list[str] = []
+        for g in _safe_seq(getattr(audit_summary_obj, "gates", None)):
+            g_dom = _esc(getattr(g, "domain", ""))
+            g_st = str(getattr(g, "status", "PASS") or "PASS").upper()
+            if g_st not in ("BLOCK", "WARN", "PASS"):
+                g_st = "PASS"
+            g_cls = "p-alert" if g_st == "BLOCK" else ("p-warn" if g_st == "WARN" else "p-ready")
+            ge = _safe_nonneg_int(getattr(g, "error_count", 0))
+            gw = _safe_nonneg_int(getattr(g, "warning_count", 0))
+            gi = _safe_nonneg_int(getattr(g, "info_count", 0))
+            gc = _safe_nonneg_int(getattr(g, "actionable_clusters", 0))
+            gate_cards.append(
+                f'<button type="button" class="av2-gate g-{g_st}" data-gate="{g_dom}">'
+                f'<div class="av2-gate-top"><span class="av2-gate-name mono">{g_dom}</span>'
+                f'<span class="pill {g_cls}">{g_st}</span></div>'
+                f'<div class="av2-gate-nums mono">E:{ge} W:{gw} I:{gi} · {gc} cl.</div>'
+                f"</button>"
+            )
+        av2_gates_ssr = "".join(gate_cards)
+    av2_root_cls = "av2-hidden" if audit_summary_obj is None else ""
+    av2_raw_cls = "av2-hidden" if audit_summary_obj is not None else ""
 
     return (
         "<!DOCTYPE html>\n"
@@ -2588,16 +3349,52 @@ def render_html_report(report: A2LReport) -> str:
         "    <!-- §8 Integrity Audit -->\n"
         '    <section id="sec-audit" class="block">\n'
         '      <div class="sec-head">\n'
-        "        <h2>§8 Integrity &amp; Hygiene Audit</h2>\n"
+        f"        <h2>§8 Integrity &amp; Hygiene Audit {av2_verdict_html}</h2>\n"
         f'        <span id="auditCount" class="muted mono">{finding_count} finding(s)</span>\n'
         "      </div>\n"
         f'      <div id="auditSummary" class="muted mono" style="font-size:12px;margin-bottom:10px">{audit_summary_esc}</div>\n'
-        '      <div class="toolbar" id="auditChips"></div>\n'
-        '      <div style="overflow-x:auto">\n'
-        "        <table>\n"
-        "          <thead><tr><th>Severity</th><th>Code</th><th>Symbol / Target</th><th>Address</th><th>Message</th></tr></thead>\n"
-        '          <tbody id="auditBody"></tbody>\n'
-        "        </table>\n"
+        f'      <div id="auditV2Root" class="{av2_root_cls}">\n'
+        f'        <div id="auditGatesStrip" class="av2-gates">{av2_gates_ssr}</div>\n'
+        '        <div id="auditAtlasBar" class="av2-atlas"></div>\n'
+        '        <div class="av2-ctrl">\n'
+        '          <div class="av2-seg" role="group" aria-label="Audit View Mode">\n'
+        '            <button type="button" id="av2ModeIsland" class="active">Actionable Islands</button>\n'
+        '            <button type="button" id="av2ModePattern">Pattern Buckets</button>\n'
+        '            <button type="button" id="av2ModeLedger">Code Ledger</button>\n'
+        '            <button type="button" id="av2ModeRaw">Raw Findings</button>\n'
+        "          </div>\n"
+        '          <div class="av2-seg" role="group" aria-label="Severity Filter">\n'
+        '            <button type="button" id="av2SevErr">ERROR</button>\n'
+        '            <button type="button" id="av2SevEw" class="active">E+W</button>\n'
+        '            <button type="button" id="av2SevAll">ALL</button>\n'
+        "          </div>\n"
+        '          <input id="av2Search" class="input-sm" type="search" placeholder="Filter symbol, code, layout, 0x…">\n'
+        '          <button type="button" class="btn" id="av2ClearFilters">Reset Filters</button>\n'
+        '          <button type="button" class="btn" id="exportAuditCsvBtn">Export Clusters CSV</button>\n'
+        "        </div>\n"
+        '        <div id="av2Workbench" class="av2-wb">\n'
+        '          <div class="av2-panel">\n'
+        '            <div class="av2-stream-head"><span id="av2StreamMeta" class="mono"></span></div>\n'
+        '            <div id="av2StreamList" class="av2-stream-list"></div>\n'
+        '            <div id="av2Pager" class="av2-pager"></div>\n'
+        "          </div>\n"
+        '          <div id="av2Inspector" class="av2-panel"></div>\n'
+        "        </div>\n"
+        '        <div id="av2LedgerWrap" class="av2-hidden" style="overflow-x:auto;margin-bottom:12px">\n'
+        "          <table>\n"
+        "            <thead><tr><th>Severity</th><th>Domain</th><th>Code (click to filter)</th><th>Exact Total</th><th>Islands</th><th>Capped Rows</th></tr></thead>\n"
+        '            <tbody id="av2LedgerBody"></tbody>\n'
+        "          </table>\n"
+        "        </div>\n"
+        "      </div>\n"
+        f'      <div id="auditRawWrap" class="{av2_raw_cls}">\n'
+        '        <div class="toolbar" id="auditChips"></div>\n'
+        '        <div style="overflow-x:auto">\n'
+        "          <table>\n"
+        "            <thead><tr><th>Severity</th><th>Code</th><th>Symbol / Target</th><th>Address</th><th>Message</th></tr></thead>\n"
+        '            <tbody id="auditBody"></tbody>\n'
+        "          </table>\n"
+        "        </div>\n"
         "      </div>\n"
         "    </section>\n"
         "  </main>\n"
