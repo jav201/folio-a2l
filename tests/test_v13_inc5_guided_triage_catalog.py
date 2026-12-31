@@ -169,13 +169,16 @@ def test_guided_triage_html_md_json_and_node_deploy_verification(tmp_path: Path)
     assert len(av2["rule_catalog"]) == 33
     assert all("rule_id" in c and "criticality" in c for c in av2["island_clusters"])
 
-    # 4. Node.js syntax check on embedded JS
+    # 4. Node.js syntax check on embedded JS (file-backed to stay under Windows 32 KB argv limit)
     scripts = re.findall(r"<script>([\s\S]*?)</script>", html_doc)
     assert scripts
+    js_path = tmp_path / "embedded_report.js"
+    js_path.write_text(scripts[-1], encoding="utf-8")
     proc = subprocess.run(
-        ["node", "-e", "new Function(process.argv[1]); console.log('OK');", scripts[-1]],
+        ["node", "--check", str(js_path)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
-    assert "OK" in proc.stdout
+    assert proc.returncode == 0
