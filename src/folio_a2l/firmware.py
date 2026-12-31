@@ -16,11 +16,19 @@ import stat
 import struct
 from typing import Any
 
+from folio_a2l.clustering import (
+    classify_finding_domain,
+    merge_firmware_audit_into_summary,
+)
 from folio_a2l.model import (
     A2LReport,
+    AuditFinding,
     CompuMethodReport,
+    MAX_ERROR_CLUSTER_WITNESSES,
+    MAX_OVERLAP_FINDINGS,
     MAX_PARSE_ERRORS,
     RecordLayoutReport,
+    SEVERITY_RANK,
     SymbolReport,
     sanitize_text,
 )
@@ -1945,6 +1953,629 @@ def pair_report_with_firmware(
 
 
 def attach_firmware(report: A2LReport, image: FirmwareImage) -> A2LReport:
-    """Pair report with image and return a shallow copy with firmware attached."""
+    """Pair report with image and return a shallow copy with firmware & v2 cross-audit attached."""
     summary = pair_report_with_firmware(report, image)
-    return replace(report, firmware=summary)
+    fw_findings, fw_exact_counts, fw_code_sev, s19_proofs = audit_firmware_and_cross(
+        report, image, summary
+    )
+
+    # Idempotent re-pairing: strip any prior firmware-domain findings/sentinels before merging.
+    base_findings = [
+        f
+        for f in report.findings
+        if not (
+            classify_finding_domain(f.code) in ("FIRMWARE", "CROSS_FORENSICS", "CAL_SANITY")
+            or (f.code == "FINDINGS_TRUNCATED" and "Firmware/cross findings" in f.message)
+        )
+    ]
+    merged_findings = [*base_findings, *fw_findings]
+    merged_findings.sort(
+        key=lambda f: (
+            SEVERITY_RANK.get(f.severity, 9),
+            f.code,
+            f.symbol,
+            f.line or 0,
+            f.message,
+        )
+    )
+    paired_audit_summary = merge_firmware_audit_into_summary(
+        report.audit_summary,
+        base_findings,
+        fw_findings,
+        report.symbols,
+        report.record_layouts,
+        fw_exact_code_counts=fw_exact_counts,
+        fw_code_severity=fw_code_sev,
+        overlap_s19_proofs=s19_proofs,
+    )
+    return replace(
+        report,
+        firmware=summary,
+        findings=merged_findings,
+        audit_summary=paired_audit_summary,
+    )
+
+
+# ---------------------------------------------------------------------------
+# v1.3 Inc 3: Firmware hygiene & A2L x S19/HEX content-aware verifiers
+# ---------------------------------------------------------------------------
+
+_MAX_ARRAY_VERIFY_ELEMENTS: int = 4096
+_FW_CROSS_WARNING_CAP: int = MAX_OVERLAP_FINDINGS
+_FW_CROSS_ERROR_CAP: int = MAX_ERROR_CLUSTER_WITNESSES
+
+
+def _parse_symbol_axis_specs(sym: SymbolReport) -> list[tuple[str, int]]:
+    """Extract ordered ``[(axis_kind, max_pts)]`` from ``sym.axes``."""
+    out: list[tuple[str, int]] = []
+    for ax_str in sym.axes:
+        parts = ax_str.split()
+        kind = parts[0].upper() if parts else ""
+        m = _AXIS_PTS_BRACKET_RE.search(ax_str) or _AXIS_PTS_FALLBACK_RE.search(ax_str)
+        if m:
+            pts = int(m.group(1))
+            if pts > 0:
+                out.append((kind, pts))
+    return out
+
+
+def _parse_no_axis_pts_layout(
+    layout: RecordLayoutReport | None,
+) -> tuple[list[tuple[str, str, int]], int | None]:
+    """Return ``([(axis_suffix, dtype, pos)], target_pos)`` for NO_AXIS_PTS_* layout fields."""
+    if layout is None or not layout.fields:
+        return ([], None)
+    headers: list[tuple[str, str, int]] = []
+    target_pos: int | None = None
+    for entry in layout.fields:
+        parts = entry.split()
+        if len(parts) < 3:
+            continue
+        kw = parts[0].upper()
+        try:
+            pos = int(parts[1], 10)
+        except ValueError:
+            continue
+        if pos <= 0:
+            continue
+        dtype = parts[2].upper()
+        if dtype not in _DATATYPE_BYTES:
+            continue
+        if kw.startswith("NO_AXIS_PTS_"):
+            headers.append((kw[len("NO_AXIS_PTS_") :], dtype, pos))
+        elif kw in ("FNC_VALUES", "AXIS_PTS_X") and target_pos is None:
+            target_pos = pos
+    headers.sort(key=lambda item: item[2])
+    return (headers, target_pos)
+
+
+def _compute_header_field_offsets(
+    layout: RecordLayoutReport,
+    headers: list[tuple[str, str, int]],
+) -> list[tuple[str, str, int, int]]:
+    """Compute exact byte offsets from symbol start for leading NO_AXIS_PTS_* fields.
+
+    Returns ``[(axis_suffix, dtype, offset_bytes, byte_width)]`` if every preceding
+    layout item has fixed scalar width; returns empty list if layout cannot be placed safely.
+    """
+    positioned: list[tuple[int, str, str]] = []
+    for entry in layout.fields:
+        parts = entry.split()
+        if len(parts) < 3:
+            continue
+        kw = parts[0].upper()
+        try:
+            pos = int(parts[1], 10)
+        except ValueError:
+            continue
+        if pos <= 0:
+            continue
+        dtype = parts[2].upper()
+        if dtype not in _DATATYPE_BYTES:
+            continue
+        positioned.append((pos, kw, dtype))
+    positioned.sort(key=lambda item: item[0])
+
+    max_hdr_pos = max(p for _, _, p in headers)
+    hdr_by_pos = {p: (suf, dt) for suf, dt, p in headers}
+    out: list[tuple[str, str, int, int]] = []
+    offset = 0
+    for pos, kw, dtype in positioned:
+        if pos > max_hdr_pos:
+            break
+        bw = _DATATYPE_BYTES[dtype]
+        if pos in hdr_by_pos:
+            suf, dt = hdr_by_pos[pos]
+            out.append((suf, dt, offset, bw))
+            offset += bw
+        elif kw in _LAYOUT_SCALAR_PREFIX_EXACT or kw.startswith(_LAYOUT_SCALAR_PREFIX_PREFIXES):
+            offset += bw
+        else:
+            # Variable-size array field precedes NO_AXIS_PTS_* -> not a leading header.
+            return []
+    return out
+
+
+def _probe_overlap_s19_proofs(
+    report: A2LReport,
+    image: FirmwareImage,
+    layout_map: dict[str, RecordLayoutReport],
+) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """Run live S19 header/trailer byte proofs for ADDR_OVERLAP_PARTIAL ERROR islands."""
+    summary = report.audit_summary
+    if summary is None or not image.segments:
+        return {}
+
+    sym_by_name: dict[str, SymbolReport] = {}
+    for sym in report.symbols:
+        if sym.name and sym.name not in sym_by_name:
+            sym_by_name[sym.name] = sym
+
+    proofs: dict[str, tuple[str, tuple[str, ...]]] = {}
+    for cl in summary.island_clusters:
+        if cl.code != "ADDR_OVERLAP_PARTIAL" or cl.severity != "ERROR":
+            continue
+        island_syms = [
+            sym_by_name[nm]
+            for nm in cl.affected_symbols
+            if nm in sym_by_name
+            and sym_by_name[nm].address is not None
+            and sym_by_name[nm].length is not None
+            and (sym_by_name[nm].length or 0) > 0
+        ]
+        if len(island_syms) < 2:
+            continue
+        island_syms.sort(key=lambda s: (s.address if s.address is not None else 0, s.name))
+        first = island_syms[0]
+        second = island_syms[1]
+        if first.address is None or second.address is None or first.length is None:
+            continue
+        gap = second.address - first.address
+        overrun = (first.address + first.length) - second.address
+        if gap <= 0 or overrun <= 0:
+            continue
+
+        layout = layout_map.get(first.record_layout) if first.record_layout else None
+        headers, target_pos = _parse_no_axis_pts_layout(layout)
+        if not headers:
+            continue
+        hdr_bytes = sum(_DATATYPE_BYTES.get(dt, 0) for _, dt, _ in headers)
+        if hdr_bytes not in (1, 2, 4, 8):
+            continue
+        if image.is_erased_ff(first.address, min(gap, hdr_bytes)):
+            continue
+
+        axes_specs = _parse_symbol_axis_specs(first)
+        declared_dims = tuple(n for _, n in axes_specs)
+        declared_prod = math.prod(declared_dims) if declared_dims else 0
+        a2l_payload = max(0, first.length - hdr_bytes)
+        actual_payload = gap - hdr_bytes
+        endian = _resolve_endian_prefix(first, layout, report.mod_common)
+        fmt_chars = "".join(_DATATYPE_STRUCT_FMT.get(dt, "I") for _, dt, _ in headers)
+        pack_fmt = f"{endian}{fmt_chars}"
+        first_hdr_pos = headers[0][2]
+
+        probes: list[tuple[str, int]] = []
+        if target_pos is not None and first_hdr_pos > target_pos:
+            if second.address - hdr_bytes >= first.address:
+                probes.append(("trailer", second.address - hdr_bytes))
+            probes.append(("header", first.address))
+        else:
+            probes.append(("header", first.address))
+            if second.address - hdr_bytes > first.address:
+                probes.append(("trailer", second.address - hdr_bytes))
+
+        declared_dt_w = _DATATYPE_BYTES.get((first.datatype or "").strip().upper(), 0)
+
+        for loc, probe_addr in probes:
+            raw, present = image.read_bytes(probe_addr, hdr_bytes)
+            if raw is None or present != hdr_bytes or all(b == 0xFF for b in raw):
+                continue
+            vals = struct.unpack(pack_fmt, raw)
+            raw_hex = " ".join(f"{byte:02X}" for byte in raw)
+            if declared_dims and len(vals) == len(declared_dims):
+                prod = math.prod(vals)
+                if vals == declared_dims or tuple(reversed(vals)) == declared_dims:
+                    if actual_payload > 0 and prod > 0 and actual_payload % prod == 0:
+                        real_w = actual_payload // prod
+                        if declared_dt_w == 0 or real_w != declared_dt_w:
+                            proofs[cl.primary_symbol] = (
+                                f"PROVEN_DATATYPE_{real_w}B",
+                                (
+                                    sanitize_text(
+                                        f"S19 PROVES Cause 1 (Datatype): {loc} @ 0x{probe_addr:08X} "
+                                        f"[{raw_hex}] decodes {vals} == declared dims -> real element "
+                                        f"width is {real_w} B (A2L declares {first.datatype or 'wider type'})."
+                                    ),
+                                ),
+                            )
+                            break
+                elif (
+                    declared_prod > 0
+                    and prod > 0
+                    and prod < declared_prod
+                    and declared_prod % prod == 0
+                ):
+                    factor = declared_prod // prod
+                    proofs[cl.primary_symbol] = (
+                        f"PROVEN_AXIS_DIM_{vals}",
+                        (
+                            sanitize_text(
+                                f"S19 PROVES Cause 2 (Axis Dim {factor}x): {loc} @ 0x{probe_addr:08X} "
+                                f"[{raw_hex}] decodes {vals} ({prod} cells) vs A2L {declared_dims} "
+                                f"({declared_prod} cells)."
+                            ),
+                        ),
+                    )
+                    break
+                elif overrun == hdr_bytes and gap == a2l_payload:
+                    proofs[cl.primary_symbol] = (
+                        "PROVEN_NO_INLINE_HEADER",
+                        (
+                            sanitize_text(
+                                f"S19 PROVES no inline header: {loc} @ 0x{probe_addr:08X} "
+                                f"[{raw_hex}] decodes {vals} != declared {declared_dims}, and "
+                                f"linker gap ({gap} B) == payload ({a2l_payload} B)."
+                            ),
+                        ),
+                    )
+                    break
+
+    return proofs
+
+
+def audit_firmware_and_cross(
+    report: A2LReport,
+    image: FirmwareImage,
+    fw_summary: FirmwarePairingSummary | None = None,
+) -> tuple[
+    list[AuditFinding],
+    dict[str, int],
+    dict[str, str],
+    dict[str, tuple[str, tuple[str, ...]]],
+]:
+    """Run firmware hygiene and A2L x S19/HEX content-aware verifiers without mutating inputs.
+
+    Returns ``(emitted_findings, exact_counts_by_code, code_to_severity, overlap_s19_proofs)``.
+    """
+    emitted: list[AuditFinding] = []
+    exact_counts: dict[str, int] = {}
+    emitted_by_code: dict[str, int] = {}
+    code_sev: dict[str, str] = {}
+
+    def _record(
+        severity: str,
+        code: str,
+        symbol: str,
+        address: int | None,
+        line: int | None,
+        message: str,
+    ) -> None:
+        exact_counts[code] = exact_counts.get(code, 0) + 1
+        code_sev[code] = severity
+        cap = _FW_CROSS_ERROR_CAP if severity == "ERROR" else _FW_CROSS_WARNING_CAP
+        cur = emitted_by_code.get(code, 0)
+        if cur < cap:
+            emitted_by_code[code] = cur + 1
+            emitted.append(
+                AuditFinding(
+                    severity=severity,
+                    code=code,
+                    symbol=sanitize_text(symbol),
+                    address=address,
+                    line=line,
+                    message=sanitize_text(message),
+                )
+            )
+
+    # 1) Firmware-level hygiene (FIRMWARE domain)
+    if image.checksum_errors > 0:
+        _record(
+            "ERROR",
+            "FW_CHECKSUM_ERROR",
+            image.filename,
+            None,
+            None,
+            f"Firmware '{image.filename}' contains {image.checksum_errors} checksum error(s).",
+        )
+    if image.overlap_count > 0:
+        _record(
+            "ERROR",
+            "FW_OVERLAP_CONFLICT",
+            image.filename,
+            None,
+            None,
+            f"Firmware '{image.filename}' contains {image.overlap_count} overlapping data record conflict(s).",
+        )
+    if (
+        image.start_address is not None
+        and image.start_address > 0
+        and len(image.segments) > 0
+        and image._present_bytes(image.start_address, 1) == 0
+    ):
+        _record(
+            "WARNING",
+            "FW_START_ADDR_UNMAPPED",
+            image.filename,
+            image.start_address,
+            None,
+            f"Firmware entry/start address 0x{image.start_address:08X} falls outside all loaded segments in '{image.filename}'.",
+        )
+
+    # Pre-index conversions & layouts once for O(1) lookup.
+    compu_map: dict[str, CompuMethodReport] = {cm.name: cm for cm in report.compu_methods}
+    layout_map: dict[str, RecordLayoutReport] = {rl.name: rl for rl in report.record_layouts}
+    compiled_cache: dict[str, _CompiledCompu] = {}
+
+    def _get_compiled(cm_name: str) -> _CompiledCompu | None:
+        clean_cm = cm_name.strip()
+        if clean_cm in ("", "NO_COMPU_METHOD"):
+            return _CompiledCompu(kind="IDENTICAL")
+        cm_rep = compu_map.get(clean_cm)
+        if cm_rep is None:
+            return None
+        comp = compiled_cache.get(clean_cm)
+        if comp is None:
+            comp = _compile_compu_method(cm_rep)
+            compiled_cache[clean_cm] = comp
+        return comp
+
+    # 2) Per-symbol CROSS_FORENSICS & CAL_SANITY checks
+    for idx, sym in enumerate(report.symbols):
+        if sym.virtual:
+            continue
+        addr = sym.address
+        if (
+            addr is None
+            or isinstance(addr, bool)
+            or not isinstance(addr, int)
+            or addr <= 0
+            or addr >= MAX_FIRMWARE_ADDRESS_SPACE
+        ):
+            continue
+        dt_upper = (sym.datatype or "").strip().upper()
+        kind_upper = (sym.kind or "").strip().upper()
+        sec_upper = (sym.section or "").strip().upper()
+        elem_size = _DATATYPE_BYTES.get(dt_upper)
+        if (
+            sym.length is not None
+            and not isinstance(sym.length, bool)
+            and isinstance(sym.length, int)
+            and sym.length > 0
+        ):
+            expected_bytes = sym.length
+        elif elem_size is not None:
+            expected_bytes = elem_size
+        else:
+            continue
+
+        svr = fw_summary.value_for(idx, sym.name) if fw_summary is not None else None
+        if svr is not None:
+            status = svr.status
+            present_bytes = svr.present_bytes
+            erased_ff = svr.erased_ff
+        else:
+            present_bytes = image._present_bytes(addr, expected_bytes)
+            if present_bytes == 0:
+                status = "MISSING"
+                erased_ff = False
+            elif present_bytes < expected_bytes:
+                status = "PARTIAL"
+                erased_ff = False
+            else:
+                status = "MAPPED"
+                erased_ff = image.is_erased_ff(addr, expected_bytes)
+
+        line_num = sym.line_start or None
+
+        if status == "PARTIAL":
+            _record(
+                "ERROR",
+                "CROSS_S19_PARTIAL_OUT_OF_RANGE",
+                sym.name,
+                addr,
+                line_num,
+                f"Symbol '{sym.name}' [0x{addr:08X}..0x{addr + expected_bytes:08X}) is only "
+                f"partially covered ({present_bytes}/{expected_bytes} B) in '{image.filename}'.",
+            )
+            continue
+
+        if status != "MAPPED":
+            continue
+
+        # Erased 0xFF flash check (>= 2 bytes avoids valid 1-byte 0xFF sentinel false positives)
+        if expected_bytes >= 2 and erased_ff:
+            _record(
+                "WARNING",
+                "CROSS_S19_ALL_FF_ERASED",
+                sym.name,
+                addr,
+                line_num,
+                f"Symbol '{sym.name}' ({expected_bytes} B at 0x{addr:08X}) is 100% 0xFF "
+                f"(erased/uninitialized flash).",
+            )
+            continue
+
+        layout = layout_map.get(sym.record_layout) if sym.record_layout else None
+        endian = _resolve_endian_prefix(sym, layout, report.mod_common)
+
+        # Live NO_AXIS_PTS_* header check in firmware bytes (CROSS_FORENSICS)
+        stored_axis_count_x: int | None = None
+        if layout is not None and (sec_upper in ("CHARACTERISTIC", "AXIS_PTS")):
+            headers, target_pos = _parse_no_axis_pts_layout(layout)
+            if headers and (target_pos is None or headers[-1][2] < target_pos):
+                hdr_offsets = _compute_header_field_offsets(layout, headers)
+                axes_specs = _parse_symbol_axis_specs(sym)
+                axis_idx_map = {suf: i for i, suf in enumerate(_AXIS_SUFFIXES)}
+                for suf, hdr_dt, off_b, bw in hdr_offsets:
+                    if off_b + bw > expected_bytes:
+                        continue
+                    raw_hdr, got_b = image.read_bytes(addr + off_b, bw)
+                    if raw_hdr is None or got_b != bw:
+                        continue
+                    h_fmt = _DATATYPE_STRUCT_FMT.get(hdr_dt)
+                    if not h_fmt:
+                        continue
+                    stored_val = int(struct.unpack(f"{endian}{h_fmt}", raw_hdr)[0])
+                    if suf == "X":
+                        stored_axis_count_x = stored_val
+                    ax_pos = axis_idx_map.get(suf)
+                    if ax_pos is not None and ax_pos < len(axes_specs):
+                        ax_kind, max_pts = axes_specs[ax_pos]
+                        if (
+                            stored_val <= 0
+                            or stored_val > max_pts
+                            or (ax_kind == "FIX_AXIS" and stored_val != max_pts)
+                        ):
+                            _record(
+                                "ERROR",
+                                "CROSS_S19_AXIS_COUNT_MISMATCH",
+                                sym.name,
+                                addr + off_b,
+                                line_num,
+                                f"Symbol '{sym.name}' stored NO_AXIS_PTS_{suf}={stored_val} in "
+                                f"'{image.filename}' conflicts with A2L {ax_kind or 'AXIS'} "
+                                f"count={max_pts}.",
+                            )
+
+        # Datatype-dependent CAL_SANITY checks
+        fmt_char = _DATATYPE_STRUCT_FMT.get(dt_upper)
+        if elem_size is None or fmt_char is None:
+            continue
+        is_float_dt = dt_upper in _FLOAT_DATATYPES
+        compiled = _get_compiled(sym.compu_method)
+        value_offset, avail_bytes = _resolve_record_layout_value_span(
+            sym, layout, expected_bytes, elem_size
+        )
+
+        is_array = (
+            kind_upper in _ARRAY_KINDS
+            or (kind_upper == "MEASUREMENT" and expected_bytes > elem_size)
+            or (kind_upper not in ("VALUE", "MEASUREMENT") and expected_bytes > elem_size)
+        )
+
+        if not is_array and avail_bytes >= elem_size:
+            raw_b, got_b = image.read_bytes(addr + value_offset, elem_size)
+            if raw_b is None or got_b != elem_size:
+                continue
+            raw_val = struct.unpack(f"{endian}{fmt_char}", raw_b)[0]
+            if is_float_dt and not math.isfinite(raw_val):
+                lbl = "NaN" if math.isnan(raw_val) else ("+Inf" if raw_val > 0 else "-Inf")
+                _record(
+                    "ERROR",
+                    "CROSS_S19_FLOAT_NAN_INF",
+                    sym.name,
+                    addr + value_offset,
+                    line_num,
+                    f"Symbol '{sym.name}' at 0x{addr + value_offset:08X} stores non-finite "
+                    f"IEEE float ({lbl}) in '{image.filename}'.",
+                )
+                continue
+
+            if sym.bit_mask is None:
+                phys_val, phys_txt = _apply_compu(compiled, raw_val)
+                if (
+                    compiled is not None
+                    and compiled.kind == "TAB_VERB"
+                    and (compiled.verb_exact or compiled.verb_ranges)
+                    and compiled.verb_default is None
+                    and not phys_txt
+                ):
+                    _record(
+                        "WARNING",
+                        "CROSS_S19_INVALID_ENUM",
+                        sym.name,
+                        addr + value_offset,
+                        line_num,
+                        f"Symbol '{sym.name}' raw firmware value {_format_num_display(raw_val)} "
+                        f"is not in COMPU_VTAB '{sym.compu_method}'.",
+                    )
+
+                lo_val = _parse_finite_float(sym.lower_limit) if sym.lower_limit else None
+                hi_val = _parse_finite_float(sym.upper_limit) if sym.upper_limit else None
+                if (
+                    phys_val is not None
+                    and lo_val is not None
+                    and hi_val is not None
+                    and lo_val <= hi_val
+                    and (phys_val < lo_val or phys_val > hi_val)
+                ):
+                    _record(
+                        "WARNING",
+                        "CROSS_S19_VALUE_OUT_OF_LIMITS",
+                        sym.name,
+                        addr + value_offset,
+                        line_num,
+                        f"Symbol '{sym.name}' firmware value {_format_num_display(phys_val)} "
+                        f"(raw={_format_num_display(raw_val)}) falls outside A2L limits "
+                        f"[{sym.lower_limit}..{sym.upper_limit}].",
+                    )
+
+        elif is_array and avail_bytes >= elem_size:
+            total_elems = avail_bytes // elem_size
+            scan_elems = min(total_elems, _MAX_ARRAY_VERIFY_ELEMENTS)
+            if sec_upper == "AXIS_PTS" and stored_axis_count_x is not None:
+                if 2 <= stored_axis_count_x <= scan_elems:
+                    scan_elems = stored_axis_count_x
+            if scan_elems <= 0:
+                continue
+            chunk, got_b = image.read_bytes(addr + value_offset, scan_elems * elem_size)
+            if chunk is None or got_b != scan_elems * elem_size:
+                continue
+            vals = struct.unpack(f"{endian}{scan_elems}{fmt_char}", chunk)
+            has_nonfinite = False
+            if is_float_dt:
+                for vi, v in enumerate(vals):
+                    if not math.isfinite(v):
+                        lbl = "NaN" if math.isnan(v) else ("+Inf" if v > 0 else "-Inf")
+                        _record(
+                            "ERROR",
+                            "CROSS_S19_FLOAT_NAN_INF",
+                            sym.name,
+                            addr + value_offset + vi * elem_size,
+                            line_num,
+                            f"Symbol '{sym.name}' element [{vi}] stores non-finite IEEE float "
+                            f"({lbl}) in '{image.filename}'.",
+                        )
+                        has_nonfinite = True
+                        break
+
+            if sec_upper == "AXIS_PTS" and not has_nonfinite and len(vals) >= 2:
+                non_dec = all(vals[i] <= vals[i + 1] for i in range(len(vals) - 1))
+                non_inc = all(vals[i] >= vals[i + 1] for i in range(len(vals) - 1))
+                if not non_dec and not non_inc:
+                    preview = ", ".join(_format_num_display(v) for v in vals[:6])
+                    suffix = ", ..." if len(vals) > 6 else ""
+                    _record(
+                        "ERROR",
+                        "CROSS_S19_AXIS_NOT_MONOTONIC",
+                        sym.name,
+                        addr + value_offset,
+                        line_num,
+                        f"AXIS_PTS '{sym.name}' breakpoints are non-monotonic in "
+                        f"'{image.filename}' ([{preview}{suffix}]).",
+                    )
+
+    # Emit single transparent truncation sentinel if any firmware/cross code hit its detail cap.
+    total_omitted = sum(
+        exact_counts[c] - emitted_by_code.get(c, 0) for c in exact_counts
+    )
+    if total_omitted > 0:
+        emitted.append(
+            AuditFinding(
+                severity="INFO",
+                code="FINDINGS_TRUNCATED",
+                symbol="",
+                address=None,
+                line=None,
+                message=sanitize_text(
+                    f"Firmware/cross findings truncated at {len(emitted)} of "
+                    f"{sum(exact_counts.values())} findings ({total_omitted} omitted)."
+                ),
+            )
+        )
+
+    # 3) Live S19 header/trailer proofs for ADDR_OVERLAP_PARTIAL islands
+    overlap_s19_proofs = _probe_overlap_s19_proofs(report, image, layout_map)
+
+    return (emitted, exact_counts, code_sev, overlap_s19_proofs)

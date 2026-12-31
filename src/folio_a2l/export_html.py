@@ -17,6 +17,15 @@ from .export_text import (
     validate_output_path,
 )
 from .model import A2LReport, sanitize_text
+from .rule_catalog import (
+    CRITICALITY_META,
+    CRITICALITY_ORDER,
+    RULE_BY_ID,
+    RULE_CATALOG,
+    build_rule_coverage,
+    resolve_rule,
+    rule_catalog_dicts,
+)
 
 __all__ = (
     "build_memory_svg",
@@ -688,6 +697,40 @@ def _build_payload(
     data = report.to_dict()
     as_list = lambda val: val if isinstance(val, list) else []
     as_dict = lambda val, default: val if isinstance(val, dict) else default
+    raw_av2 = (
+        dict(data["audit_summary"])
+        if isinstance(data.get("audit_summary"), dict)
+        else None
+    )
+    if raw_av2 is not None:
+        cov = build_rule_coverage(
+            raw_av2.get("raw_counts_by_code"),
+            raw_av2.get("truncated_by_code"),
+        )
+        raw_av2["criticality_counts"] = cov["criticality_counts"]
+        raw_av2["rule_counts"] = cov["rule_counts"]
+        raw_av2["rule_coverage"] = {
+            "total_rules": cov["total_rules"],
+            "triggered_rules": cov["triggered_rules"],
+            "passed_rules": cov["passed_rules"],
+        }
+        for key in ("island_clusters", "pattern_clusters"):
+            items = raw_av2.get(key)
+            if isinstance(items, list):
+                enriched_list: list[dict[str, Any]] = []
+                for cl in items:
+                    if isinstance(cl, dict):
+                        copy_cl = dict(cl)
+                        rule = resolve_rule(
+                            str(copy_cl.get("code", "")),
+                            str(copy_cl.get("severity", "")),
+                        )
+                        copy_cl["rule_id"] = rule.rule_id
+                        copy_cl["criticality"] = rule.criticality
+                        enriched_list.append(copy_cl)
+                raw_av2[key] = enriched_list
+        raw_av2["rule_catalog"] = rule_catalog_dicts()
+
     return {
         "meta": {
             "filename": data.get("filename", ""),
@@ -710,6 +753,12 @@ def _build_payload(
             "sev_counts": dict(sev_counts),
             "code_counts": dict(code_counts),
             "total_overlap_pairs": metrics["total_overlap_pairs"],
+            "total_error_overlap_pairs": _safe_nonneg_int(
+                getattr(report, "total_error_overlap_pairs", 0)
+            ),
+            "total_warning_overlap_pairs": _safe_nonneg_int(
+                getattr(report, "total_warning_overlap_pairs", 0)
+            ),
             "total_alias_pairs": metrics["total_alias_pairs"],
             "total_parse_errors": metrics["total_parse_errors"],
             "actionable_overlap_symbols": metrics["actionable_overlap_symbols"],
@@ -726,6 +775,7 @@ def _build_payload(
         "protocol": as_dict(data.get("protocol"), {}),
         "findings": as_list(data.get("findings")),
         "firmware": _normalize_firmware_payload(getattr(report, "firmware", None)),
+        "audit_summary": raw_av2,
     }
 
 
@@ -1117,6 +1167,303 @@ _REPORT_CSS = r"""
   @media print {
     .topbar, .sidebar, .toolbar, .pager, .btn { display: none !important; }
     .shell { display: block; }
+  /* Audit v2 Variant C+ Spatial Atlas & Split Forensic Workbench */
+  .av2-verdict {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    padding: 2px 9px;
+    border-radius: 999px;
+    margin-left: 8px;
+    vertical-align: middle;
+  }
+  .av2-v-BLOCK { background: var(--alert); color: #FFFFFF; }
+  .av2-v-WARN { background: var(--warn); color: #111111; }
+  .av2-v-PASS { background: var(--ready); color: #0D0D0D; }
+  .av2-gates {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0 12px;
+  }
+  .av2-gate {
+    text-align: left;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    color: var(--ink);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .av2-gate:hover { border-color: var(--accent); }
+  .av2-gate.active { box-shadow: inset 0 0 0 1px var(--accent); border-color: var(--accent); background: var(--selected); }
+  .av2-gate.g-BLOCK { border-top-color: var(--alert); }
+  .av2-gate.g-WARN { border-top-color: var(--warn); }
+  .av2-gate.g-PASS { border-top-color: var(--ready); }
+  .av2-gate-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .av2-gate-name { font-size: 11px; font-weight: 700; letter-spacing: 0.03em; }
+  .av2-gate-nums { font-size: 11px; color: var(--dim); }
+  .av2-atlas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    align-items: center;
+  }
+  .av2-atlas-lbl { font-size: 11px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 4px; }
+  .av2-zone {
+    border: 1px solid var(--border);
+    background: var(--elevated);
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .av2-zone:hover { border-color: var(--accent); }
+  .av2-zone.active { background: var(--accent); color: #0D0D0D; border-color: var(--accent); font-weight: 700; }
+  html[data-theme="light"] .av2-zone.active { color: #FFFFFF; }
+  .av2-zone.z-err { border-left: 3px solid var(--alert); }
+  .av2-zone.z-warn { border-left: 3px solid var(--warn); }
+  .av2-ctrl {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .av2-seg {
+    display: inline-flex;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .av2-seg button {
+    border: none;
+    background: transparent;
+    color: var(--dim);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .av2-seg button.active { background: var(--accent); color: #0D0D0D; }
+  html[data-theme="light"] .av2-seg button.active { color: #FFFFFF; }
+  .av2-wb {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .av2-panel {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .av2-stream-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .av2-stream-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 540px;
+    overflow-y: auto;
+  }
+  .av2-card {
+    text-align: left;
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 10px;
+    color: var(--ink);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .av2-card:hover { border-color: var(--accent); }
+  .av2-card.selected { background: var(--selected); border-color: var(--accent); }
+  .av2-card.c-ERROR { border-left-color: var(--alert); }
+  .av2-card.c-WARNING { border-left-color: var(--warn); }
+  .av2-card.c-INFO { border-left-color: var(--source); }
+  .av2-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .av2-card-hl { font-size: 12.5px; font-weight: 600; color: var(--ink); margin-bottom: 3px; word-break: break-word; }
+  .av2-card-meta { font-size: 11px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 8px; }
+  .av2-pager { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 10px; font-size: 12px; }
+  .av2-insp-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .av2-proof {
+    background: var(--alert-soft);
+    border: 1px solid var(--alert);
+    border-radius: 7px;
+    padding: 9px 11px;
+    margin: 8px 0;
+    font-size: 12px;
+  }
+  .av2-proof.p-info-box { background: var(--source-soft); border-color: var(--source); }
+  .av2-action {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin: 8px 0;
+    font-size: 12px;
+  }
+  .av2-geom {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin: 8px 0;
+  }
+  .av2-geom-track {
+    height: 12px;
+    background: var(--elevated);
+    border-radius: 4px;
+    overflow: hidden;
+    display: flex;
+    margin: 6px 0 4px;
+  }
+  .av2-geom-ok { background: var(--ready); height: 100%; }
+  .av2-geom-ov { background: var(--alert); height: 100%; }
+  .av2-hidden { display: none !important; }
+
+  /* Guided Triage (P0-P3 Criticality, Side-by-Side VS, Delimited Memory Blocks, Compact Quick Guide) */
+  :root, html[data-theme="dark"] {
+    --gt-p0: #ff6b6b; --gt-p0-bg: rgba(255, 107, 107, 0.13); --gt-p0-bd: rgba(255, 107, 107, 0.44);
+    --gt-p1: #f59f45; --gt-p1-bg: rgba(245, 159, 69, 0.13); --gt-p1-bd: rgba(245, 159, 69, 0.42);
+    --gt-p2: #f4d35e; --gt-p2-bg: rgba(244, 211, 94, 0.12); --gt-p2-bd: rgba(244, 211, 94, 0.38);
+    --gt-p3: #7dd3fc; --gt-p3-bg: rgba(125, 211, 252, 0.11); --gt-p3-bd: rgba(125, 211, 252, 0.34);
+    --gt-ok: #3dd68c; --gt-ok-bg: rgba(61, 214, 140, 0.12); --gt-ok-bd: rgba(61, 214, 140, 0.38);
+    --gt-proof: #c084fc; --gt-proof-bg: rgba(192, 132, 252, 0.15); --gt-proof-bd: rgba(192, 132, 252, 0.42);
+    --gt-blue: #6ea8fe;
+  }
+  html[data-theme="light"] {
+    --gt-p0: #c81e1e; --gt-p0-bg: #fee2e2; --gt-p0-bd: #f87171;
+    --gt-p1: #b45309; --gt-p1-bg: #ffedd5; --gt-p1-bd: #fb923c;
+    --gt-p2: #854d0e; --gt-p2-bg: #fef9c3; --gt-p2-bd: #facc15;
+    --gt-p3: #0369a1; --gt-p3-bg: #e0f2fe; --gt-p3-bd: #7dd3fc;
+    --gt-ok: #0f766e; --gt-ok-bg: #d1fae5; --gt-ok-bd: #34d399;
+    --gt-proof: #6d28d9; --gt-proof-bg: #ede9fe; --gt-proof-bd: #a78bfa;
+    --gt-blue: #1d4ed8;
+  }
+  .gt-hero { background: var(--panel); border: 1px solid var(--border); border-left: 6px solid var(--gt-ok); border-radius: 10px; padding: 16px 20px; }
+  .gt-hero.h-BLOCK { border-color: var(--gt-p0-bd); border-left-color: var(--gt-p0); }
+  .gt-hero.h-WARN { border-color: var(--gt-p1-bd); border-left-color: var(--gt-p1); }
+  .gt-hero-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+  .gt-stamp { display: inline-block; padding: 4px 11px; border-radius: 999px; font-weight: 800; font-size: 11.5px; letter-spacing: 0.05em; border: 1px solid transparent; margin-bottom: 6px; }
+  .gt-stamp.s-BLOCK { background: var(--gt-p0-bg); color: var(--gt-p0); border-color: var(--gt-p0-bd); }
+  .gt-stamp.s-WARN { background: var(--gt-p1-bg); color: var(--gt-p1); border-color: var(--gt-p1-bd); }
+  .gt-stamp.s-PASS { background: var(--gt-ok-bg); color: var(--gt-ok); border-color: var(--gt-ok-bd); }
+  .gt-tier-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+  .gt-tier-card { display: block; text-decoration: none; color: var(--ink); background: var(--elevated); border: 1px solid var(--border); border-top: 4px solid var(--border); border-radius: 8px; padding: 11px 13px; }
+  .gt-tier-card:hover { border-color: var(--gt-blue); }
+  .gt-tier-card.p0 { border-top-color: var(--gt-p0); } .gt-tier-card.p1 { border-top-color: var(--gt-p1); }
+  .gt-tier-card.p2 { border-top-color: var(--gt-p2); } .gt-tier-card.p3 { border-top-color: var(--gt-p3); opacity: 0.88; }
+  .gt-tc-k { font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .gt-tier-card.p0 .gt-tc-k, .gt-tier-card.p0 .gt-tc-v { color: var(--gt-p0); }
+  .gt-tier-card.p1 .gt-tc-k, .gt-tier-card.p1 .gt-tc-v { color: var(--gt-p1); }
+  .gt-tier-card.p2 .gt-tc-k, .gt-tier-card.p2 .gt-tc-v { color: var(--gt-p2); }
+  .gt-tier-card.p3 .gt-tc-k, .gt-tier-card.p3 .gt-tc-v { color: var(--gt-p3); }
+  .gt-tc-v { font-size: 26px; font-weight: 800; line-height: 1.15; margin: 3px 0; }
+  .gt-tc-d { font-size: 11.5px; color: var(--dim); }
+  .gt-guarantee { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--elevated); border: 1px solid var(--border); border-radius: 7px; padding: 8px 12px; font-size: 12px; margin-bottom: 10px; }
+  .gt-rule-badge, .gt-rule-static { display: inline-flex; align-items: stretch; border-radius: 5px; overflow: hidden; border: 1px solid var(--border); font-weight: 800; font-size: 11px; line-height: 1; text-decoration: none; white-space: nowrap; vertical-align: middle; }
+  .gt-rule-badge:hover { filter: brightness(1.12); }
+  .gt-rb-t { padding: 4px 6px; }
+  .gt-rb-i { padding: 4px 7px; background: var(--panel); color: var(--ink); }
+  .gt-rule-badge.p0, .gt-rule-static.p0 { border-color: var(--gt-p0-bd); } .gt-rule-badge.p0 .gt-rb-t, .gt-rule-static.p0 .gt-rb-t { background: var(--gt-p0); color: #120808; }
+  .gt-rule-badge.p1, .gt-rule-static.p1 { border-color: var(--gt-p1-bd); } .gt-rule-badge.p1 .gt-rb-t, .gt-rule-static.p1 .gt-rb-t { background: var(--gt-p1); color: #140d04; }
+  .gt-rule-badge.p2, .gt-rule-static.p2 { border-color: var(--gt-p2-bd); } .gt-rule-badge.p2 .gt-rb-t, .gt-rule-static.p2 .gt-rb-t { background: var(--gt-p2); color: #1a1504; }
+  .gt-rule-badge.p3, .gt-rule-static.p3 { border-color: var(--gt-p3-bd); } .gt-rule-badge.p3 .gt-rb-t, .gt-rule-static.p3 .gt-rb-t { background: var(--gt-p3); color: #051622; }
+  .gt-proof-pill { display: inline-block; padding: 2px 7px; border-radius: 4px; font-weight: 800; font-size: 10.5px; background: var(--gt-proof-bg); color: var(--gt-proof); border: 1px solid var(--gt-proof-bd); }
+  .gt-step-hd { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px; margin: 18px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .gt-step-hd h3 { margin: 0; font-size: 14.5px; color: var(--ink); }
+  .gt-qbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 7px; margin: 10px 0 8px; background: var(--elevated); border: 1px solid var(--border); border-left: 4px solid var(--border); }
+  .gt-qbar.p0 { border-left-color: var(--gt-p0); } .gt-qbar.p1 { border-left-color: var(--gt-p1); } .gt-qbar.p2 { border-left-color: var(--gt-p2); }
+  details.gt-card { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+  details.gt-card.p0 { border-left-color: var(--gt-p0); } details.gt-card.p1 { border-left-color: var(--gt-p1); } details.gt-card.p2 { border-left-color: var(--gt-p2); }
+  details.gt-card > summary { cursor: pointer; list-style: none; padding: 10px 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+  details.gt-card > summary::-webkit-details-marker { display: none; }
+  details.gt-card > summary:hover { background: var(--elevated); }
+  .gt-card-body { padding: 12px 15px 14px; border-top: 1px solid var(--border); background: var(--elevated); display: flex; flex-direction: column; gap: 10px; }
+  .gt-vs-grid { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: stretch; }
+  .gt-vs-col { background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 9px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .gt-vs-col.left { border-top: 3px solid var(--gt-blue); } .gt-vs-col.right { border-top: 3px solid var(--gt-ok); }
+  .gt-vs-eye { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--dim); letter-spacing: 0.04em; }
+  .gt-vs-ttl { font-size: 12.5px; font-weight: 800; color: var(--ink); padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+  .gt-vs-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; padding: 1px 0; }
+  .gt-vs-k { color: var(--dim); white-space: nowrap; }
+  .gt-vs-v { text-align: right; word-break: break-word; }
+  .gt-vs-v.hi-p0 { color: var(--gt-p0); font-weight: 700; } .gt-vs-v.hi-p1 { color: var(--gt-p1); font-weight: 700; } .gt-vs-v.hi-p2 { color: var(--gt-p2); font-weight: 700; }
+  .gt-vs-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-width: 92px; }
+  .gt-vs-orb { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); border: 1.5px solid var(--border); font-weight: 800; font-size: 10.5px; }
+  .gt-vs-delta { padding: 2px 7px; border-radius: 5px; font-weight: 800; font-size: 10px; text-align: center; border: 1px solid transparent; white-space: nowrap; }
+  .gt-vs-delta.p0 { background: var(--gt-p0-bg); color: var(--gt-p0); border-color: var(--gt-p0-bd); }
+  .gt-vs-delta.p1 { background: var(--gt-p1-bg); color: var(--gt-p1); border-color: var(--gt-p1-bd); }
+  .gt-vs-delta.p2 { background: var(--gt-p2-bg); color: var(--gt-p2); border-color: var(--gt-p2-bd); }
+  .gt-mem { background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 10px 12px; }
+  .gt-mem-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 700; margin-bottom: 8px; }
+  .gt-mem-row { display: grid; grid-template-columns: 104px 1fr; gap: 8px; align-items: center; margin-bottom: 5px; }
+  .gt-mem-lbl { font-size: 10.5px; color: var(--dim); text-align: right; white-space: nowrap; }
+  .gt-mem-ruler { position: relative; height: 28px; border-bottom: 1px solid var(--border); }
+  .gt-tick { position: absolute; bottom: 2px; display: flex; flex-direction: column; line-height: 1.1; white-space: nowrap; font-size: 10px; }
+  .gt-tick.tl { transform: translateX(0); } .gt-tick.tlp { transform: translateX(0); padding-left: 5px; }
+  .gt-tick.tm { transform: translateX(-50%); text-align: center; }
+  .gt-tick.tr { transform: translateX(-100%); text-align: right; } .gt-tick.trp { transform: translateX(-100%); text-align: right; padding-right: 5px; }
+  .gt-tick.danger { color: var(--gt-p0); font-weight: 700; }
+  .gt-canvas { position: relative; height: 30px; background: var(--elevated); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+  .gt-fence { position: absolute; top: 0; bottom: 0; border-left: 1.5px dashed var(--dim); z-index: 4; pointer-events: none; }
+  .gt-fence.danger { border-left: 2px dashed var(--gt-p0); }
+  .gt-mblk { position: absolute; top: 3px; bottom: 3px; border-radius: 3px; display: flex; align-items: center; justify-content: center; padding: 0 5px; font-size: 10.5px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border: 1.5px solid transparent; z-index: 2; }
+  .gt-mblk.a { background: rgba(110, 168, 254, 0.22); border-color: var(--gt-blue); color: var(--ink); }
+  .gt-mblk.b { background: rgba(61, 214, 140, 0.20); border-color: var(--gt-ok); color: var(--ink); }
+  .gt-mblk.ov { background: repeating-linear-gradient(-45deg, rgba(255, 107, 107, 0.34), rgba(255, 107, 107, 0.34) 6px, rgba(255, 107, 107, 0.16) 6px, rgba(255, 107, 107, 0.16) 12px); border-color: var(--gt-p0); color: var(--ink); z-index: 3; }
+  .gt-mblk.empty { background: transparent; border: 1px dashed var(--dim); color: var(--dim); }
+  .gt-fix { background: var(--gt-ok-bg); border: 1px solid var(--gt-ok-bd); border-radius: 6px; padding: 8px 11px; font-size: 12px; }
+  .gt-p3-rollup { background: var(--panel); border: 1px dashed var(--border); border-radius: 7px; padding: 10px 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+  .gt-qk-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+  .gt-qk { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 11.5px; }
+  .gt-qk.p0 { border-left-color: var(--gt-p0); } .gt-qk.p1 { border-left-color: var(--gt-p1); } .gt-qk.p2 { border-left-color: var(--gt-p2); } .gt-qk.p3 { border-left-color: var(--gt-p3); }
+  .gt-qr-list { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); overflow: hidden; }
+  details.gt-qr-item { scroll-margin-top: 72px; border-bottom: 1px solid var(--border); }
+  details.gt-qr-item:last-child { border-bottom: none; }
+  details.gt-qr-item:target { background: var(--selected); box-shadow: inset 3px 0 0 var(--gt-blue); }
+  details.gt-qr-item > summary { cursor: pointer; list-style: none; padding: 7px 12px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+  details.gt-qr-item > summary::-webkit-details-marker { display: none; }
+  details.gt-qr-item > summary:hover { background: var(--elevated); }
+  .gt-deploy-btn { padding: 2px 8px; border-radius: 5px; border: 1px solid var(--border); background: var(--elevated); color: var(--gt-blue); font-size: 11px; font-weight: 700; }
+  .gt-qr-detail { padding: 10px 14px 12px; background: var(--elevated); border-top: 1px solid var(--border); }
+  .gt-qr-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-size: 12px; margin-top: 6px; }
+  @media (max-width: 1020px) {
+    .av2-gates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .av2-wb, .gt-vs-grid, .gt-qr-grid { grid-template-columns: 1fr; }
+    .gt-tier-grid, .gt-qk-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media print {
+    .av2-stream-list { max-height: none; overflow: visible; }
+    .av2-ctrl, .av2-pager { display: none; }
     section.block { break-inside: avoid; border: 1px solid #999; }
     .fw-banner { break-inside: avoid; border: 1px solid var(--border); border-left: 3px solid var(--source); background: var(--panel); }
   }
@@ -1141,6 +1488,15 @@ const state = {
   rlQuery: "",
   rlUnused: false,
   auditCode: "ALL",
+  av2Mode: "island",
+  av2Sev: "EW",
+  av2Gate: "ALL",
+  av2Zone: "ALL",
+  av2Code: "ALL",
+  av2Query: "",
+  av2Limit: 50,
+  av2SelectedId: null,
+  av2InspTab: "forensics",
 };
 
 const ESC_MAP = {
@@ -1260,6 +1616,14 @@ const ERROR_ISSUE_CODES = new Set([
   "MISSING_TYPEDEF",
   "ADDR_OVERLAP_PARTIAL",
   "ADDR_OVERLAP",
+  "AXIS_COUNT_MISMATCH",
+  "RAT_FUNC_ZERO_DENOM",
+  "FW_CHECKSUM_ERROR",
+  "FW_OVERLAP_CONFLICT",
+  "CROSS_S19_PARTIAL_OUT_OF_RANGE",
+  "CROSS_S19_AXIS_COUNT_MISMATCH",
+  "CROSS_S19_FLOAT_NAN_INF",
+  "CROSS_S19_AXIS_NOT_MONOTONIC",
 ]);
 const INFO_ISSUE_CODES = new Set([
   "ADDR_OVERLAP_ALIAS",
@@ -1270,6 +1634,7 @@ const INFO_ISSUE_CODES = new Set([
   "ORPHAN_COMPU_TAB",
   "NO_MEMORY_SEGMENTS",
   "FINDINGS_TRUNCATED",
+  "FIX_AXIS_WITH_NO_AXIS_PTS",
 ]);
 const ALIAS_OVERLAP_CODES = new Set([
   "ADDR_OVERLAP_ALIAS",
@@ -1997,6 +2362,7 @@ function renderAudit() {
       ? "No findings match the selected code."
       : (hasTotals ? "No individual audit finding rows recorded." : "No audit findings — report is clean.");
     body.innerHTML = `<tr><td colspan="5" class="muted">${esc(emptyMsg)}</td></tr>`;
+    renderAuditV2();
     return;
   }
 
@@ -2027,6 +2393,478 @@ function renderAudit() {
   body.innerHTML = rowsHtml;
   body.querySelectorAll("button[data-jump]").forEach((b) => {
     b.addEventListener("click", () => jumpToSymbol(b.dataset.jump));
+  });
+  renderAuditV2();
+}
+
+function av2RecommendedAction(code, tag) {
+  const t = String(tag || "");
+  if (t.startsWith("PROVEN_DATATYPE_")) {
+    return "S19 header confirms declared dimensions: update A2L RECORD_LAYOUT datatype width to match ELF element size before allowing calibration writes.";
+  }
+  if (t.startsWith("PROVEN_AXIS_DIM_")) {
+    return "S19 header proves smaller runtime array dimensions: update A2L AXIS_DESCR point counts to match compiled C array dimensions.";
+  }
+  if (t === "PROVEN_NO_INLINE_HEADER") {
+    return "S19 proves C object has no inline NO_AXIS_PTS header: switch RECORD_LAYOUT to a headerless FNC_VALUES layout.";
+  }
+  const map = {
+    ADDR_OVERLAP_PARTIAL: "Inspect linker .map size vs A2L RECORD_LAYOUT and axis dimensions; verify S19 boundary bytes before allowing writes.",
+    ADDR_OVERLAP_BITFIELD_RW: "Spot-check container word + bit-flag pairs; normal for switch-word calibration (avoid editing both simultaneously).",
+    ADDR_OVERLAP_CAL_EXACT: "Spot-check exact collision; add shared SYMBOL_LINK if intentional alias/union.",
+    ADDR_OVERLAP_PARTIAL_MEAS: "Read-only RAM view overlap; add SYMBOL_LINK struct paths to downgrade to INFO subviews.",
+    AXIS_COUNT_MISMATCH: "Fix AXIS_DESCR block count to match CURVE(1)/MAP(2)/CUBOID(3)/CUBE_4(4)/CUBE_5(5).",
+    RAT_FUNC_ZERO_DENOM: "Fix COMPU_METHOD COEFFS so denominator (d, e, f) is non-zero.",
+    LIMIT_EXCEEDS_DATATYPE: "Tighten LOWER_LIMIT..UPPER_LIMIT to fit the integer datatype range.",
+    UNALIGNED_ADDRESS: "Verify ECU address against MOD_COMMON / RECORD_LAYOUT ALIGNMENT_* requirements.",
+    FIX_AXIS_WITH_NO_AXIS_PTS: "Confirm C struct physically stores inline NO_AXIS_PTS_* headers alongside FIX_AXIS.",
+    FW_CHECKSUM_ERROR: "Regenerate firmware S19/HEX image — invalid record checksums detected.",
+    FW_OVERLAP_CONFLICT: "Fix linker script or S19/HEX merge pipeline — conflicting data records at same address.",
+    CROSS_S19_PARTIAL_OUT_OF_RANGE: "Symbol span crosses firmware segment boundary — verify A2L length and flash build coverage.",
+    CROSS_S19_AXIS_COUNT_MISMATCH: "Reconcile stored NO_AXIS_PTS value in Flash against A2L AXIS_DESCR max points.",
+    CROSS_S19_FLOAT_NAN_INF: "Replace non-finite IEEE float in Flash with a valid calibrated value before flashing ECU.",
+    CROSS_S19_AXIS_NOT_MONOTONIC: "Repair non-monotonic AXIS_PTS breakpoints in Flash — breaks binary-search interpolation.",
+    CROSS_S19_ALL_FF_ERASED: "Confirm whether 100% 0xFF flash region is intentionally unused or unprogrammed.",
+    CROSS_S19_VALUE_OUT_OF_LIMITS: "Review decoded physical Flash value against A2L LOWER_LIMIT..UPPER_LIMIT.",
+    CROSS_S19_INVALID_ENUM: "Verify raw integer value in Flash against COMPU_VTAB enumeration.",
+  };
+  return hasOwn(map, code) ? map[code] : "Review finding details against linker .map and A2L generator configuration.";
+}
+
+function av2ClusterZone(cl, segments) {
+  const addr = cl && cl.addr_start;
+  if (addr === null || addr === undefined || !Number.isFinite(Number(addr))) {
+    return "GLOBAL";
+  }
+  const num = Number(addr);
+  for (const seg of segments) {
+    if (seg && Number(seg.base) <= num && num < Number(seg.end)) {
+      return String(seg.name || "(segment)");
+    }
+  }
+  return "(unmapped)";
+}
+
+function buildAuditClustersCsv(clusters) {
+  const hdr = [
+    "cluster_id",
+    "severity",
+    "domain",
+    "code",
+    "root_cause_tag",
+    "raw_finding_count",
+    "primary_symbol",
+    "record_layout",
+    "addr_start",
+    "addr_end",
+    "headline",
+    "affected_symbols",
+    "forensics",
+  ];
+  const lines = [hdr.join(",")];
+  for (const cl of clusters || []) {
+    if (!cl || typeof cl !== "object") continue;
+    const row = [
+      cl.cluster_id || "",
+      cl.severity || "",
+      cl.domain || "",
+      cl.code || "",
+      cl.root_cause_tag || "",
+      String(safeNonneg(cl.raw_finding_count)),
+      cl.primary_symbol || "",
+      cl.record_layout || "",
+      cl.addr_start !== null && cl.addr_start !== undefined ? fmtHex(cl.addr_start) : "",
+      cl.addr_end !== null && cl.addr_end !== undefined ? fmtHex(cl.addr_end) : "",
+      cl.headline || "",
+      Array.isArray(cl.affected_symbols) ? cl.affected_symbols.join(";") : "",
+      Array.isArray(cl.forensics_summary) ? cl.forensics_summary.join(" | ") : "",
+    ].map((v) => quoteCsvCell(neutralizeCsvCell(v, false)));
+    lines.push(row.join(","));
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+function av2GetFilteredClusters(av2) {
+  const segments = Array.isArray(REPORT.segments) ? REPORT.segments : [];
+  const src = state.av2Mode === "pattern"
+    ? (Array.isArray(av2.pattern_clusters) ? av2.pattern_clusters : [])
+    : (Array.isArray(av2.island_clusters) ? av2.island_clusters : []);
+  const q = String(state.av2Query || "").trim().toLowerCase();
+  return src.filter((cl) => {
+    if (!cl || typeof cl !== "object") return false;
+    const sev = String(cl.severity || "").toUpperCase();
+    if (state.av2Sev === "ERROR" && sev !== "ERROR") return false;
+    if (state.av2Sev === "EW" && sev !== "ERROR" && sev !== "WARNING") return false;
+    if (state.av2Gate !== "ALL" && String(cl.domain || "") !== state.av2Gate) return false;
+    if (state.av2Code !== "ALL" && String(cl.code || "") !== state.av2Code) return false;
+    if (state.av2Zone !== "ALL" && av2ClusterZone(cl, segments) !== state.av2Zone) return false;
+    if (q) {
+      const hay = [
+        cl.cluster_id,
+        cl.code,
+        cl.primary_symbol,
+        cl.record_layout,
+        cl.headline,
+        cl.root_cause_tag,
+        cl.addr_start !== null && cl.addr_start !== undefined ? fmtHex(cl.addr_start) : "",
+        ...(Array.isArray(cl.affected_symbols) ? cl.affected_symbols : []),
+        ...(Array.isArray(cl.forensics_summary) ? cl.forensics_summary : []),
+      ].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderAuditV2() {
+  const root = document.getElementById("auditV2Root");
+  const rawWrap = document.getElementById("auditRawWrap");
+  const av2 = REPORT.audit_summary;
+  if (!root) return;
+  if (!av2 || typeof av2 !== "object") {
+    root.classList.add("av2-hidden");
+    if (rawWrap) rawWrap.classList.remove("av2-hidden");
+    return;
+  }
+  root.classList.remove("av2-hidden");
+
+  const verdictEl = document.getElementById("auditVerdict");
+  if (verdictEl) {
+    const v = String(av2.overall_verdict || "PASS").toUpperCase();
+    verdictEl.className = `av2-verdict av2-v-${v === "BLOCK" || v === "WARN" ? v : "PASS"}`;
+    verdictEl.textContent = v;
+  }
+
+  // 1) 5-Domain Verification Gate Strip
+  const gatesHost = document.getElementById("auditGatesStrip");
+  const gates = Array.isArray(av2.gates) ? av2.gates : [];
+  if (gatesHost) {
+    gatesHost.innerHTML = gates.map((g) => {
+      const dom = String(g.domain || "");
+      const st = String(g.status || "PASS").toUpperCase();
+      const act = state.av2Gate === dom ? "active" : "";
+      const stCls = st === "BLOCK" ? "p-alert" : (st === "WARN" ? "p-warn" : "p-ready");
+      const capTxt = safeNonneg(g.truncated_detail_rows) > 0
+        ? ` · ${safeNonneg(g.truncated_detail_rows)} capped`
+        : "";
+      return `<button type="button" class="av2-gate g-${esc(st)} ${act}" data-gate="${esc(dom)}">` +
+        `<div class="av2-gate-top"><span class="av2-gate-name mono">${esc(dom)}</span><span class="pill ${stCls}">${esc(st)}</span></div>` +
+        `<div class="av2-gate-nums mono">E:${safeNonneg(g.error_count)} W:${safeNonneg(g.warning_count)} I:${safeNonneg(g.info_count)} · ${safeNonneg(g.actionable_clusters)} cl.${esc(capTxt)}</div>` +
+        `</button>`;
+    }).join("");
+    gatesHost.querySelectorAll("button[data-gate]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const d = btn.dataset.gate;
+        state.av2Gate = state.av2Gate === d ? "ALL" : d;
+        state.av2Limit = 50;
+        if (state.av2Mode === "ledger" || state.av2Mode === "raw") state.av2Mode = "island";
+        renderAuditV2();
+      });
+    });
+  }
+
+  // 2) Spatial Memory Atlas Zone Bar (segments + unmapped + dedicated Global / Unaddressed)
+  const atlasHost = document.getElementById("auditAtlasBar");
+  const segments = Array.isArray(REPORT.segments) ? REPORT.segments : [];
+  const allIslands = Array.isArray(av2.island_clusters) ? av2.island_clusters : [];
+  const zoneCounts = Object.create(null);
+  for (const cl of allIslands) {
+    const z = av2ClusterZone(cl, segments);
+    if (!zoneCounts[z]) zoneCounts[z] = { err: 0, warn: 0, total: 0 };
+    zoneCounts[z].total++;
+    if (cl.severity === "ERROR") zoneCounts[z].err++;
+    else if (cl.severity === "WARNING") zoneCounts[z].warn++;
+  }
+  if (atlasHost) {
+    const zoneOrder = ["ALL"];
+    for (const seg of segments) {
+      const nm = String(seg.name || "");
+      if (nm && !zoneOrder.includes(nm)) zoneOrder.push(nm);
+    }
+    if (zoneCounts["(unmapped)"]) zoneOrder.push("(unmapped)");
+    zoneOrder.push("GLOBAL");
+    let zHtml = `<span class="av2-atlas-lbl">Spatial Atlas</span>`;
+    for (const z of zoneOrder) {
+      const zc = zoneCounts[z] || { err: 0, warn: 0, total: 0 };
+      const label = z === "ALL" ? "All Zones" : (z === "GLOBAL" ? "(Global / Unaddressed)" : z);
+      const act = state.av2Zone === z ? "active" : "";
+      const heat = z !== "ALL" ? (zc.err > 0 ? "z-err" : (zc.warn > 0 ? "z-warn" : "")) : "";
+      const badge = z === "ALL"
+        ? `${allIslands.length}`
+        : `E:${zc.err} W:${zc.warn}`;
+      zHtml += `<button type="button" class="av2-zone ${heat} ${act}" data-zone="${esc(z)}"><span>${esc(label)}</span><span class="mono muted" style="font-size:10.5px">${esc(badge)}</span></button>`;
+    }
+    atlasHost.innerHTML = zHtml;
+    atlasHost.querySelectorAll("button[data-zone]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.av2Zone = btn.dataset.zone;
+        state.av2Limit = 50;
+        if (state.av2Mode === "ledger" || state.av2Mode === "raw") state.av2Mode = "island";
+        renderAuditV2();
+      });
+    });
+  }
+
+  // Sync mode & severity control button active states
+  const modeBtns = {
+    island: "av2ModeIsland",
+    pattern: "av2ModePattern",
+    ledger: "av2ModeLedger",
+    raw: "av2ModeRaw",
+  };
+  for (const [m, id] of Object.entries(modeBtns)) {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("active", state.av2Mode === m);
+  }
+  const sevBtns = { ERROR: "av2SevErr", EW: "av2SevEw", ALL: "av2SevAll" };
+  for (const [s, id] of Object.entries(sevBtns)) {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("active", state.av2Sev === s);
+  }
+
+  const wbEl = document.getElementById("av2Workbench");
+  const ledgerEl = document.getElementById("av2LedgerWrap");
+  if (wbEl) wbEl.classList.toggle("av2-hidden", state.av2Mode !== "island" && state.av2Mode !== "pattern");
+  if (ledgerEl) ledgerEl.classList.toggle("av2-hidden", state.av2Mode !== "ledger");
+  if (rawWrap) rawWrap.classList.toggle("av2-hidden", state.av2Mode !== "raw");
+
+  // 3) Always update Untruncated Code Accounting Ledger
+  const ledgerBody = document.getElementById("av2LedgerBody");
+  if (ledgerBody) {
+    const rawByCode = av2.raw_counts_by_code || {};
+    const truncByCode = av2.truncated_by_code || {};
+    const clByCode = Object.create(null);
+    const metaByCode = Object.create(null);
+    for (const cl of allIslands) {
+      const c = String(cl.code || "");
+      clByCode[c] = (clByCode[c] || 0) + 1;
+      if (!metaByCode[c]) metaByCode[c] = { sev: cl.severity, dom: cl.domain };
+    }
+    const entries = Object.entries(rawByCode);
+    if (!entries.length) {
+      ledgerBody.innerHTML = `<tr><td colspan="6" class="muted">Zero findings across all domains — clean audit.</td></tr>`;
+    } else {
+      ledgerBody.innerHTML = entries.map(([code, rawCnt]) => {
+        const m = metaByCode[code] || {
+          sev: ERROR_ISSUE_CODES.has(code) ? "ERROR" : (INFO_ISSUE_CODES.has(code) ? "INFO" : "WARNING"),
+          dom: "A2L_STRUCTURE",
+        };
+        const sc = m.sev === "ERROR" ? "p-alert" : (m.sev === "WARNING" ? "p-warn" : "p-dim");
+        const bCls = m.sev === "ERROR" ? "alert" : (m.sev === "WARNING" ? "warn" : "");
+        const capped = safeNonneg(truncByCode[code]);
+        return `<tr>` +
+          `<td><span class="pill ${sc}">${esc(m.sev)}</span></td>` +
+          `<td class="mono muted">${esc(m.dom)}</td>` +
+          `<td><button type="button" class="sym-jump mono ${bCls}" data-lcode="${esc(code)}">${esc(code)}</button></td>` +
+          `<td class="mono">${safeNonneg(rawCnt)}</td>` +
+          `<td class="mono">${safeNonneg(clByCode[code])}</td>` +
+          `<td class="mono ${capped > 0 ? "muted" : ""}">${capped > 0 ? `${capped} omitted` : "0"}</td>` +
+          `</tr>`;
+      }).join("");
+      ledgerBody.querySelectorAll("button[data-lcode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.av2Code = btn.dataset.lcode;
+          state.av2Sev = "ALL";
+          state.av2Mode = "island";
+          state.av2Limit = 50;
+          renderAuditV2();
+        });
+      });
+    }
+  }
+
+  // 4) Split Workbench: Left Actionable Defect Stream + Right 3-Tab Forensic Inspector
+  const filtered = av2GetFilteredClusters(av2);
+  const streamMeta = document.getElementById("av2StreamMeta");
+  const streamList = document.getElementById("av2StreamList");
+  const pagerEl = document.getElementById("av2Pager");
+  const shown = filtered.slice(0, state.av2Limit);
+
+  if (streamMeta) {
+    const activeTags = [];
+    if (state.av2Gate !== "ALL") activeTags.push(`gate=${state.av2Gate}`);
+    if (state.av2Zone !== "ALL") activeTags.push(`zone=${state.av2Zone}`);
+    if (state.av2Code !== "ALL") activeTags.push(`code=${state.av2Code}`);
+    const tagTxt = activeTags.length ? ` · [${activeTags.join(", ")}]` : "";
+    streamMeta.textContent = `Showing 1..${shown.length} of ${filtered.length} cluster(s)${tagTxt}`;
+  }
+
+  if (!filtered.some((c) => c.cluster_id === state.av2SelectedId)) {
+    state.av2SelectedId = filtered.length ? filtered[0].cluster_id : null;
+  }
+
+  if (streamList) {
+    if (!shown.length) {
+      streamList.innerHTML = `<div class="muted" style="padding:14px">No actionable clusters match the active filters.</div>`;
+    } else {
+      streamList.innerHTML = shown.map((cl) => {
+        const sev = String(cl.severity || "INFO").toUpperCase();
+        const sc = sev === "ERROR" ? "p-alert" : (sev === "WARNING" ? "p-warn" : "p-dim");
+        const sel = cl.cluster_id === state.av2SelectedId ? "selected" : "";
+        const spanTxt = cl.addr_start !== null && cl.addr_start !== undefined
+          ? `${fmtHex(cl.addr_start)}${cl.addr_end && cl.addr_end > cl.addr_start ? ".." + fmtHex(cl.addr_end) : ""}`
+          : "(global)";
+        const tagBadge = cl.root_cause_tag && cl.root_cause_tag !== cl.code
+          ? `<span class="pill p-source">${esc(cl.root_cause_tag)}</span>`
+          : "";
+        return `<button type="button" class="av2-card c-${esc(sev)} ${sel}" data-cid="${esc(cl.cluster_id)}">` +
+          `<div class="av2-card-top"><span class="pill ${sc}">${esc(sev)}</span><span class="mono" style="font-size:11px;font-weight:700">${esc(cl.cluster_id)}</span><span class="mono muted" style="font-size:11px">${esc(cl.code)}</span>${tagBadge}</div>` +
+          `<div class="av2-card-hl">${esc(cl.headline)}</div>` +
+          `<div class="av2-card-meta mono"><span>${safeNonneg(cl.raw_finding_count)} raw row(s)</span><span>${esc(cl.domain)}</span><span>${esc(spanTxt)}</span></div>` +
+          `</button>`;
+      }).join("");
+      streamList.querySelectorAll("button[data-cid]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.av2SelectedId = btn.dataset.cid;
+          renderAuditV2();
+        });
+      });
+    }
+  }
+
+  if (pagerEl) {
+    if (shown.length < filtered.length) {
+      pagerEl.innerHTML = `<span class="muted mono">${filtered.length - shown.length} more cluster(s)</span>` +
+        `<div style="display:flex;gap:6px"><button type="button" class="btn" id="av2LoadMoreBtn">Load +50</button><button type="button" class="btn" id="av2ShowAllBtn">Show All (${filtered.length})</button></div>`;
+      const lm = document.getElementById("av2LoadMoreBtn");
+      const sa = document.getElementById("av2ShowAllBtn");
+      if (lm) lm.addEventListener("click", () => { state.av2Limit += 50; renderAuditV2(); });
+      if (sa) sa.addEventListener("click", () => { state.av2Limit = filtered.length; renderAuditV2(); });
+    } else {
+      pagerEl.innerHTML = `<span class="muted mono">${filtered.length ? `All ${filtered.length} cluster(s) displayed` : ""}</span>`;
+    }
+  }
+
+  // 5) Right 3-Tab Forensic Inspector
+  const inspHost = document.getElementById("av2Inspector");
+  if (!inspHost) return;
+  const selCl = filtered.find((c) => c.cluster_id === state.av2SelectedId) || null;
+  if (!selCl) {
+    inspHost.innerHTML = `<div class="muted" style="padding:16px">Select a cluster on the left to inspect forensics, underlying findings, and A2L metadata.</div>`;
+    return;
+  }
+
+  const symByName = Object.create(null);
+  for (const s of (Array.isArray(REPORT.symbols) ? REPORT.symbols : [])) {
+    if (s && s.name && !symByName[s.name]) symByName[s.name] = s;
+  }
+  const rlByName = Object.create(null);
+  for (const r of (Array.isArray(REPORT.record_layouts) ? REPORT.record_layouts : [])) {
+    if (r && r.name && !rlByName[r.name]) rlByName[r.name] = r;
+  }
+  const pSym = symByName[selCl.primary_symbol] || null;
+  const pRl = pSym && pSym.record_layout ? rlByName[pSym.record_layout] : (selCl.record_layout ? rlByName[selCl.record_layout] : null);
+
+  const sev = String(selCl.severity || "INFO").toUpperCase();
+  const sc = sev === "ERROR" ? "p-alert" : (sev === "WARNING" ? "p-warn" : "p-dim");
+  const tabHtml = `<div class="av2-insp-tabs">` +
+    `<button type="button" class="chip ${state.av2InspTab === "forensics" ? "active" : ""}" data-itab="forensics">1. Forensics &amp; Geometry</button>` +
+    `<button type="button" class="chip ${state.av2InspTab === "raw" ? "active" : ""}" data-itab="raw">2. Underlying Findings (${(selCl.sample_findings || []).length}/${safeNonneg(selCl.raw_finding_count)})</button>` +
+    `<button type="button" class="chip ${state.av2InspTab === "meta" ? "active" : ""}" data-itab="meta">3. A2L Symbol &amp; Layout</button>` +
+    `</div>`;
+
+  let bodyHtml = "";
+  if (state.av2InspTab === "forensics") {
+    const hints = Array.isArray(selCl.forensics_summary) ? selCl.forensics_summary : [];
+    const proofsHtml = hints.map((h) => {
+      const isS19 = String(h).includes("S19 PROVES") || String(h).includes("EXACT ");
+      return `<div class="av2-proof ${isS19 ? "" : "p-info-box"} mono">${esc(h)}</div>`;
+    }).join("");
+
+    // Flash geometry bar for partial overlaps when primary + peer symbols are available
+    let geomHtml = "";
+    const aff = Array.isArray(selCl.affected_symbols) ? selCl.affected_symbols : [];
+    if (selCl.code === "ADDR_OVERLAP_PARTIAL" && aff.length >= 2) {
+      const resolvedSyms = aff
+        .map((n) => symByName[n])
+        .filter((s) => s && s.address !== null && s.address !== undefined && s.length > 0)
+        .sort((a, b) => Number(a.address) - Number(b.address));
+      if (resolvedSyms.length >= 2) {
+        const s0 = resolvedSyms[0];
+        const s1 = resolvedSyms[1];
+        const gap = Math.max(0, Number(s1.address) - Number(s0.address));
+        const a2lLen = Number(s0.length);
+        const overrun = Math.max(0, (Number(s0.address) + a2lLen) - Number(s1.address));
+        if (a2lLen > 0 && overrun > 0) {
+          const okPct = Math.max(0, Math.min(100, Math.round((gap / a2lLen) * 100)));
+          const ovPct = 100 - okPct;
+          geomHtml = `<div class="av2-geom">` +
+            `<div class="mono" style="font-size:11.5px;font-weight:700">Flash Geometry: ${esc(s0.name)} (${a2lLen} B) vs ${esc(s1.name)} @ ${fmtHex(s1.address)}</div>` +
+            `<div class="av2-geom-track"><div class="av2-geom-ok" style="width:${okPct}%"></div><div class="av2-geom-ov" style="width:${ovPct}%"></div></div>` +
+            `<div class="mono muted" style="font-size:11px">Linker gap: ${gap} B (${okPct}%) · Overrun: ${overrun} B (${ovPct}%)</div>` +
+            `</div>`;
+        }
+      }
+    }
+
+    const affHtml = aff.length
+      ? `<div style="margin-top:10px"><div class="muted" style="font-size:11.5px;margin-bottom:5px">Affected Symbols (${aff.length})</div><div style="display:flex;flex-wrap:wrap;gap:5px">` +
+        aff.map((nm) => symByName[nm]
+          ? `<button type="button" class="sym-jump mono" data-jump="${esc(nm)}">${esc(nm)}</button>`
+          : `<span class="pill p-dim mono">${esc(nm)}</span>`
+        ).join("") + `</div></div>`
+      : "";
+
+    bodyHtml = `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px">` +
+      `<span class="pill ${sc}">${esc(sev)}</span><span class="mono" style="font-weight:700">${esc(selCl.cluster_id)}</span>` +
+      `<span class="pill p-dim mono">${esc(selCl.domain)}</span><span class="pill p-source mono">${esc(selCl.root_cause_tag || selCl.code)}</span></div>` +
+      `<div style="font-weight:700;font-size:13.5px;margin-bottom:6px">${esc(selCl.headline)}</div>` +
+      `<div class="mono muted" style="font-size:11.5px;margin-bottom:8px">Exact raw findings: ${safeNonneg(selCl.raw_finding_count)} · Primary: ${esc(selCl.primary_symbol || "—")} · Layout: ${esc(selCl.record_layout || "—")}</div>` +
+      geomHtml + proofsHtml +
+      `<div class="av2-action"><strong>Recommended Action:</strong> ${esc(av2RecommendedAction(selCl.code, selCl.root_cause_tag))}</div>` +
+      affHtml;
+  } else if (state.av2InspTab === "raw") {
+    const samples = Array.isArray(selCl.sample_findings) ? selCl.sample_findings : [];
+    if (!samples.length) {
+      bodyHtml = `<div class="muted">No sample raw finding rows captured (aggregate cluster representing ${safeNonneg(selCl.raw_finding_count)} exact row(s)).</div>`;
+    } else {
+      bodyHtml = `<div style="overflow-x:auto"><table><thead><tr><th>Sev</th><th>Code</th><th>Symbol</th><th>Addr</th><th>Line</th><th>Message</th></tr></thead><tbody>` +
+        samples.map((sf) => `<tr><td><span class="pill ${sf.severity === "ERROR" ? "p-alert" : (sf.severity === "WARNING" ? "p-warn" : "p-dim")}">${esc(sf.severity)}</span></td>` +
+          `<td class="mono">${esc(sf.code)}</td><td class="mono">${esc(sf.symbol || "—")}</td>` +
+          `<td class="mono muted">${fmtHex(sf.address)}</td><td class="mono muted">${sf.line ? esc(sf.line) : "—"}</td>` +
+          `<td>${esc(sf.message)}</td></tr>`).join("") +
+        `</tbody></table></div>`;
+      if (safeNonneg(selCl.raw_finding_count) > samples.length) {
+        bodyHtml += `<div class="muted mono" style="font-size:11px;margin-top:6px">Showing ${samples.length} sample row(s) of ${safeNonneg(selCl.raw_finding_count)} exact findings in this cluster.</div>`;
+      }
+    }
+  } else {
+    if (!pSym && !pRl) {
+      bodyHtml = `<div class="muted">No A2L symbol or RECORD_LAYOUT metadata bound to this cluster (global/firmware/file-level finding).</div>`;
+    } else {
+      let metaParts = "";
+      if (pSym) {
+        const fwv = getFwValue(pSym._origIdx, pSym.name);
+        const fwRow = fwv ? `<tr><th>Firmware Value</th><td class="mono">${esc(fwv.display_value || fwv.status)} (${esc(fwv.raw_hex || "—")})</td></tr>` : "";
+        metaParts += `<table><tbody>` +
+          `<tr><th>Symbol</th><td class="mono">${esc(pSym.name)} (${esc(pSym.section)} / ${esc(pSym.kind)})</td></tr>` +
+          `<tr><th>Address &amp; Size</th><td class="mono">${fmtHex(pSym.address)} · ${pSym.length ? esc(pSym.length) + " B" : "unknown"} · ${esc(pSym.segment_name || "(unmapped)")}</td></tr>` +
+          `<tr><th>Datatype &amp; Endian</th><td class="mono">${esc(pSym.datatype || "—")} · ${esc(pSym.endian || "—")} · ${esc(pSym.access || "—")}</td></tr>` +
+          `<tr><th>Limits &amp; Compu</th><td class="mono">[${esc(pSym.lower_limit || "—")} .. ${esc(pSym.upper_limit || "—")}] · ${esc(pSym.compu_method || "—")}</td></tr>` +
+          `<tr><th>Axes</th><td class="mono">${(pSym.axes && pSym.axes.length) ? esc(pSym.axes.join(" | ")) : "—"}</td></tr>` +
+          fwRow +
+          `</tbody></table>`;
+        if (pSym.raw_snippet) {
+          metaParts += `<div class="muted" style="font-size:11px;margin:8px 0 4px">Raw A2L Block</div><pre class="code-box mono" style="font-size:11px;max-height:180px;overflow:auto">${esc(pSym.raw_snippet)}</pre>`;
+        }
+      }
+      if (pRl) {
+        metaParts += `<div class="muted" style="font-size:11px;margin:8px 0 4px">RECORD_LAYOUT: ${esc(pRl.name)}</div>` +
+          `<pre class="code-box mono" style="font-size:11px;max-height:140px;overflow:auto">${esc((pRl.fields || []).join("\n") || pRl.deposit_summary || "")}</pre>`;
+      }
+      bodyHtml = metaParts;
+    }
+  }
+
+  inspHost.innerHTML = tabHtml + bodyHtml;
+  inspHost.querySelectorAll("button[data-itab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.av2InspTab = btn.dataset.itab;
+      renderAuditV2();
+    });
+  });
+  inspHost.querySelectorAll("button[data-jump]").forEach((btn) => {
+    btn.addEventListener("click", () => jumpToSymbol(btn.dataset.jump));
   });
 }
 
@@ -2214,6 +3052,112 @@ function init() {
     downloadBlob(safeBaseName + "_report.json", "application/json;charset=utf-8", JSON.stringify(REPORT, null, 2));
   });
 
+  const bindClick = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("click", fn);
+  };
+  bindClick("av2ModeIsland", () => { state.av2Mode = "island"; state.av2Limit = 50; renderAuditV2(); });
+  bindClick("av2ModePattern", () => { state.av2Mode = "pattern"; state.av2Limit = 50; renderAuditV2(); });
+  bindClick("av2ModeLedger", () => { state.av2Mode = "ledger"; renderAuditV2(); });
+  bindClick("av2ModeRaw", () => { state.av2Mode = "raw"; renderAuditV2(); });
+  bindClick("av2SevErr", () => { state.av2Sev = "ERROR"; state.av2Limit = 50; renderAuditV2(); });
+  bindClick("av2SevEw", () => { state.av2Sev = "EW"; state.av2Limit = 50; renderAuditV2(); });
+  bindClick("av2SevAll", () => { state.av2Sev = "ALL"; state.av2Limit = 50; renderAuditV2(); });
+  bindClick("av2ClearFilters", () => {
+    state.av2Gate = "ALL";
+    state.av2Zone = "ALL";
+    state.av2Code = "ALL";
+    state.av2Sev = "EW";
+    state.av2Query = "";
+    state.av2Limit = 50;
+    const sEl = document.getElementById("av2Search");
+    if (sEl) sEl.value = "";
+    renderAuditV2();
+  });
+  const av2SearchEl = document.getElementById("av2Search");
+  if (av2SearchEl) {
+    av2SearchEl.addEventListener("input", (e) => {
+      state.av2Query = e.target.value;
+      state.av2Limit = 50;
+      renderAuditV2();
+    });
+  }
+  bindClick("exportAuditCsvBtn", () => {
+    const av2 = REPORT.audit_summary;
+    const clusters = av2 ? av2GetFilteredClusters(av2) : [];
+    downloadBlob(safeBaseName + "_audit_clusters.csv", "text/csv;charset=utf-8", buildAuditClustersCsv(clusters));
+  });
+
+  // Guided Triage controls: 33-Rule Coverage Matrix filter + Quick Guide filter/search/deploy + #rule-XXX auto-deploy
+  const gtCovRows = Array.from(document.querySelectorAll("#gtCovTable tbody tr"));
+  function applyGtCov(mode) {
+    gtCovRows.forEach((tr) => {
+      const hit = tr.getAttribute("data-hit") === "1";
+      tr.style.display = (mode === "all" || (mode === "triggered" && hit) || (mode === "passed" && !hit)) ? "" : "none";
+    });
+  }
+  if (gtCovRows.length) {
+    applyGtCov("triggered");
+    document.querySelectorAll("#gtCovFilters button[data-cov]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#gtCovFilters button[data-cov]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        applyGtCov(btn.getAttribute("data-cov"));
+      });
+    });
+  }
+  let gtTier = "ALL";
+  let gtAllOpen = false;
+  const gtSearch = document.getElementById("gtGuideSearch");
+  const gtDeployBtn = document.getElementById("gtDeployAllBtn");
+  const gtQrItems = Array.from(document.querySelectorAll("#gtQrList details.gt-qr-item"));
+  function applyGtGuide() {
+    const q = gtSearch ? String(gtSearch.value || "").trim().toLowerCase() : "";
+    gtQrItems.forEach((item) => {
+      const okT = gtTier === "ALL" || item.getAttribute("data-tier") === gtTier;
+      const okQ = !q || String(item.getAttribute("data-search") || "").includes(q);
+      item.style.display = (okT && okQ) ? "" : "none";
+    });
+  }
+  document.querySelectorAll("#gtGuideFilters button[data-gtier]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#gtGuideFilters button[data-gtier]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      gtTier = btn.getAttribute("data-gtier") || "ALL";
+      applyGtGuide();
+    });
+  });
+  if (gtSearch) gtSearch.addEventListener("input", applyGtGuide);
+  if (gtDeployBtn) {
+    gtDeployBtn.addEventListener("click", () => {
+      gtAllOpen = !gtAllOpen;
+      gtQrItems.forEach((it) => { if (it.style.display !== "none") it.open = gtAllOpen; });
+      gtDeployBtn.textContent = gtAllOpen ? "Collapse All" : "Deploy All Details";
+    });
+  }
+  function gtAutoDeployRule(hashStr) {
+    if (!hashStr || !hashStr.startsWith("#rule-")) return;
+    gtTier = "ALL";
+    if (gtSearch) gtSearch.value = "";
+    document.querySelectorAll("#gtGuideFilters button[data-gtier]").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-gtier") === "ALL");
+    });
+    applyGtGuide();
+    const target = document.getElementById(hashStr.slice(1));
+    if (target && target.tagName === "DETAILS") target.open = true;
+  }
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("hashchange", () => {
+      if (typeof location !== "undefined") gtAutoDeployRule(location.hash);
+    });
+  }
+  document.querySelectorAll('a[href^="#rule-"]').forEach((a) => {
+    a.addEventListener("click", () => gtAutoDeployRule(a.getAttribute("href")));
+  });
+  if (typeof location !== "undefined" && location.hash && location.hash.startsWith("#rule-")) {
+    gtAutoDeployRule(location.hash);
+  }
+
   renderSegments();
   renderSymbols();
   renderHierarchy();
@@ -2224,6 +3168,423 @@ function init() {
 }
 init();
 """
+
+
+def _fmt_hex_addr(addr: Any) -> str:
+    if isinstance(addr, int) and not isinstance(addr, bool):
+        return f"0x{addr:08X}"
+    return "—"
+
+
+def _gt_rule_badge(rule_id: str) -> str:
+    r = RULE_BY_ID.get(rule_id) or RULE_BY_ID["STR-007"]
+    cls = r.criticality.lower()
+    return (
+        f'<a class="gt-rule-badge {cls} mono" href="#rule-{_esc(r.rule_id)}" '
+        f'title="{_esc(r.title)} — click to deploy details">'
+        f'<span class="gt-rb-t">{_esc(r.criticality)}</span>'
+        f'<span class="gt-rb-i">{_esc(r.rule_id)}</span></a>'
+    )
+
+
+def _render_guided_triage_sections(
+    report: A2LReport,
+    payload: Mapping[str, Any],
+) -> tuple[str, str]:
+    """Render Step 1 (top-of-report Decision Banner) and Steps 2-4 (Side-by-Side VS
+    Action Queue + Delimited Memory Blocks + 33-Rule Coverage Matrix + Compact Quick Guide)."""
+    av2 = payload.get("audit_summary")
+    if not isinstance(av2, Mapping):
+        return "", ""
+
+    cov = build_rule_coverage(
+        av2.get("raw_counts_by_code"),
+        av2.get("truncated_by_code"),
+    )
+    tier_counts = cov["criticality_counts"]
+    rule_counts = cov["rule_counts"]
+
+    islands = list(_safe_seq(av2.get("island_clusters")))
+    symbols = list(_safe_seq(payload.get("symbols")))
+    segments = list(_safe_seq(payload.get("segments")))
+    sym_by_name: dict[str, Mapping[str, Any]] = {}
+    for s in symbols:
+        if isinstance(s, Mapping) and s.get("name") and str(s["name"]) not in sym_by_name:
+            sym_by_name[str(s["name"])] = s
+
+    p0_cl: list[Mapping[str, Any]] = []
+    p1_cl: list[Mapping[str, Any]] = []
+    p2_cl: list[Mapping[str, Any]] = []
+    p3_cl: list[Mapping[str, Any]] = []
+    for cl in islands:
+        if not isinstance(cl, Mapping):
+            continue
+        tier = str(cl.get("criticality") or resolve_rule(str(cl.get("code", "")), str(cl.get("severity", ""))).criticality)
+        if tier == "P0":
+            p0_cl.append(cl)
+        elif tier == "P1":
+            p1_cl.append(cl)
+        elif tier == "P2":
+            p2_cl.append(cl)
+        else:
+            p3_cl.append(cl)
+
+    verdict = str(av2.get("overall_verdict") or "PASS").upper()
+    if verdict not in ("BLOCK", "WARN", "PASS"):
+        verdict = "PASS"
+    stamp_txt = (
+        "DO NOT FLASH · BLOCKED"
+        if verdict == "BLOCK"
+        else ("REVIEW REQUIRED" if verdict == "WARN" else "READY · ALL CHECKS PASSED")
+    )
+    hero_title = (
+        f"{len(p0_cl)} Release Blocker(s) (P0) Must Be Fixed Before Flashing"
+        if p0_cl
+        else (
+            f"0 Blockers · {len(p1_cl) + len(p2_cl)} Warning(s) to Review"
+            if (p1_cl or p2_cl)
+            else "All 33 Verification Rules Clean — Ready for Release"
+        )
+    )
+    p3_raw = tier_counts["P3"]
+    hero_sub = (
+        f"Prioritized into P0/P1/P2 root-cause cards with side-by-side VS comparisons and delimited memory blocks. "
+        + (f"{p3_raw:,} benign P3 notices (aliases/subviews) rolled up out of your action queue." if p3_raw else "Zero P3 informational notices.")
+    )
+
+    step1_html = (
+        '    <!-- Guided Triage Step 1: Decision First -->\n'
+        '    <section id="sec-triage" class="block">\n'
+        '      <div class="sec-head">\n'
+        '        <h2>Guided Triage · Step 1: Release Decision &amp; Criticality Map</h2>\n'
+        '        <span class="muted">Click any tier card to jump to Step 2 · Click any <code>P0 · OVL-001</code> tag to deploy its Quick Guide</span>\n'
+        '      </div>\n'
+        f'      <div class="gt-hero h-{verdict}">\n'
+        '        <div class="gt-hero-top">\n'
+        '          <div>\n'
+        f'            <div class="gt-stamp s-{verdict} mono">{stamp_txt}</div>\n'
+        f'            <div style="font-size:18px;font-weight:800;margin-bottom:4px">{_esc(hero_title)}</div>\n'
+        f'            <div class="muted" style="font-size:12.5px">{_esc(hero_sub)}</div>\n'
+        '          </div>\n'
+        '          <div style="display:flex;gap:6px;flex-wrap:wrap">\n'
+        '            <a class="btn" href="#gt-step2">2. Action Queue</a>\n'
+        '            <a class="btn" href="#gt-step3">3. 33-Rule Matrix</a>\n'
+        '            <a class="btn" href="#gt-step4">4. Quick Guide</a>\n'
+        '          </div>\n'
+        '        </div>\n'
+        '        <div class="gt-tier-grid">\n'
+        f'          <a class="gt-tier-card p0" href="#gt-p0"><div class="gt-tc-k mono">P0 · Blocker</div><div class="gt-tc-v mono">{len(p0_cl)}</div><div class="gt-tc-d">{tier_counts["P0"]:,} raw hit(s) · Fix immediately</div></a>\n'
+        f'          <a class="gt-tier-card p1" href="#gt-p1"><div class="gt-tc-k mono">P1 · High</div><div class="gt-tc-v mono">{len(p1_cl)}</div><div class="gt-tc-d">{tier_counts["P1"]:,} raw hit(s) · Verify or waive</div></a>\n'
+        f'          <a class="gt-tier-card p2" href="#gt-p2"><div class="gt-tc-k mono">P2 · Medium</div><div class="gt-tc-v mono">{len(p2_cl)}</div><div class="gt-tc-d">{tier_counts["P2"]:,} raw hit(s) · A2L hygiene</div></a>\n'
+        f'          <a class="gt-tier-card p3" href="#gt-p3"><div class="gt-tc-k mono">P3 · Info (Rolled Up)</div><div class="gt-tc-v mono">{p3_raw:,}</div><div class="gt-tc-d">Benign aliases/subviews · 0 flash risk</div></a>\n'
+        '        </div>\n'
+        '        <div class="gt-guarantee">\n'
+        f'          <div><strong>Completeness Guarantee:</strong> Checked <strong>{cov["total_rules"]} rules</strong> across 5 domains &rarr; '
+        f'<span class="pill p-ready">{cov["passed_rules"]} Passed (0 hits)</span> '
+        f'<span class="pill {"p-alert" if cov["triggered_rules"] else "p-ready"}">{cov["triggered_rules"]} Triggered</span></div>\n'
+        '          <a href="#gt-step3">Verify full 33-rule matrix &rarr;</a>\n'
+        '        </div>\n'
+        '      </div>\n'
+        '    </section>\n\n'
+    )
+
+    def _render_card(cl: Mapping[str, Any], tier_cls: str, *, open_default: bool) -> str:
+        code = str(cl.get("code") or "")
+        rule = resolve_rule(code, str(cl.get("severity") or ""))
+        cid = str(cl.get("cluster_id") or "")
+        headline = str(cl.get("headline") or code)
+        tag = str(cl.get("root_cause_tag") or "")
+        proof_pill = (
+            f'<span class="gt-proof-pill mono">{_esc(tag)}</span>'
+            if tag and tag != code
+            else ""
+        )
+        addr_s = cl.get("addr_start")
+        addr_e = cl.get("addr_end")
+        span_txt = (
+            f"{_fmt_hex_addr(addr_s)}..{_fmt_hex_addr(addr_e)}"
+            if isinstance(addr_s, int) and isinstance(addr_e, int) and addr_e > addr_s
+            else (_fmt_hex_addr(addr_s) if isinstance(addr_s, int) else "(Global)")
+        )
+        aff = [str(n) for n in _safe_seq(cl.get("affected_symbols")) if n]
+        hints = [str(h) for h in _safe_seq(cl.get("forensics_summary")) if h]
+        samples = [sf for sf in _safe_seq(cl.get("sample_findings")) if isinstance(sf, Mapping)]
+
+        # Build Side-by-Side VS Panel + Delimited Memory Region Diagram (for overlaps & partial OOR)
+        p_sym_name = str(cl.get("primary_symbol") or (aff[0] if aff else ""))
+        s0 = sym_by_name.get(p_sym_name)
+        peer_sym = None
+        if len(aff) >= 2:
+            resolved = [
+                sym_by_name[n]
+                for n in aff
+                if n in sym_by_name and isinstance(sym_by_name[n].get("address"), int)
+            ]
+            resolved.sort(key=lambda x: int(x["address"]))
+            if len(resolved) >= 2:
+                s0, peer_sym = resolved[0], resolved[1]
+
+        vs_html = ""
+        mem_html = ""
+        if s0 is not None and peer_sym is not None and isinstance(s0.get("address"), int) and isinstance(peer_sym.get("address"), int):
+            a0 = int(s0["address"])
+            l0 = _safe_nonneg_int(s0.get("length"))
+            a1 = int(peer_sym["address"])
+            l1 = _safe_nonneg_int(peer_sym.get("length"))
+            gap = max(0, a1 - a0)
+            ov = max(0, (a0 + l0) - a1) if l0 > 0 else 0
+            delta_lbl = f"+{ov:,} B OVERLAP" if ov > 0 else "COLLISION"
+            left_rows = [
+                ("Range", f"{_fmt_hex_addr(a0)}..{_fmt_hex_addr(a0 + l0)}", True),
+                ("Declared Size", f"{l0:,} B" if l0 else "unknown", True),
+                ("Datatype / Layout", f"{s0.get('datatype') or '—'} · {s0.get('record_layout') or '—'}", False),
+            ]
+            right_rows = [
+                ("Peer Range", f"{_fmt_hex_addr(a1)}..{_fmt_hex_addr(a1 + l1)}", True),
+                ("Linker Gap", f"{gap:,} B (0x{gap:X})", True),
+                ("Proof / Evidence", hints[0] if hints else f"{peer_sym.get('datatype') or '—'} · {peer_sym.get('record_layout') or '—'}", bool(hints)),
+            ]
+            vs_html = _build_vs_html(
+                "Symbol A · Declared (A2L)", str(s0.get("name") or p_sym_name), left_rows,
+                "Symbol B · Adjacent Peer / Live S19", str(peer_sym.get("name") or ""), right_rows,
+                delta_lbl, tier_cls,
+            )
+            if l0 > 0 and ov > 0:
+                total = max(l0, gap + max(l1, 1), 1)
+                a_end_pct = min(100.0, (l0 / total) * 100.0)
+                b_start_pct = min(94.0, max(6.0, (gap / total) * 100.0)) if gap > 0 else 0.0
+                ov_end_pct = min(100.0, max(b_start_pct + 4.0, (min(a0 + l0, a1 + max(l1, 1)) - a0) / total * 100.0))
+                b_end_pct = min(100.0, max(ov_end_pct, ((gap + max(l1, 1)) / total) * 100.0))
+                a_clean_w = max(0.0, b_start_pct)
+                a_ov_w = max(4.0, a_end_pct - b_start_pct)
+                b_ov_w = max(4.0, ov_end_pct - b_start_pct)
+                b_clean_w = max(0.0, b_end_pct - ov_end_pct)
+                ticks = [
+                    (0.0, _fmt_hex_addr(a0), "A start", "tl", False),
+                    (b_start_pct, _fmt_hex_addr(a1), f"B start (gap {gap:,} B)", "trp", True),
+                    (ov_end_pct, _fmt_hex_addr(min(a0 + l0, a1 + max(l1, 1))), f"Overlap {ov:,} B", "tlp", True),
+                    (100.0, _fmt_hex_addr(max(a0 + l0, a1 + l1)), "Span end", "tr", False),
+                ]
+                mem_html = _build_mem_blocks_html(
+                    f"Memory Region Blocks — {s0.get('segment_name') or '(unmapped)'}",
+                    ticks,
+                    [
+                        ("Symbol A (A2L)", [(0.0, a_clean_w, "a", f"{s0.get('name')} ({gap:,} B)"), (b_start_pct, a_ov_w, "ov", f"+{ov:,} B")]),
+                        ("Symbol B (Peer)", [(b_start_pct, b_ov_w, "ov", f"{ov:,} B hit"), (ov_end_pct, b_clean_w, "b", f"{peer_sym.get('name')}")]),
+                    ],
+                )
+        else:
+            left_rows = [
+                ("Symbol / Target", p_sym_name or "Global", False),
+                ("Location", f"{span_txt} · {(s0.get('segment_name') if s0 else '(global)') or '(unmapped)'}", False),
+                ("Declared", f"{s0.get('datatype') or '—'} · {s0.get('record_layout') or '—'}" if s0 else rule.title, False),
+            ]
+            right_rows = [
+                ("Rule / Code", f"{rule.rule_id} ({code})", True),
+                ("Observed", hints[0] if hints else (str(samples[0].get("message", "")) if samples else headline), True),
+                ("Exact Raw Hits", f"{_safe_nonneg_int(cl.get('raw_finding_count', 1)):,}", False),
+            ]
+            vs_html = _build_vs_html(
+                "Declared / Expected", p_sym_name or rule.domain, left_rows,
+                "Observed / Audit Finding", tag or code, right_rows,
+                f"{rule.criticality} · {rule.rule_id}", tier_cls,
+            )
+
+        raw_rows = "".join(
+            f'<tr><td class="mono">{_esc(sf.get("severity"))}</td><td class="mono">{_esc(sf.get("code"))}</td>'
+            f'<td class="mono">{_esc(sf.get("symbol") or "—")}</td><td class="mono muted">{_fmt_hex_addr(sf.get("address"))}</td>'
+            f'<td>{_esc(sf.get("message"))}</td></tr>'
+            for sf in samples
+        )
+        raw_drawer = (
+            '<details class="sub-drawer" style="background:var(--panel);border:1px solid var(--border);border-radius:6px">'
+            f'<summary style="cursor:pointer;padding:6px 10px;font-size:11.5px;color:var(--gt-blue)" class="mono">Raw findings ({len(samples)} of {_safe_nonneg_int(cl.get("raw_finding_count", len(samples)))})</summary>'
+            '<div style="padding:8px 10px;overflow-x:auto"><table><thead><tr><th>Sev</th><th>Code</th><th>Symbol</th><th>Addr</th><th>Message</th></tr></thead>'
+            f'<tbody>{raw_rows or "<tr><td colspan=5 class=muted>Aggregated cluster.</td></tr>"}</tbody></table></div></details>'
+        )
+        open_attr = " open" if open_default else ""
+        return (
+            f'<details class="gt-card {tier_cls}" id="gt-cl-{_esc(cid)}"{open_attr}>'
+            '<summary>'
+            '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;flex:1 1 380px">'
+            f'{_gt_rule_badge(rule.rule_id)}'
+            f'<strong style="font-size:13px">{_esc(headline)}</strong>'
+            '</div>'
+            '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px">'
+            f'{proof_pill}<span class="mono muted" style="font-size:11px">{_esc(span_txt)}</span>'
+            '</div>'
+            '</summary>'
+            '<div class="gt-card-body">'
+            f'{vs_html}{mem_html}'
+            f'<div class="gt-fix"><strong>Recommended Fix:</strong> {_esc(rule.action)}</div>'
+            f'{raw_drawer}'
+            '</div></details>'
+        )
+
+    p0_cards = "".join(_render_card(c, "p0", open_default=True) for c in p0_cl[:40])
+    p1_cards = "".join(_render_card(c, "p1", open_default=False) for c in p1_cl[:40])
+    p2_cards = "".join(_render_card(c, "p2", open_default=False) for c in p2_cl[:40])
+
+    # Step 3: Complete 33-Rule Coverage Matrix
+    tier_ord = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+    cov_rows: list[str] = []
+    for r in sorted(RULE_CATALOG, key=lambda x: (tier_ord[x.criticality], x.rule_id)):
+        rc = rule_counts[r.rule_id]
+        hit = rc["raw"] > 0
+        st_cls = "p-alert" if (hit and r.criticality == "P0") else ("p-warn" if (hit and r.criticality in ("P1", "P2")) else ("p-dim" if hit else "p-ready"))
+        st_lbl = "BLOCK" if (hit and r.criticality == "P0") else ("REVIEW" if (hit and r.criticality in ("P1", "P2")) else ("INFO" if hit else "PASS"))
+        cov_rows.append(
+            f'<tr data-hit="{"1" if hit else "0"}" style="{"opacity:0.72" if not hit else ""}">'
+            f'<td>{_gt_rule_badge(r.rule_id)}</td>'
+            f'<td><strong>{_esc(r.title)}</strong></td>'
+            f'<td class="mono muted">{_esc(r.domain)}</td>'
+            f'<td><span class="pill {st_cls}">{st_lbl}</span></td>'
+            f'<td class="mono">{rc["raw"]:,}</td>'
+            f'<td class="mono">{rc["emitted"]:,}</td>'
+            f'<td class="mono">{rc["truncated"]:,}</td>'
+            '</tr>'
+        )
+
+    # Step 4: Compact Quick Guide + Deploy button
+    qk_html = "".join(
+        f'<div class="gt-qk {t.lower()}"><div class="mono" style="font-weight:800">{_esc(CRITICALITY_META[t]["label"])}</div>'
+        f'<div class="muted">{_esc(CRITICALITY_META[t]["short"])}</div></div>'
+        for t in CRITICALITY_ORDER
+    )
+    qr_items: list[str] = []
+    for r in sorted(RULE_CATALOG, key=lambda x: (tier_ord[x.criticality], x.rule_id)):
+        rc = rule_counts[r.rule_id]
+        cls = r.criticality.lower()
+        hit_pill = (
+            f'<span class="pill {"p-alert" if r.criticality == "P0" else ("p-warn" if r.criticality in ("P1", "P2") else "p-dim")}">{rc["raw"]:,} hit</span>'
+            if rc["raw"] > 0
+            else '<span class="pill p-ready">PASS</span>'
+        )
+        skey = f"{r.rule_id} {' '.join(r.codes)} {r.title} {r.domain} {r.quick} {r.meaning}".lower()
+        qr_items.append(
+            f'<details class="gt-qr-item" id="rule-{_esc(r.rule_id)}" data-tier="{_esc(r.criticality)}" data-search="{_esc(skey)}">'
+            '<summary>'
+            '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 380px">'
+            f'<span class="gt-rule-static {cls} mono"><span class="gt-rb-t">{_esc(r.criticality)}</span><span class="gt-rb-i">{_esc(r.rule_id)}</span></span>'
+            f'<strong style="font-size:12.5px">{_esc(r.title)}</strong>'
+            f'<span class="muted" style="font-size:12px">{_esc(r.quick)}</span>'
+            '</div>'
+            f'<div style="display:flex;align-items:center;gap:7px">{hit_pill}<span class="gt-deploy-btn mono">Details &#9662;</span></div>'
+            '</summary>'
+            '<div class="gt-qr-detail">'
+            f'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:11.5px" class="muted">'
+            f'<span>Codes: <code class="mono">{_esc(", ".join(r.codes))}</code> · Domain: <code class="mono">{_esc(r.domain)}</code></span>'
+            '<a href="#gt-step2" class="mono">&uarr; Back to Action Queue</a></div>'
+            '<div class="gt-qr-grid">'
+            f'<div><div class="muted mono" style="font-size:10.5px;text-transform:uppercase">What it means</div><div>{_esc(r.meaning)}</div></div>'
+            f'<div><div class="muted mono" style="font-size:10.5px;text-transform:uppercase">ECU / Calibration Risk</div><div>{_esc(r.risk)}</div></div>'
+            f'<div><div class="muted mono" style="font-size:10.5px;text-transform:uppercase">How to Resolve</div><div>{_esc(r.action)}</div></div>'
+            '</div></div></details>'
+        )
+
+    steps234_html = (
+        '<div id="gtGuidedFlow">\n'
+        '  <div class="gt-step-hd" id="gt-step2"><h3>Step 2 · Prioritized Action Queue (Side-by-Side VS &amp; Delimited Memory Blocks)</h3>'
+        '  <span class="muted" style="font-size:12px">Left = Declared / Symbol A · Right = Adjacent Peer / Live S19</span></div>\n'
+        f'  <div id="gt-p0"><div class="gt-qbar p0"><strong>P0 — Release Blockers ({len(p0_cl)} root cause(s))</strong><span class="pill p-alert">FIX FIRST</span></div>'
+        f'  {p0_cards or "<div class=muted style=padding:8px>0 P0 blockers.</div>"}</div>\n'
+        f'  <div id="gt-p1"><div class="gt-qbar p1"><strong>P1 — High Priority Verification ({len(p1_cl)} item(s))</strong><span class="pill p-warn">REVIEW / WAIVE</span></div>'
+        f'  {p1_cards or "<div class=muted style=padding:8px>0 P1 warnings.</div>"}</div>\n'
+        f'  <div id="gt-p2"><div class="gt-qbar p2"><strong>P2 — Medium Hygiene ({len(p2_cl)} item(s))</strong><span class="pill p-dim">TRACK</span></div>'
+        f'  {p2_cards or "<div class=muted style=padding:8px>0 P2 hygiene notices.</div>"}</div>\n'
+        f'  <div id="gt-p3" class="gt-p3-rollup"><div><strong>P3 — Informational Notices Rolled Up ({p3_raw:,} exact occurrences across {len(p3_cl)} cluster(s))</strong>'
+        f'  <div class="muted" style="font-size:12px">Benign RAM aliases, mirrors, subviews, and 0x0 placeholders are rolled out of the action queue.</div></div>'
+        f'  <a class="btn" href="#rule-OVL-005">Deploy OVL-005 details &rarr;</a></div>\n'
+        '  <div class="gt-step-hd" id="gt-step3"><h3>Step 3 · Complete 33-Rule Coverage Matrix (Nothing Missed)</h3>'
+        f'  <span class="muted" style="font-size:12px">{cov["triggered_rules"]} triggered · {cov["passed_rules"]} passed with 0 hits</span></div>\n'
+        '  <div class="toolbar" id="gtCovFilters">'
+        f'    <button type="button" class="chip active" data-cov="triggered">Triggered ({cov["triggered_rules"]})</button>'
+        f'    <button type="button" class="chip" data-cov="all">All {cov["total_rules"]} Rules</button>'
+        f'    <button type="button" class="chip" data-cov="passed">Passed Only ({cov["passed_rules"]})</button>'
+        '  </div>\n'
+        '  <div style="overflow-x:auto;margin-bottom:14px"><table id="gtCovTable"><thead><tr>'
+        '    <th>Rule ID</th><th>Check Name</th><th>Domain</th><th>Verdict</th><th>Exact Raw</th><th>Emitted</th><th>Truncated</th>'
+        f'  </tr></thead><tbody>{"".join(cov_rows)}</tbody></table></div>\n'
+        '  <div class="gt-step-hd" id="gt-step4"><h3>Step 4 · Criticality Quick Guide &amp; Error Index (33 Rules)</h3>'
+        '  <span class="muted" style="font-size:12px">Click <code>Details &#9662;</code> on any rule (or any badge above) to deploy full guidance</span></div>\n'
+        f'  <div class="gt-qk-grid">{qk_html}</div>\n'
+        '  <div class="toolbar" id="gtGuideFilters">'
+        f'    <button type="button" class="chip active" data-gtier="ALL">All ({cov["total_rules"]})</button>'
+        '    <button type="button" class="chip" data-gtier="P0">P0</button>'
+        '    <button type="button" class="chip" data-gtier="P1">P1</button>'
+        '    <button type="button" class="chip" data-gtier="P2">P2</button>'
+        '    <button type="button" class="chip" data-gtier="P3">P3</button>'
+        '    <input id="gtGuideSearch" class="input-sm" type="search" placeholder="Search ID or keyword (OVL-001, NaN)…">'
+        '    <button type="button" class="btn" id="gtDeployAllBtn">Deploy All Details</button>'
+        '  </div>\n'
+        f'  <div class="gt-qr-list" id="gtQrList">{"".join(qr_items)}</div>\n'
+        '  <div class="gt-step-hd" style="margin-top:22px"><h3>Advanced Forensic Workbench (Full Search, Spatial Atlas &amp; CSV Export)</h3></div>\n'
+        '</div>\n'
+    )
+    return step1_html, steps234_html
+
+
+def _build_vs_html(
+    left_label: str,
+    left_title: str,
+    left_rows: list[tuple[str, str, bool]],
+    right_label: str,
+    right_title: str,
+    right_rows: list[tuple[str, str, bool]],
+    delta_badge: str,
+    tier_cls: str,
+) -> str:
+    def _mk_rows(rows: list[tuple[str, str, bool]]) -> str:
+        return "".join(
+            f'<div class="gt-vs-row"><span class="gt-vs-k">{_esc(k)}</span>'
+            f'<span class="gt-vs-v mono {f"hi-{tier_cls}" if hi else ""}">{_esc(v)}</span></div>'
+            for k, v, hi in rows
+        )
+
+    return (
+        '<div class="gt-vs-grid">'
+        f'<div class="gt-vs-col left"><div class="gt-vs-eye mono">{_esc(left_label)}</div>'
+        f'<div class="gt-vs-ttl mono">{_esc(left_title)}</div>{_mk_rows(left_rows)}</div>'
+        f'<div class="gt-vs-mid"><div class="gt-vs-orb mono">VS</div>'
+        f'<div class="gt-vs-delta {tier_cls} mono">{_esc(delta_badge)}</div></div>'
+        f'<div class="gt-vs-col right"><div class="gt-vs-eye mono">{_esc(right_label)}</div>'
+        f'<div class="gt-vs-ttl mono">{_esc(right_title)}</div>{_mk_rows(right_rows)}</div>'
+        '</div>'
+    )
+
+
+def _build_mem_blocks_html(
+    title: str,
+    ticks: list[tuple[float, str, str, str, bool]],
+    tracks: list[tuple[str, list[tuple[float, float, str, str]]]],
+) -> str:
+    fences = "".join(
+        f'<div class="gt-fence{" danger" if danger else ""}" style="left:{pct:.1f}%"></div>'
+        for pct, _a, _l, _al, danger in ticks
+    )
+    tick_els = "".join(
+        f'<div class="gt-tick {align}{" danger" if danger else ""} mono" style="left:{pct:.1f}%">'
+        f'<span>{_esc(addr)}</span><span style="font-size:9.5px;opacity:0.85">{_esc(lbl)}</span></div>'
+        for pct, addr, lbl, align, danger in ticks
+    )
+    track_html: list[str] = []
+    for name, blocks in tracks:
+        blks = "".join(
+            f'<div class="gt-mblk {cls} mono" style="left:{l:.1f}%;width:{max(w, 0.0):.1f}%" title="{_esc(txt)}"><span>{_esc(txt)}</span></div>'
+            for l, w, cls, txt in blocks
+            if w > 0.1
+        )
+        track_html.append(
+            f'<div class="gt-mem-row"><div class="gt-mem-lbl mono">{_esc(name)}</div>'
+            f'<div class="gt-canvas">{fences}{blks}</div></div>'
+        )
+    return (
+        '<div class="gt-mem">'
+        f'<div class="gt-mem-head mono"><span>{_esc(title)}</span>'
+        '<span class="muted">Blue: Symbol A · Green: Peer · Hatched Red: Collision</span></div>'
+        f'<div class="gt-mem-row"><div class="gt-mem-lbl mono">Boundary</div><div class="gt-mem-ruler">{tick_els}</div></div>'
+        f'{"".join(track_html)}</div>'
+    )
 
 
 def render_html_report(report: A2LReport) -> str:
@@ -2244,6 +3605,7 @@ def render_html_report(report: A2LReport) -> str:
     payload_json = _serialize_embedded_json(payload)
     fw_banner_html = _render_firmware_banner(fw_payload)
     fw_th_html = "              <th>FW Value</th>\n" if fw_payload is not None else ""
+    gt_step1_html, gt_steps234_html = _render_guided_triage_sections(report, payload)
 
     symbols = _safe_seq(getattr(report, "symbols", None))
     segments = _safe_seq(getattr(report, "segments", None))
@@ -2391,6 +3753,41 @@ def render_html_report(report: A2LReport) -> str:
         f"{_REPORT_JS_BODY}"
     )
 
+    audit_summary_obj = getattr(report, "audit_summary", None)
+    av2_verdict = (
+        str(getattr(audit_summary_obj, "overall_verdict", "PASS") or "PASS").upper()
+        if audit_summary_obj is not None
+        else ("BLOCK" if err_count > 0 else ("WARN" if warn_count > 0 else "PASS"))
+    )
+    if av2_verdict not in ("BLOCK", "WARN", "PASS"):
+        av2_verdict = "PASS"
+    av2_verdict_html = (
+        f'<span id="auditVerdict" class="av2-verdict av2-v-{av2_verdict}">{av2_verdict}</span>'
+    )
+    av2_gates_ssr = ""
+    if audit_summary_obj is not None:
+        gate_cards: list[str] = []
+        for g in _safe_seq(getattr(audit_summary_obj, "gates", None)):
+            g_dom = _esc(getattr(g, "domain", ""))
+            g_st = str(getattr(g, "status", "PASS") or "PASS").upper()
+            if g_st not in ("BLOCK", "WARN", "PASS"):
+                g_st = "PASS"
+            g_cls = "p-alert" if g_st == "BLOCK" else ("p-warn" if g_st == "WARN" else "p-ready")
+            ge = _safe_nonneg_int(getattr(g, "error_count", 0))
+            gw = _safe_nonneg_int(getattr(g, "warning_count", 0))
+            gi = _safe_nonneg_int(getattr(g, "info_count", 0))
+            gc = _safe_nonneg_int(getattr(g, "actionable_clusters", 0))
+            gate_cards.append(
+                f'<button type="button" class="av2-gate g-{g_st}" data-gate="{g_dom}">'
+                f'<div class="av2-gate-top"><span class="av2-gate-name mono">{g_dom}</span>'
+                f'<span class="pill {g_cls}">{g_st}</span></div>'
+                f'<div class="av2-gate-nums mono">E:{ge} W:{gw} I:{gi} · {gc} cl.</div>'
+                f"</button>"
+            )
+        av2_gates_ssr = "".join(gate_cards)
+    av2_root_cls = "av2-hidden" if audit_summary_obj is None else ""
+    av2_raw_cls = "av2-hidden" if audit_summary_obj is not None else ""
+
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en" data-theme="dark">\n'
@@ -2416,7 +3813,8 @@ def render_html_report(report: A2LReport) -> str:
         '<div class="shell">\n'
         '  <nav class="sidebar" aria-label="Report Sections">\n'
         '    <div class="toc-hdr">Report Sections</div>\n'
-        f'    <a class="toc-link active" href="#sec-overview"><span>1. Executive Overview</span><span class="toc-badge">{ver_esc}</span></a>\n'
+        f'    <a class="toc-link active" href="#sec-triage"><span>0. Guided Triage</span><span class="{audit_badge_cls}">{av2_verdict}</span></a>\n'
+        f'    <a class="toc-link" href="#sec-overview"><span>1. Executive Overview</span><span class="toc-badge">{ver_esc}</span></a>\n'
         f'    <a class="toc-link" href="#sec-memory"><span>2. Memory Map</span><span class="toc-badge">{len(segments)} seg</span></a>\n'
         f'    <a class="toc-link" href="#sec-symbols"><span>3. Symbol Explorer</span><span class="toc-badge">{len(symbols)}</span></a>\n'
         f'    <a class="toc-link" href="#sec-hierarchy"><span>4. Groups &amp; Functions</span><span class="toc-badge">{len(groups) + len(functions)}</span></a>\n'
@@ -2435,6 +3833,7 @@ def render_html_report(report: A2LReport) -> str:
         "    </div>\n"
         "  </nav>\n\n"
         '  <main class="main">\n'
+        f"{gt_step1_html}"
         "    <!-- §1 Executive Overview -->\n"
         '    <section id="sec-overview" class="block">\n'
         '      <div class="sec-head">\n'
@@ -2588,16 +3987,53 @@ def render_html_report(report: A2LReport) -> str:
         "    <!-- §8 Integrity Audit -->\n"
         '    <section id="sec-audit" class="block">\n'
         '      <div class="sec-head">\n'
-        "        <h2>§8 Integrity &amp; Hygiene Audit</h2>\n"
+        f"        <h2>§8 Integrity &amp; Hygiene Audit {av2_verdict_html}</h2>\n"
         f'        <span id="auditCount" class="muted mono">{finding_count} finding(s)</span>\n'
         "      </div>\n"
         f'      <div id="auditSummary" class="muted mono" style="font-size:12px;margin-bottom:10px">{audit_summary_esc}</div>\n'
-        '      <div class="toolbar" id="auditChips"></div>\n'
-        '      <div style="overflow-x:auto">\n'
-        "        <table>\n"
-        "          <thead><tr><th>Severity</th><th>Code</th><th>Symbol / Target</th><th>Address</th><th>Message</th></tr></thead>\n"
-        '          <tbody id="auditBody"></tbody>\n'
-        "        </table>\n"
+        f"{gt_steps234_html}"
+        f'      <div id="auditV2Root" class="{av2_root_cls}">\n'
+        f'        <div id="auditGatesStrip" class="av2-gates">{av2_gates_ssr}</div>\n'
+        '        <div id="auditAtlasBar" class="av2-atlas"></div>\n'
+        '        <div class="av2-ctrl">\n'
+        '          <div class="av2-seg" role="group" aria-label="Audit View Mode">\n'
+        '            <button type="button" id="av2ModeIsland" class="active">Actionable Islands</button>\n'
+        '            <button type="button" id="av2ModePattern">Pattern Buckets</button>\n'
+        '            <button type="button" id="av2ModeLedger">Code Ledger</button>\n'
+        '            <button type="button" id="av2ModeRaw">Raw Findings</button>\n'
+        "          </div>\n"
+        '          <div class="av2-seg" role="group" aria-label="Severity Filter">\n'
+        '            <button type="button" id="av2SevErr">ERROR</button>\n'
+        '            <button type="button" id="av2SevEw" class="active">E+W</button>\n'
+        '            <button type="button" id="av2SevAll">ALL</button>\n'
+        "          </div>\n"
+        '          <input id="av2Search" class="input-sm" type="search" placeholder="Filter symbol, code, layout, 0x…">\n'
+        '          <button type="button" class="btn" id="av2ClearFilters">Reset Filters</button>\n'
+        '          <button type="button" class="btn" id="exportAuditCsvBtn">Export Clusters CSV</button>\n'
+        "        </div>\n"
+        '        <div id="av2Workbench" class="av2-wb">\n'
+        '          <div class="av2-panel">\n'
+        '            <div class="av2-stream-head"><span id="av2StreamMeta" class="mono"></span></div>\n'
+        '            <div id="av2StreamList" class="av2-stream-list"></div>\n'
+        '            <div id="av2Pager" class="av2-pager"></div>\n'
+        "          </div>\n"
+        '          <div id="av2Inspector" class="av2-panel"></div>\n'
+        "        </div>\n"
+        '        <div id="av2LedgerWrap" class="av2-hidden" style="overflow-x:auto;margin-bottom:12px">\n'
+        "          <table>\n"
+        "            <thead><tr><th>Severity</th><th>Domain</th><th>Code (click to filter)</th><th>Exact Total</th><th>Islands</th><th>Capped Rows</th></tr></thead>\n"
+        '            <tbody id="av2LedgerBody"></tbody>\n'
+        "          </table>\n"
+        "        </div>\n"
+        "      </div>\n"
+        f'      <div id="auditRawWrap" class="{av2_raw_cls}">\n'
+        '        <div class="toolbar" id="auditChips"></div>\n'
+        '        <div style="overflow-x:auto">\n'
+        "          <table>\n"
+        "            <thead><tr><th>Severity</th><th>Code</th><th>Symbol / Target</th><th>Address</th><th>Message</th></tr></thead>\n"
+        '            <tbody id="auditBody"></tbody>\n'
+        "          </table>\n"
+        "        </div>\n"
         "      </div>\n"
         "    </section>\n"
         "  </main>\n"

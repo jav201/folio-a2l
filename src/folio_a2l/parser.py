@@ -3230,6 +3230,7 @@ def extract_symbols(
                     "display_identifier": display_identifier,
                     "description": description,
                     "axes": tuple(axes_summaries),
+                    "axis_descr_count": len(axis_entries),
                     "axis_compu_refs": tuple(axis_compu_refs),
                     "axis_refs": tuple(_dedup_ordered(axis_refs_list)),
                     "module_index": mod_idx,
@@ -3895,8 +3896,14 @@ def extract_protocol(
             layout_refs_list: list[str] = []
             item_addr: int | None = None
             item_size: int | None = None
+            item_addr_ext: int = 0
+            item_read_only: bool = False
+            item_char_kind: str = ""
+            item_elem_count: int | None = None
 
             if sec_name == "TYPEDEF_CHARACTERISTIC":
+                if len(toks) >= 3:
+                    item_char_kind = sanitize_text(toks[2][0]).upper()
                 if len(toks) >= 4:
                     rl_ref = sanitize_text(toks[3][0])
                     if rl_ref:
@@ -3905,6 +3912,37 @@ def extract_protocol(
                     cm_ref = sanitize_text(toks[5][0])
                     if cm_ref and cm_ref != "NO_COMPU_METHOD":
                         compu_refs_list.append(cm_ref)
+                td_num: int | None = None
+                td_dims: list[int] = []
+                idx_tc = 6
+                while idx_tc < len(toks):
+                    t_v, t_q = toks[idx_tc]
+                    if not t_q and t_v == "NUMBER" and idx_tc + 1 < len(toks):
+                        n_val = _parse_int(toks[idx_tc + 1][0])
+                        if n_val is not None and n_val > 0:
+                            td_num = n_val
+                        idx_tc += 2
+                        continue
+                    if not t_q and t_v == "MATRIX_DIM":
+                        idx_tc += 1
+                        while idx_tc < len(toks):
+                            dv = _parse_int(toks[idx_tc][0])
+                            if dv is None or dv <= 0:
+                                break
+                            td_dims.append(dv)
+                            idx_tc += 1
+                        continue
+                    if not t_q and t_v == "READ_ONLY":
+                        item_read_only = True
+                    idx_tc += 1
+                if td_dims:
+                    prod = 1
+                    for dv in td_dims:
+                        prod *= dv
+                    if 0 < prod <= MAX_ADDRESS_SPACE:
+                        item_elem_count = prod
+                elif td_num is not None and td_num <= MAX_ADDRESS_SPACE:
+                    item_elem_count = td_num
                 for child in sec.get("children", []):
                     if child.get("name") == "AXIS_DESCR":
                         atoks = _section_tokens(child)
@@ -3914,10 +3952,45 @@ def extract_protocol(
                                 compu_refs_list.append(ax_cm)
 
             elif sec_name == "TYPEDEF_MEASUREMENT":
+                td_dt = sanitize_text(toks[2][0]).upper() if len(toks) >= 3 else ""
                 if len(toks) >= 4:
                     cm_ref = sanitize_text(toks[3][0])
                     if cm_ref and cm_ref != "NO_COMPU_METHOD":
                         compu_refs_list.append(cm_ref)
+                td_dims_m: list[int] = []
+                td_arr_sz: int | None = None
+                idx_tm = 4
+                while idx_tm < len(toks):
+                    t_v, t_q = toks[idx_tm]
+                    if not t_q and t_v == "ARRAY_SIZE" and idx_tm + 1 < len(toks):
+                        av = _parse_int(toks[idx_tm + 1][0])
+                        if av is not None and av > 0:
+                            td_arr_sz = av
+                        idx_tm += 2
+                        continue
+                    if not t_q and t_v == "MATRIX_DIM":
+                        idx_tm += 1
+                        while idx_tm < len(toks):
+                            dv = _parse_int(toks[idx_tm][0])
+                            if dv is None or dv <= 0:
+                                break
+                            td_dims_m.append(dv)
+                            idx_tm += 1
+                        continue
+                    if not t_q and t_v == "READ_WRITE":
+                        item_read_only = False
+                    idx_tm += 1
+                dt_w = _DATATYPE_BYTES.get(td_dt)
+                if dt_w is not None:
+                    cnt = 1
+                    if td_dims_m:
+                        for dv in td_dims_m:
+                            cnt *= dv
+                    elif td_arr_sz is not None:
+                        cnt = td_arr_sz
+                    total_sz = dt_w * cnt
+                    if 0 < total_sz <= MAX_ADDRESS_SPACE:
+                        item_size = total_sz
 
             elif sec_name == "TYPEDEF_AXIS":
                 if len(toks) >= 4:
@@ -3957,6 +4030,7 @@ def extract_protocol(
                     a_val = _parse_int(toks[3][0])
                     if a_val is not None and 0 <= a_val < MAX_ADDRESS_SPACE:
                         item_addr = a_val
+                inst_dims: list[int] = []
                 idx_i = 3 if item_addr is None else 4
                 while idx_i < len(toks):
                     t_v, t_q = toks[idx_i]
@@ -3966,7 +4040,30 @@ def extract_protocol(
                             item_addr = a_val
                         idx_i += 2
                         continue
+                    if not t_q and t_v == "ECU_ADDRESS_EXTENSION" and idx_i + 1 < len(toks):
+                        e_val = _parse_int(toks[idx_i + 1][0])
+                        if e_val is not None and 0 <= e_val <= 0xFFFF:
+                            item_addr_ext = e_val
+                        idx_i += 2
+                        continue
+                    if not t_q and t_v == "MATRIX_DIM":
+                        idx_i += 1
+                        while idx_i < len(toks):
+                            dv = _parse_int(toks[idx_i][0])
+                            if dv is None or dv <= 0:
+                                break
+                            inst_dims.append(dv)
+                            idx_i += 1
+                        continue
+                    if not t_q and t_v == "READ_ONLY":
+                        item_read_only = True
                     idx_i += 1
+                if inst_dims:
+                    prod = 1
+                    for dv in inst_dims:
+                        prod *= dv
+                    if 0 < prod <= MAX_ADDRESS_SPACE:
+                        item_elem_count = prod
 
             elif sec_name == "BLOB":
                 if len(toks) >= 3:
@@ -3977,6 +4074,18 @@ def extract_protocol(
                     sz = _parse_int(toks[3][0])
                     if sz is not None and 0 < sz <= MAX_ADDRESS_SPACE:
                         item_size = sz
+                idx_b = 4
+                while idx_b < len(toks):
+                    t_v, t_q = toks[idx_b]
+                    if not t_q and t_v == "ECU_ADDRESS_EXTENSION" and idx_b + 1 < len(toks):
+                        e_val = _parse_int(toks[idx_b + 1][0])
+                        if e_val is not None and 0 <= e_val <= 0xFFFF:
+                            item_addr_ext = e_val
+                        idx_b += 2
+                        continue
+                    if not t_q and t_v == "READ_ONLY":
+                        item_read_only = True
+                    idx_b += 1
 
             elif sec_name == "OVERWRITE":
                 # OVERWRITE <Name> <AxisNumber> [CONVERSION <CM>] ...
@@ -4024,6 +4133,10 @@ def extract_protocol(
                     "layout_refs": rl_refs_tuple,
                     "address": item_addr,
                     "size": item_size,
+                    "address_extension": item_addr_ext,
+                    "read_only": item_read_only,
+                    "char_kind": item_char_kind,
+                    "elem_count": item_elem_count,
                 }
             )
 

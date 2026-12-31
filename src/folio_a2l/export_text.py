@@ -25,6 +25,11 @@ from .model import (
     SymbolReport,
     sanitize_text,
 )
+from .rule_catalog import (
+    build_rule_coverage,
+    resolve_rule,
+    rule_catalog_dicts,
+)
 
 __all__ = [
     "ACTIONABLE_OVERLAP_CODES",
@@ -1261,6 +1266,136 @@ def _append_audit_findings(lines: list[str], report: A2LReport) -> None:
     _append_audit_findings_from_data(lines, metrics, valid_findings)
 
 
+def _append_audit_v2_summary(lines: list[str], report: A2LReport) -> None:
+    """Append Audit v2 5-domain gates, untruncated code ledger, and actionable clusters."""
+    summary = getattr(report, "audit_summary", None)
+    if summary is None:
+        return
+    verdict = str(getattr(summary, "overall_verdict", "PASS") or "PASS").upper()
+    raw_by_code = getattr(summary, "raw_counts_by_code", None)
+    if not isinstance(raw_by_code, Mapping):
+        raw_by_code = {}
+    if verdict == "PASS" and not raw_by_code:
+        return
+
+    trunc_by_code = getattr(summary, "truncated_by_code", None)
+    if not isinstance(trunc_by_code, Mapping):
+        trunc_by_code = {}
+
+    lines.append("### Verification Gates (5 Domains)")
+    lines.append("")
+    lines.append(f"Overall Verdict: **{verdict}**")
+    lines.append("")
+    gate_rows: list[tuple[str, ...]] = []
+    for g in _safe_seq(getattr(summary, "gates", None)):
+        gate_rows.append(
+            (
+                _md_cell(getattr(g, "domain", "")),
+                _md_cell(getattr(g, "status", "PASS")),
+                str(_safe_nonneg_int(getattr(g, "error_count", 0))),
+                str(_safe_nonneg_int(getattr(g, "warning_count", 0))),
+                str(_safe_nonneg_int(getattr(g, "info_count", 0))),
+                str(_safe_nonneg_int(getattr(g, "actionable_clusters", 0))),
+                str(_safe_nonneg_int(getattr(g, "truncated_detail_rows", 0))),
+            )
+        )
+    if gate_rows:
+        lines.extend(
+            _md_table(
+                ("Domain", "Status", "Errors", "Warnings", "Info", "Actionable Clusters", "Capped Rows"),
+                gate_rows,
+            )
+        )
+        lines.append("")
+
+    if raw_by_code:
+        cov = build_rule_coverage(raw_by_code, trunc_by_code)
+        tier_counts = cov["criticality_counts"]
+        lines.append("### Criticality Summary (P0–P3)")
+        lines.append("")
+        lines.append(
+            f"Checked **{cov['total_rules']} rules**: "
+            f"**{cov['passed_rules']} passed**, **{cov['triggered_rules']} triggered** "
+            f"(P0 Blocker: {tier_counts['P0']}, P1 High: {tier_counts['P1']}, "
+            f"P2 Medium: {tier_counts['P2']}, P3 Info: {tier_counts['P3']})."
+        )
+        lines.append("")
+        lines.append("### Untruncated Code Accounting")
+        lines.append("")
+        code_rows: list[tuple[str, ...]] = []
+        for code, raw_cnt in raw_by_code.items():
+            rule = resolve_rule(str(code))
+            code_rows.append(
+                (
+                    _md_cell(rule.criticality),
+                    _md_cell(rule.rule_id),
+                    _md_cell(code),
+                    str(_safe_nonneg_int(raw_cnt)),
+                    str(_safe_nonneg_int(trunc_by_code.get(code, 0))),
+                )
+            )
+        lines.extend(_md_table(("Tier", "Rule ID", "Code", "Exact Total", "Capped Rows"), code_rows))
+        lines.append("")
+
+    islands = list(_safe_seq(getattr(summary, "island_clusters", None)))
+    if islands:
+        lines.append("### Actionable Root-Cause Clusters")
+        lines.append("")
+        max_md_clusters = 50
+        cl_rows: list[tuple[str, ...]] = []
+        for cl in islands[:max_md_clusters]:
+            addr_s = getattr(cl, "addr_start", None)
+            addr_e = getattr(cl, "addr_end", None)
+            if isinstance(addr_s, int) and not isinstance(addr_s, bool):
+                if isinstance(addr_e, int) and not isinstance(addr_e, bool) and addr_e > addr_s:
+                    span_txt = f"0x{addr_s:08X}..0x{addr_e:08X}"
+                else:
+                    span_txt = f"0x{addr_s:08X}"
+            else:
+                span_txt = "(global)"
+            hints = [str(h) for h in _safe_seq(getattr(cl, "forensics_summary", None)) if h]
+            hl = str(getattr(cl, "headline", "") or "")
+            detail = f"{hl} — {hints[0]}" if (hints and hints[0] not in hl) else hl
+            rule = resolve_rule(str(getattr(cl, "code", "")), str(getattr(cl, "severity", "")))
+            cl_rows.append(
+                (
+                    _md_cell(getattr(cl, "cluster_id", "")),
+                    _md_cell(f"{rule.criticality} · {rule.rule_id}"),
+                    _md_cell(getattr(cl, "severity", "")),
+                    _md_cell(getattr(cl, "domain", "")),
+                    _md_cell(getattr(cl, "code", "")),
+                    _md_cell(getattr(cl, "root_cause_tag", "")),
+                    str(_safe_nonneg_int(getattr(cl, "raw_finding_count", 0))),
+                    _md_cell(getattr(cl, "primary_symbol", "") or "-"),
+                    _md_cell(span_txt),
+                    _md_cell(detail),
+                )
+            )
+        lines.extend(
+            _md_table(
+                (
+                    "Cluster",
+                    "Rule",
+                    "Severity",
+                    "Domain",
+                    "Code",
+                    "Tag",
+                    "Raw Rows",
+                    "Primary Symbol",
+                    "Address Span",
+                    "Headline / Forensics",
+                ),
+                cl_rows,
+            )
+        )
+        if len(islands) > max_md_clusters:
+            lines.append("")
+            lines.append(
+                f"Showing top {max_md_clusters} of {len(islands)} cluster(s); export JSON or HTML for the full set."
+            )
+        lines.append("")
+
+
 def render_markdown_report(report: A2LReport) -> str:
     """Render an ``A2LReport`` into a structured UTF-8 Markdown document.
 
@@ -1287,6 +1422,7 @@ def render_markdown_report(report: A2LReport) -> str:
     _append_compu_and_layouts(lines, report)
     _append_protocol(lines, report)
     _append_audit_findings_from_data(lines, metrics, valid_findings)
+    _append_audit_v2_summary(lines, report)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
@@ -1395,6 +1531,28 @@ def render_json_report(report: A2LReport) -> str:
     if report is None:
         raise ValueError("A2L report must not be None")
     payload = report.to_dict()
+    av2 = payload.get("audit_summary")
+    if isinstance(av2, dict):
+        cov = build_rule_coverage(
+            av2.get("raw_counts_by_code"),
+            av2.get("truncated_by_code"),
+        )
+        av2["criticality_counts"] = cov["criticality_counts"]
+        av2["rule_counts"] = cov["rule_counts"]
+        av2["rule_coverage"] = {
+            "total_rules": cov["total_rules"],
+            "triggered_rules": cov["triggered_rules"],
+            "passed_rules": cov["passed_rules"],
+        }
+        for key in ("island_clusters", "pattern_clusters"):
+            items = av2.get(key)
+            if isinstance(items, list):
+                for cl in items:
+                    if isinstance(cl, dict):
+                        rule = resolve_rule(str(cl.get("code", "")), str(cl.get("severity", "")))
+                        cl["rule_id"] = rule.rule_id
+                        cl["criticality"] = rule.criticality
+        av2["rule_catalog"] = rule_catalog_dicts()
     return json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
 
