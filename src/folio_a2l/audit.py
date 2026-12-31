@@ -21,13 +21,16 @@ from folio_a2l.cache import (
     is_cache_disabled,
     store_cached_report,
 )
+from folio_a2l.clustering import build_audit_summary_v2
 from folio_a2l.model import (
     A2LReport,
     AuditFinding,
+    AuditSummaryV2,
     CompuMethodReport,
     DEFAULT_MAX_A2L_BYTES,
     HierarchyNode,
     MAX_ADDRESS_SPACE,
+    MAX_ERROR_CLUSTER_WITNESSES,
     MAX_OVERLAP_FINDINGS,
     MAX_OVERLAP_PEERS,
     MAX_PARSE_ERRORS,
@@ -1054,6 +1057,8 @@ def _root_link_base(link: str) -> str:
 
 def _detect_overlaps_impl(
     spans: list[dict[str, Any]],
+    *,
+    detail_out: dict[str, Any] | None = None,
 ) -> tuple[
     dict[int, int],
     dict[int, str],
@@ -1065,11 +1070,28 @@ def _detect_overlaps_impl(
     """Internal overlap engine returning exact actionable issue codes alongside the 5-tuple."""
     empty_stats: dict[str, int] = {
         "total_overlap_pairs": 0,
+        "total_error_overlap_pairs": 0,
+        "total_warning_overlap_pairs": 0,
         "total_alias_pairs": 0,
         "actionable_overlap_symbols": 0,
         "alias_overlap_symbols": 0,
     }
     if len(spans) < 2:
+        if detail_out is not None:
+            detail_out.update(
+                {
+                    "code_pairs": {},
+                    "witnesses": [],
+                    "err_extra_edges": [],
+                    "sym_err_cnt": {},
+                    "sym_warn_cnt": {},
+                    "sym_info_cnt": {},
+                    "sym_codes": {},
+                    "sym_info_codes": {},
+                    "act_peers_by_sym": {},
+                    "info_peers_by_sym": {},
+                }
+            )
         return {}, {}, {}, [], empty_stats, {}
 
     # Partition spans by (module_index, address_extension).
@@ -1085,9 +1107,13 @@ def _detect_overlaps_impl(
     sym_err_cnt: dict[int, int] = defaultdict(int)
     sym_warn_cnt: dict[int, int] = defaultdict(int)
     sym_info_cnt: dict[int, int] = defaultdict(int)
+    code_deg: dict[str, int] = defaultdict(int)
     sym_codes: dict[int, set[str]] = defaultdict(set)
+    sym_info_codes: dict[int, set[str]] = defaultdict(set)
     act_peers_by_sym: dict[int, set[str]] = defaultdict(set)
     info_peers_by_sym: dict[int, set[str]] = defaultdict(set)
+    witnesses: list[tuple[str, str, int, int, AuditFinding]] = []
+    err_extra_edges: list[tuple[int, int]] = []
 
     def _emit_finding(r1: _SpanRec, r2: _SpanRec) -> tuple[str, str] | None:
         """Classify canonical ordered pair (r1, r2) and push into bounded buffer if needed."""
@@ -1102,16 +1128,17 @@ def _detect_overlaps_impl(
             else (warn_findings if sev == "WARNING" else info_findings)
         )
         if len(buf) < MAX_OVERLAP_FINDINGS:
-            buf.append(
-                AuditFinding(
-                    severity=sev,
-                    code=code,
-                    symbol=a_rec.name,
-                    address=a_rec.start,
-                    line=a_rec.line_start or None,
-                    message=msg,
-                )
+            finding = AuditFinding(
+                severity=sev,
+                code=code,
+                symbol=a_rec.name,
+                address=a_rec.start,
+                line=a_rec.line_start or None,
+                message=msg,
             )
+            buf.append(finding)
+            if detail_out is not None:
+                witnesses.append((sev, code, a_rec.sym_idx, b_rec.sym_idx, finding))
         return sev, code
 
     def _record_peer_pair(r1: _SpanRec, r2: _SpanRec, is_actionable: bool) -> None:
@@ -1285,9 +1312,12 @@ def _detect_overlaps_impl(
                             continue
                         if c_rw:
                             sym_warn_cnt[r.sym_idx] += deg
+                            code_deg["ADDR_OVERLAP_BITFIELD_RW"] += deg
                             sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                         else:
                             sym_info_cnt[r.sym_idx] += deg
+                            code_deg["ADDR_BITFIELD_VIEW"] += deg
+                            sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                         _fill_peers_from_pool(r, reps, c_rw)
 
                     buf = warn_findings if c_rw else info_findings
@@ -1327,9 +1357,12 @@ def _detect_overlaps_impl(
                                     continue
                                 if is_warn:
                                     sym_warn_cnt[r.sym_idx] += deg
+                                    code_deg["ADDR_OVERLAP_BITFIELD_RW"] += deg
                                     sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                                 else:
                                     sym_info_cnt[r.sym_idx] += deg
+                                    code_deg["ADDR_BITFIELD_VIEW"] += deg
+                                    sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                                 _fill_peers_from_pool(r, reps2, is_warn)
                             for r in recs2:
                                 same_n = nc1.get(r.name, 0) if r.name else 0
@@ -1338,9 +1371,12 @@ def _detect_overlaps_impl(
                                     continue
                                 if is_warn:
                                     sym_warn_cnt[r.sym_idx] += deg
+                                    code_deg["ADDR_OVERLAP_BITFIELD_RW"] += deg
                                     sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                                 else:
                                     sym_info_cnt[r.sym_idx] += deg
+                                    code_deg["ADDR_BITFIELD_VIEW"] += deg
+                                    sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                                 _fill_peers_from_pool(r, reps1, is_warn)
 
                             buf = warn_findings if is_warn else info_findings
@@ -1519,9 +1555,12 @@ def _detect_overlaps_impl(
                                     deg_i = max(0, hit_rw + hit_ro - cross_sn_i)
                                 if deg_w > 0:
                                     sym_warn_cnt[r.sym_idx] += deg_w
+                                    code_deg["ADDR_OVERLAP_BITFIELD_RW"] += deg_w
                                     sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                                 if deg_i > 0:
                                     sym_info_cnt[r.sym_idx] += deg_i
+                                    code_deg["ADDR_BITFIELD_VIEW"] += deg_i
+                                    sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                                 need_act = (
                                     c_rw
                                     and deg_w > 0
@@ -1616,9 +1655,12 @@ def _detect_overlaps_impl(
                                     deg_i = max(0, hit_rw + hit_ro - cross_sn_i)
                                 if deg_w > 0:
                                     sym_warn_cnt[r.sym_idx] += deg_w
+                                    code_deg["ADDR_OVERLAP_BITFIELD_RW"] += deg_w
                                     sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                                 if deg_i > 0:
                                     sym_info_cnt[r.sym_idx] += deg_i
+                                    code_deg["ADDR_BITFIELD_VIEW"] += deg_i
+                                    sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                                 need_act = (
                                     c_rw
                                     and deg_w > 0
@@ -1791,12 +1833,14 @@ def _detect_overlaps_impl(
                         deg = len(m_rw) - (m_rw_nc.get(r.name, 0) if r.name else 0)
                         if deg > 0:
                             sym_warn_cnt[r.sym_idx] += deg
+                            code_deg["ADDR_OVERLAP_BITFIELD_RW"] += deg
                             sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                             _fill_peers_from_pool(r, m_rw_reps, True)
                     for r in m_rw:
                         deg = len(u_rw) - (u_rw_nc.get(r.name, 0) if r.name else 0)
                         if deg > 0:
                             sym_warn_cnt[r.sym_idx] += deg
+                            code_deg["ADDR_OVERLAP_BITFIELD_RW"] += deg
                             sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                             _fill_peers_from_pool(r, u_rw_reps, True)
                     if len(warn_findings) < MAX_OVERLAP_FINDINGS:
@@ -1822,11 +1866,15 @@ def _detect_overlaps_impl(
                         deg = len(right_list) - (right_nc.get(r.name, 0) if r.name else 0)
                         if deg > 0:
                             sym_info_cnt[r.sym_idx] += deg
+                            code_deg["ADDR_BITFIELD_VIEW"] += deg
+                            sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                             _fill_peers_from_pool(r, right_reps, False)
                     for r in right_list:
                         deg = len(left_list) - (left_nc.get(r.name, 0) if r.name else 0)
                         if deg > 0:
                             sym_info_cnt[r.sym_idx] += deg
+                            code_deg["ADDR_BITFIELD_VIEW"] += deg
+                            sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                             _fill_peers_from_pool(r, left_reps, False)
                     if len(info_findings) < MAX_OVERLAP_FINDINGS:
                         for rl in left_list:
@@ -1900,6 +1948,7 @@ def _detect_overlaps_impl(
                 # Override 3: sparse axis_refs pairs -> downgrade WARNING to INFO (ADDR_SUBVIEW).
                 seen_axis_exact: set[tuple[int, int]] = set()
                 axis_exact_pairs: list[tuple[_SpanRec, _SpanRec]] = []
+                axis_subview_cnt: dict[int, int] = defaultdict(int)
                 for ra in b_unmasked:
                     if not ra.axis_refs:
                         continue
@@ -1918,7 +1967,9 @@ def _detect_overlaps_impl(
                                 continue
                             axis_exact_pairs.append((ra, rb))
                             if ra.link and ra.link == rb.link and ra.link_off == rb.link_off:
-                                continue  # already downgraded by link override
+                                continue  # already downgraded by link override (ADDR_OVERLAP_ALIAS)
+                            axis_subview_cnt[ra.pos] += 1
+                            axis_subview_cnt[rb.pos] += 1
                             if _exact_unmasked_pair_is_warn(ra.exact_cat, rb.exact_cat):
                                 local_warn[ra.pos] -= 1
                                 local_warn[rb.pos] -= 1
@@ -1931,9 +1982,18 @@ def _detect_overlaps_impl(
                     i_c = local_info[r.pos]
                     if w_c > 0:
                         sym_warn_cnt[r.sym_idx] += w_c
+                        code_deg["ADDR_OVERLAP_CAL_EXACT"] += w_c
                         sym_codes[r.sym_idx].add("ADDR_OVERLAP_CAL_EXACT")
                     if i_c > 0:
                         sym_info_cnt[r.sym_idx] += i_c
+                        sv_c = min(i_c, axis_subview_cnt.get(r.pos, 0))
+                        al_c = i_c - sv_c
+                        if sv_c > 0:
+                            code_deg["ADDR_SUBVIEW"] += sv_c
+                            sym_info_codes[r.sym_idx].add("ADDR_SUBVIEW")
+                        if al_c > 0:
+                            code_deg["ADDR_OVERLAP_ALIAS"] += al_c
+                            sym_info_codes[r.sym_idx].add("ADDR_OVERLAP_ALIAS")
 
                 # Precompute compact representative pools per category (preserving cross-link diversity)
                 # plus per-category link buckets for O(1) cross-link actionable peer filling.
@@ -2590,14 +2650,18 @@ def _detect_overlaps_impl(
                 ic = max(0, stag_info.get(r.pos, 0))
                 if ec > 0:
                     sym_err_cnt[r.sym_idx] += ec
+                    code_deg["ADDR_OVERLAP_PARTIAL"] += ec
                     sym_codes[r.sym_idx].add("ADDR_OVERLAP_PARTIAL")
                     has_u_staggered_actionable = True
                 if wc > 0:
                     sym_warn_cnt[r.sym_idx] += wc
+                    code_deg["ADDR_OVERLAP_PARTIAL_MEAS"] += wc
                     sym_codes[r.sym_idx].add("ADDR_OVERLAP_PARTIAL_MEAS")
                     has_u_staggered_actionable = True
                 if ic > 0:
                     sym_info_cnt[r.sym_idx] += ic
+                    code_deg["ADDR_SUBVIEW"] += ic
+                    sym_info_codes[r.sym_idx].add("ADDR_SUBVIEW")
 
             # Emit bounded INFO findings and peers for discovered sparse staggered subviews.
             for p_rec, c_rec in u_subview_pairs:
@@ -2715,19 +2779,26 @@ def _detect_overlaps_impl(
                         ],
                         finding_buf: list[AuditFinding],
                         eligible_cnt: dict[int, int],
+                        *,
+                        extra_edges: list[tuple[int, int]] | None = None,
                     ) -> None:
-                        if not cur_link_map or len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                        def _budget_full() -> bool:
+                            if len(finding_buf) < MAX_OVERLAP_FINDINGS:
+                                return False
+                            return extra_edges is None or len(extra_edges) >= MAX_ERROR_CLUSTER_WITNESSES
+
+                        if not cur_link_map or _budget_full():
                             return
                         for act_s, act_e, _ar, _areps, act_link_map, _ in act_dict.values():
-                            if len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                            if _budget_full():
                                 return
                             act_enc_cur = act_s <= b_start and b_end <= act_e
                             cur_enc_act = b_start <= act_s and act_e <= b_end
                             for c_lk, c_grp in cur_link_map.items():
-                                if len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                                if _budget_full():
                                     return
                                 for a_lk, a_grp in act_link_map.items():
-                                    if len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                                    if _budget_full():
                                         return
                                     if c_lk and a_lk:
                                         if act_enc_cur and _is_struct_subview_link(a_lk, c_lk):
@@ -2735,29 +2806,50 @@ def _detect_overlaps_impl(
                                         if cur_enc_act and _is_struct_subview_link(c_lk, a_lk):
                                             continue
                                     for ra in c_grp:
-                                        if len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                                        if _budget_full():
                                             return
                                         if eligible_cnt.get(ra.pos, 0) <= 0:
                                             continue
                                         for rb in a_grp:
-                                            if len(finding_buf) >= MAX_OVERLAP_FINDINGS:
+                                            if _budget_full():
                                                 return
                                             if _is_u_subview_or_dup(ra, rb):
                                                 continue
-                                            _emit_finding(ra, rb)
+                                            if len(finding_buf) < MAX_OVERLAP_FINDINGS:
+                                                _emit_finding(ra, rb)
+                                            elif extra_edges is not None and len(extra_edges) < MAX_ERROR_CLUSTER_WITNESSES:
+                                                extra_edges.append((ra.sym_idx, rb.sym_idx))
 
                     # 1) Emit bounded ERROR findings (other x active_all, mro x active_other).
-                    if len(err_findings) < MAX_OVERLAP_FINDINGS:
+                    err_edges_arg = err_extra_edges if detail_out is not None else None
+                    if len(err_findings) < MAX_OVERLAP_FINDINGS or (
+                        err_edges_arg is not None and len(err_edges_arg) < MAX_ERROR_CLUSTER_WITNESSES
+                    ):
                         if cur_other_by_link:
                             _emit_b1_bucket_findings(
-                                cur_other_by_link, active_other_b, err_findings, stag_err
+                                cur_other_by_link,
+                                active_other_b,
+                                err_findings,
+                                stag_err,
+                                extra_edges=err_edges_arg,
                             )
                             _emit_b1_bucket_findings(
-                                cur_other_by_link, active_mro_b, err_findings, stag_err
+                                cur_other_by_link,
+                                active_mro_b,
+                                err_findings,
+                                stag_err,
+                                extra_edges=err_edges_arg,
                             )
-                        if cur_mro_by_link and len(err_findings) < MAX_OVERLAP_FINDINGS:
+                        if cur_mro_by_link and (
+                            len(err_findings) < MAX_OVERLAP_FINDINGS
+                            or (err_edges_arg is not None and len(err_edges_arg) < MAX_ERROR_CLUSTER_WITNESSES)
+                        ):
                             _emit_b1_bucket_findings(
-                                cur_mro_by_link, active_other_b, err_findings, stag_err
+                                cur_mro_by_link,
+                                active_other_b,
+                                err_findings,
+                                stag_err,
+                                extra_edges=err_edges_arg,
                             )
 
                     # 2) Emit bounded WARNING findings (mro x active_mro).
@@ -3039,18 +3131,24 @@ def _detect_overlaps_impl(
                                 if deg > 0:
                                     if is_warn:
                                         sym_warn_cnt[r.sym_idx] += deg
+                                        code_deg["ADDR_OVERLAP_BITFIELD_RW"] += deg
                                         sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                                     else:
                                         sym_info_cnt[r.sym_idx] += deg
+                                        code_deg["ADDR_BITFIELD_VIEW"] += deg
+                                        sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                                     _fill_peers_from_pool(r, reps2, is_warn)
                             for r in recs2:
                                 deg = k1 - (nc1.get(r.name, 0) if r.name else 0)
                                 if deg > 0:
                                     if is_warn:
                                         sym_warn_cnt[r.sym_idx] += deg
+                                        code_deg["ADDR_OVERLAP_BITFIELD_RW"] += deg
                                         sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                                     else:
                                         sym_info_cnt[r.sym_idx] += deg
+                                        code_deg["ADDR_BITFIELD_VIEW"] += deg
+                                        sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                                     _fill_peers_from_pool(r, reps1, is_warn)
                             buf = warn_findings if is_warn else info_findings
                             if len(buf) < MAX_OVERLAP_FINDINGS:
@@ -3100,11 +3198,17 @@ def _detect_overlaps_impl(
                     if r.writable:
                         if rw_c > 0:
                             sym_warn_cnt[r.sym_idx] += rw_c
+                            code_deg["ADDR_OVERLAP_BITFIELD_RW"] += rw_c
                             sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                         if ro_c > 0:
                             sym_info_cnt[r.sym_idx] += ro_c
+                            code_deg["ADDR_BITFIELD_VIEW"] += ro_c
+                            sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                     else:
-                        sym_info_cnt[r.sym_idx] += rw_c + ro_c
+                        tot_i = rw_c + ro_c
+                        sym_info_cnt[r.sym_idx] += tot_i
+                        code_deg["ADDR_BITFIELD_VIEW"] += tot_i
+                        sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
 
                 for r in m_recs:
                     rw_c, ro_c = m_enc_cnt.get(r.pos, (0, 0))
@@ -3114,11 +3218,17 @@ def _detect_overlaps_impl(
                     if r.writable:
                         if rw_c > 0:
                             sym_warn_cnt[r.sym_idx] += rw_c
+                            code_deg["ADDR_OVERLAP_BITFIELD_RW"] += rw_c
                             sym_codes[r.sym_idx].add("ADDR_OVERLAP_BITFIELD_RW")
                         if ro_c > 0:
                             sym_info_cnt[r.sym_idx] += ro_c
+                            code_deg["ADDR_BITFIELD_VIEW"] += ro_c
+                            sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
                     else:
-                        sym_info_cnt[r.sym_idx] += rw_c + ro_c
+                        tot_i = rw_c + ro_c
+                        sym_info_cnt[r.sym_idx] += tot_i
+                        code_deg["ADDR_BITFIELD_VIEW"] += tot_i
+                        sym_info_codes[r.sym_idx].add("ADDR_BITFIELD_VIEW")
 
                 # Bounded sweep-line witnesses (findings + peers) for U strictly encloses M.
                 if has_u_enc_m:
@@ -3388,6 +3498,9 @@ def _detect_overlaps_impl(
                                         sv_u_mro_cnt[ru_p] += 1
                                     sym_info_cnt[rm_obj.sym_idx] += 1
                                     sym_info_cnt[ru_obj.sym_idx] += 1
+                                    code_deg["ADDR_SUBVIEW"] += 2
+                                    sym_info_codes[rm_obj.sym_idx].add("ADDR_SUBVIEW")
+                                    sym_info_codes[ru_obj.sym_idx].add("ADDR_SUBVIEW")
                                     _record_peer_pair(rm_obj, ru_obj, False)
                                     if len(info_findings) < MAX_OVERLAP_FINDINGS:
                                         _emit_finding(rm_obj, ru_obj)
@@ -3452,6 +3565,7 @@ def _detect_overlaps_impl(
                                         )
                                         if deg > 0:
                                             sym_warn_cnt[rm.sym_idx] += deg
+                                            code_deg["ADDR_OVERLAP_PARTIAL_MEAS"] += deg
                                             sym_codes[rm.sym_idx].add("ADDR_OVERLAP_PARTIAL_MEAS")
                                             _fill_b4_act_peers(
                                                 rm,
@@ -3469,6 +3583,7 @@ def _detect_overlaps_impl(
                                         )
                                         if deg > 0:
                                             sym_warn_cnt[ru.sym_idx] += deg
+                                            code_deg["ADDR_OVERLAP_PARTIAL_MEAS"] += deg
                                             sym_codes[ru.sym_idx].add("ADDR_OVERLAP_PARTIAL_MEAS")
                                             _fill_b4_act_peers(
                                                 ru,
@@ -3497,6 +3612,7 @@ def _detect_overlaps_impl(
                                         )
                                         if deg > 0:
                                             sym_err_cnt[rm.sym_idx] += deg
+                                            code_deg["ADDR_OVERLAP_PARTIAL"] += deg
                                             sym_codes[rm.sym_idx].add("ADDR_OVERLAP_PARTIAL")
                                             _fill_b4_act_peers(
                                                 rm,
@@ -3514,6 +3630,7 @@ def _detect_overlaps_impl(
                                         )
                                         if deg > 0:
                                             sym_err_cnt[ru.sym_idx] += deg
+                                            code_deg["ADDR_OVERLAP_PARTIAL"] += deg
                                             sym_codes[ru.sym_idx].add("ADDR_OVERLAP_PARTIAL")
                                             _fill_b4_act_peers(
                                                 ru,
@@ -3522,16 +3639,28 @@ def _detect_overlaps_impl(
                                                 src_is_m=False,
                                                 has_subview=sv_u > 0,
                                             )
-                                    if len(err_findings) < MAX_OVERLAP_FINDINGS:
+                                    if len(err_findings) < MAX_OVERLAP_FINDINGS or (
+                                        detail_out is not None
+                                        and len(err_extra_edges) < MAX_ERROR_CLUSTER_WITNESSES
+                                    ):
                                         for rm in m_eq_recs:
-                                            if len(err_findings) >= MAX_OVERLAP_FINDINGS:
+                                            if len(err_findings) >= MAX_OVERLAP_FINDINGS and (
+                                                detail_out is None
+                                                or len(err_extra_edges) >= MAX_ERROR_CLUSTER_WITNESSES
+                                            ):
                                                 break
                                             for ru in ub_other:
-                                                if len(err_findings) >= MAX_OVERLAP_FINDINGS:
+                                                if len(err_findings) >= MAX_OVERLAP_FINDINGS and (
+                                                    detail_out is None
+                                                    or len(err_extra_edges) >= MAX_ERROR_CLUSTER_WITNESSES
+                                                ):
                                                     break
                                                 if (rm.name and rm.name == ru.name) or (rm.pos, ru.pos) in subview_m_u:
                                                     continue
-                                                _emit_finding(rm, ru)
+                                                if len(err_findings) < MAX_OVERLAP_FINDINGS:
+                                                    _emit_finding(rm, ru)
+                                                elif detail_out is not None and len(err_extra_edges) < MAX_ERROR_CLUSTER_WITNESSES:
+                                                    err_extra_edges.append((rm.sym_idx, ru.sym_idx))
                             else:
                                 # M is non-MRO -> ALL non-subview pairs with ub_recs are ERROR!
                                 ub_all_nc = ub_mro_nc + ub_other_nc
@@ -3545,6 +3674,7 @@ def _detect_overlaps_impl(
                                     )
                                     if deg > 0:
                                         sym_err_cnt[rm.sym_idx] += deg
+                                        code_deg["ADDR_OVERLAP_PARTIAL"] += deg
                                         sym_codes[rm.sym_idx].add("ADDR_OVERLAP_PARTIAL")
                                         _fill_b4_act_peers(
                                             rm,
@@ -3562,6 +3692,7 @@ def _detect_overlaps_impl(
                                     )
                                     if deg > 0:
                                         sym_err_cnt[ru.sym_idx] += deg
+                                        code_deg["ADDR_OVERLAP_PARTIAL"] += deg
                                         sym_codes[ru.sym_idx].add("ADDR_OVERLAP_PARTIAL")
                                         _fill_b4_act_peers(
                                             ru,
@@ -3570,21 +3701,34 @@ def _detect_overlaps_impl(
                                             src_is_m=False,
                                             has_subview=sv_u > 0,
                                         )
-                                if len(err_findings) < MAX_OVERLAP_FINDINGS:
+                                if len(err_findings) < MAX_OVERLAP_FINDINGS or (
+                                    detail_out is not None
+                                    and len(err_extra_edges) < MAX_ERROR_CLUSTER_WITNESSES
+                                ):
                                     for rm in m_eq_recs:
-                                        if len(err_findings) >= MAX_OVERLAP_FINDINGS:
+                                        if len(err_findings) >= MAX_OVERLAP_FINDINGS and (
+                                            detail_out is None
+                                            or len(err_extra_edges) >= MAX_ERROR_CLUSTER_WITNESSES
+                                        ):
                                             break
                                         for ru in ub_recs:
-                                            if len(err_findings) >= MAX_OVERLAP_FINDINGS:
+                                            if len(err_findings) >= MAX_OVERLAP_FINDINGS and (
+                                                detail_out is None
+                                                or len(err_extra_edges) >= MAX_ERROR_CLUSTER_WITNESSES
+                                            ):
                                                 break
                                             if (rm.name and rm.name == ru.name) or (rm.pos, ru.pos) in subview_m_u:
                                                 continue
-                                            _emit_finding(rm, ru)
+                                            if len(err_findings) < MAX_OVERLAP_FINDINGS:
+                                                _emit_finding(rm, ru)
+                                            elif detail_out is not None and len(err_extra_edges) < MAX_ERROR_CLUSTER_WITNESSES:
+                                                err_extra_edges.append((rm.sym_idx, ru.sym_idx))
 
     # Aggregate final per-symbol counts, severities, priority-ordered peers, and exact totals.
     overlap_counts: dict[int, int] = {}
     overlap_severity: dict[int, str] = {}
-    total_act_deg = 0
+    total_err_deg = 0
+    total_warn_deg = 0
     total_info_deg = 0
 
     all_sym_idxs = set(sym_err_cnt) | set(sym_warn_cnt) | set(sym_info_cnt)
@@ -3595,7 +3739,8 @@ def _detect_overlaps_impl(
         act_c = ec + wc
         if act_c > 0:
             overlap_counts[s_idx] = act_c
-            total_act_deg += act_c
+            total_err_deg += ec
+            total_warn_deg += wc
         if ic > 0:
             total_info_deg += ic
         if ec > 0:
@@ -3605,7 +3750,9 @@ def _detect_overlaps_impl(
         elif ic > 0:
             overlap_severity[s_idx] = "INFO"
 
-    total_overlap_pairs = total_act_deg // 2
+    total_error_overlap_pairs = total_err_deg // 2
+    total_warning_overlap_pairs = total_warn_deg // 2
+    total_overlap_pairs = (total_err_deg + total_warn_deg) // 2
     total_alias_pairs = total_info_deg // 2
     actionable_overlap_symbols = sum(
         1 for sev in overlap_severity.values() if sev in ("ERROR", "WARNING")
@@ -3658,10 +3805,29 @@ def _detect_overlaps_impl(
 
     stats: dict[str, int] = {
         "total_overlap_pairs": total_overlap_pairs,
+        "total_error_overlap_pairs": total_error_overlap_pairs,
+        "total_warning_overlap_pairs": total_warning_overlap_pairs,
         "total_alias_pairs": total_alias_pairs,
         "actionable_overlap_symbols": actionable_overlap_symbols,
         "alias_overlap_symbols": alias_overlap_symbols,
     }
+    if detail_out is not None:
+        detail_out.update(
+            {
+                "code_pairs": {
+                    code: deg // 2 for code, deg in code_deg.items() if deg > 0
+                },
+                "witnesses": witnesses,
+                "err_extra_edges": err_extra_edges,
+                "sym_err_cnt": dict(sym_err_cnt),
+                "sym_warn_cnt": dict(sym_warn_cnt),
+                "sym_info_cnt": dict(sym_info_cnt),
+                "sym_codes": {k: set(v) for k, v in sym_codes.items()},
+                "sym_info_codes": {k: set(v) for k, v in sym_info_codes.items()},
+                "act_peers_by_sym": {k: set(v) for k, v in act_peers_by_sym.items()},
+                "info_peers_by_sym": {k: set(v) for k, v in info_peers_by_sym.items()},
+            }
+        )
     return (
         overlap_counts,
         overlap_severity,
@@ -3714,6 +3880,7 @@ def audit_a2l_data(
     parser_diagnostics: list[ParserDiagnostic] | None = None,
     parse_error_total: int | None = None,
     audit_stats: dict[str, int] | None = None,
+    summary_out: dict[str, Any] | None = None,
 ) -> tuple[
     list[MemorySegmentReport],
     list[dict[str, Any]],
@@ -4768,6 +4935,7 @@ def audit_a2l_data(
             )
 
     # 10) Scoped address overlap detection & per-symbol/per-segment attribution.
+    overlap_detail: dict[str, Any] | None = {} if summary_out is not None else None
     (
         overlap_counts,
         overlap_severity_map,
@@ -4775,7 +4943,7 @@ def audit_a2l_data(
         overlap_findings,
         overlap_stats,
         overlap_sym_codes,
-    ) = _detect_overlaps_impl(overlap_spans)
+    ) = _detect_overlaps_impl(overlap_spans, detail_out=overlap_detail)
     findings.extend(overlap_findings)
     for s_idx, count in overlap_counts.items():
         if count > 0:
@@ -5190,6 +5358,8 @@ def audit_a2l_data(
     # 20) Populate uncapped audit statistics when requested.
     if audit_stats is not None:
         audit_stats["total_overlap_pairs"] = overlap_stats["total_overlap_pairs"]
+        audit_stats["total_error_overlap_pairs"] = overlap_stats["total_error_overlap_pairs"]
+        audit_stats["total_warning_overlap_pairs"] = overlap_stats["total_warning_overlap_pairs"]
         audit_stats["total_alias_pairs"] = overlap_stats["total_alias_pairs"]
         audit_stats["total_parse_errors"] = effective_parse_total
         audit_stats["actionable_overlap_symbols"] = overlap_stats["actionable_overlap_symbols"]
@@ -5205,6 +5375,16 @@ def audit_a2l_data(
             f.message,
         )
     )
+
+    if summary_out is not None:
+        summary_out["audit_summary"] = build_audit_summary_v2(
+            findings,
+            symbols,
+            record_layouts,
+            overlap_detail=overlap_detail,
+            total_seg_overlap_pairs=total_seg_overlap_pairs,
+            effective_parse_total=effective_parse_total,
+        )
 
     return (
         segments,
@@ -5330,6 +5510,7 @@ def analyze_a2l(
     )
 
     stats_out: dict[str, int] = {}
+    summary_out: dict[str, Any] = {}
     (
         segments,
         unmapped_ranges,
@@ -5359,6 +5540,7 @@ def analyze_a2l(
         parser_diagnostics=diagnostics,
         parse_error_total=parse_error_total,
         audit_stats=stats_out,
+        summary_out=summary_out,
     )
 
     kind_counter = Counter(sym.kind or sym.section for sym in symbols)
@@ -5374,6 +5556,7 @@ def analyze_a2l(
         else 0.0
     )
 
+    audit_summary_val: AuditSummaryV2 | None = summary_out.get("audit_summary")
     report = A2LReport(
         filename=sanitize_text(resolved_path.name),
         path=sanitize_text(str(resolved_path)),
@@ -5402,10 +5585,13 @@ def analyze_a2l(
         protocol=protocol,
         findings=findings,
         total_overlap_pairs=stats_out.get("total_overlap_pairs", 0),
+        total_error_overlap_pairs=stats_out.get("total_error_overlap_pairs", 0),
+        total_warning_overlap_pairs=stats_out.get("total_warning_overlap_pairs", 0),
         total_alias_pairs=stats_out.get("total_alias_pairs", 0),
         total_parse_errors=stats_out.get("total_parse_errors", 0),
         actionable_overlap_symbols=stats_out.get("actionable_overlap_symbols", 0),
         alias_overlap_symbols=stats_out.get("alias_overlap_symbols", 0),
+        audit_summary=audit_summary_val,
     )
     if content_hash is not None:
         store_cached_report(content_hash, report)

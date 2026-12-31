@@ -19,8 +19,11 @@ import zlib
 
 from folio_a2l.model import (
     A2LReport,
+    ActionableCluster,
     AuditFinding,
+    AuditSummaryV2,
     CompuMethodReport,
+    DomainGate,
     HierarchyNode,
     MemorySegmentReport,
     ProtocolReport,
@@ -45,7 +48,7 @@ __all__ = [
     "store_cached_report",
 ]
 
-CACHE_SCHEMA_VERSION: int = 1
+CACHE_SCHEMA_VERSION: int = 2
 MAX_RAM_CACHE_ENTRIES: int = 16
 MAX_DISK_CACHE_ENTRIES: int = 64
 MAX_DISK_CACHE_BYTES: int = 128 * 1024 * 1024
@@ -192,6 +195,26 @@ def _clone_protocol(proto: ProtocolReport) -> ProtocolReport:
     )
 
 
+def _clone_audit_summary(summary: AuditSummaryV2 | None) -> AuditSummaryV2 | None:
+    if summary is None:
+        return None
+    return AuditSummaryV2(
+        overall_verdict=summary.overall_verdict,
+        raw_counts_by_severity=dict(summary.raw_counts_by_severity),
+        raw_counts_by_code=dict(summary.raw_counts_by_code),
+        truncated_by_severity=dict(summary.truncated_by_severity),
+        truncated_by_code=dict(summary.truncated_by_code),
+        gates=summary.gates,
+        island_clusters=summary.island_clusters,
+        pattern_clusters=summary.pattern_clusters,
+        actionable_cluster_count=summary.actionable_cluster_count,
+        error_cluster_count=summary.error_cluster_count,
+        warning_cluster_count=summary.warning_cluster_count,
+        info_cluster_count=summary.info_cluster_count,
+        truncated_sentinel_count=summary.truncated_sentinel_count,
+    )
+
+
 def _clone_report(
     report: A2LReport,
     *,
@@ -231,11 +254,14 @@ def _clone_report(
         protocol=_clone_protocol(report.protocol),
         findings=list(report.findings),
         total_overlap_pairs=report.total_overlap_pairs,
+        total_error_overlap_pairs=report.total_error_overlap_pairs,
+        total_warning_overlap_pairs=report.total_warning_overlap_pairs,
         total_alias_pairs=report.total_alias_pairs,
         total_parse_errors=report.total_parse_errors,
         actionable_overlap_symbols=report.actionable_overlap_symbols,
         alias_overlap_symbols=report.alias_overlap_symbols,
         firmware=None,
+        audit_summary=_clone_audit_summary(report.audit_summary),
     )
 
 
@@ -421,13 +447,203 @@ def _serialize_report(report: A2LReport, content_hash: str) -> bytes:
             for f in report.findings
         ],
         "total_overlap_pairs": report.total_overlap_pairs,
+        "total_error_overlap_pairs": report.total_error_overlap_pairs,
+        "total_warning_overlap_pairs": report.total_warning_overlap_pairs,
         "total_alias_pairs": report.total_alias_pairs,
         "total_parse_errors": report.total_parse_errors,
         "actionable_overlap_symbols": report.actionable_overlap_symbols,
         "alias_overlap_symbols": report.alias_overlap_symbols,
+        "audit_summary": _serialize_audit_summary(report.audit_summary),
     }
     raw_json = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
     return zlib.compress(raw_json, level=1)
+
+
+def _serialize_cluster(cl: ActionableCluster) -> list[Any]:
+    return [
+        cl.cluster_id,
+        cl.severity,
+        cl.domain,
+        cl.code,
+        cl.root_cause_tag,
+        cl.headline,
+        cl.primary_symbol,
+        cl.record_layout,
+        cl.addr_start,
+        cl.addr_end,
+        cl.raw_finding_count,
+        list(cl.affected_symbols),
+        list(cl.forensics_summary),
+        [
+            [f.severity, f.code, f.symbol, f.address, f.line, f.message]
+            for f in cl.sample_findings
+        ],
+    ]
+
+
+def _serialize_audit_summary(summary: AuditSummaryV2 | None) -> list[Any] | None:
+    if summary is None:
+        return None
+    return [
+        summary.overall_verdict,
+        summary.raw_counts_by_severity,
+        summary.raw_counts_by_code,
+        summary.truncated_by_severity,
+        summary.truncated_by_code,
+        [
+            [
+                g.domain,
+                g.status,
+                g.error_count,
+                g.warning_count,
+                g.info_count,
+                g.actionable_clusters,
+                g.truncated_detail_rows,
+            ]
+            for g in summary.gates
+        ],
+        [_serialize_cluster(cl) for cl in summary.island_clusters],
+        [_serialize_cluster(cl) for cl in summary.pattern_clusters],
+        summary.actionable_cluster_count,
+        summary.error_cluster_count,
+        summary.warning_cluster_count,
+        summary.info_cluster_count,
+        summary.truncated_sentinel_count,
+    ]
+
+
+def _is_strict_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
+def _load_int_dict(raw: Any) -> dict[str, int] | None:
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, int] = {}
+    for k, v in raw.items():
+        if not isinstance(k, str) or not _is_strict_int(v):
+            return None
+        out[k] = v
+    return out
+
+
+def _load_clusters(rows: Any) -> tuple[ActionableCluster, ...] | None:
+    if not isinstance(rows, list):
+        return None
+    out: list[ActionableCluster] = []
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 14:
+            return None
+        addr_s = row[8]
+        addr_e = row[9]
+        if addr_s is not None and not _is_strict_int(addr_s):
+            return None
+        if addr_e is not None and not _is_strict_int(addr_e):
+            return None
+        if not _is_strict_int(row[10]):
+            return None
+        if (
+            not isinstance(row[11], list)
+            or not isinstance(row[12], list)
+            or not isinstance(row[13], list)
+        ):
+            return None
+        samples: list[AuditFinding] = []
+        for frow in row[13]:
+            if not isinstance(frow, list) or len(frow) != 6:
+                return None
+            if frow[3] is not None and not _is_strict_int(frow[3]):
+                return None
+            if frow[4] is not None and not _is_strict_int(frow[4]):
+                return None
+            samples.append(
+                AuditFinding(
+                    severity=str(frow[0]),
+                    code=str(frow[1]),
+                    symbol=str(frow[2]),
+                    address=frow[3],
+                    line=frow[4],
+                    message=str(frow[5]),
+                )
+            )
+        out.append(
+            ActionableCluster(
+                cluster_id=str(row[0]),
+                severity=str(row[1]),
+                domain=str(row[2]),
+                code=str(row[3]),
+                root_cause_tag=str(row[4]),
+                headline=str(row[5]),
+                primary_symbol=str(row[6]),
+                record_layout=str(row[7]),
+                addr_start=addr_s,
+                addr_end=addr_e,
+                raw_finding_count=row[10],
+                affected_symbols=tuple(str(s) for s in row[11]),
+                forensics_summary=tuple(str(s) for s in row[12]),
+                sample_findings=tuple(samples),
+            )
+        )
+    return tuple(out)
+
+
+def _deserialize_audit_summary(raw: Any) -> tuple[bool, AuditSummaryV2 | None]:
+    """Return ``(ok, summary_or_none)``; ``ok=False`` indicates corrupt payload."""
+    if raw is None:
+        return (True, None)
+    if not isinstance(raw, list) or len(raw) != 13:
+        return (False, None)
+    if not isinstance(raw[0], str):
+        return (False, None)
+    raw_sev = _load_int_dict(raw[1])
+    raw_code = _load_int_dict(raw[2])
+    trunc_sev = _load_int_dict(raw[3])
+    trunc_code = _load_int_dict(raw[4])
+    if raw_sev is None or raw_code is None or trunc_sev is None or trunc_code is None:
+        return (False, None)
+    if not isinstance(raw[5], list):
+        return (False, None)
+    gates: list[DomainGate] = []
+    for grow in raw[5]:
+        if not isinstance(grow, list) or len(grow) != 7:
+            return (False, None)
+        if not all(_is_strict_int(grow[i]) for i in (2, 3, 4, 5, 6)):
+            return (False, None)
+        gates.append(
+            DomainGate(
+                domain=str(grow[0]),
+                status=str(grow[1]),
+                error_count=grow[2],
+                warning_count=grow[3],
+                info_count=grow[4],
+                actionable_clusters=grow[5],
+                truncated_detail_rows=grow[6],
+            )
+        )
+    islands = _load_clusters(raw[6])
+    patterns = _load_clusters(raw[7])
+    if islands is None or patterns is None:
+        return (False, None)
+    if not all(_is_strict_int(raw[i]) for i in (8, 9, 10, 11, 12)):
+        return (False, None)
+    return (
+        True,
+        AuditSummaryV2(
+            overall_verdict=raw[0],
+            raw_counts_by_severity=raw_sev,
+            raw_counts_by_code=raw_code,
+            truncated_by_severity=trunc_sev,
+            truncated_by_code=trunc_code,
+            gates=tuple(gates),
+            island_clusters=islands,
+            pattern_clusters=patterns,
+            actionable_cluster_count=raw[8],
+            error_cluster_count=raw[9],
+            warning_cluster_count=raw[10],
+            info_cluster_count=raw[11],
+            truncated_sentinel_count=raw[12],
+        ),
+    )
 
 
 def _deserialize_report(raw_compressed: bytes, expected_hash: str) -> A2LReport | None:
@@ -629,6 +845,14 @@ def _deserialize_report(raw_compressed: bytes, expected_hash: str) -> A2LReport 
         if len(findings) != len(data["findings"]):
             return None
 
+        raw_err_ov = data["total_error_overlap_pairs"]
+        raw_warn_ov = data["total_warning_overlap_pairs"]
+        if not (_is_strict_int(raw_err_ov) and _is_strict_int(raw_warn_ov)):
+            return None
+        summary_ok, audit_summary = _deserialize_audit_summary(data.get("audit_summary"))
+        if not summary_ok:
+            return None
+
         return A2LReport(
             filename="",
             path="",
@@ -657,11 +881,14 @@ def _deserialize_report(raw_compressed: bytes, expected_hash: str) -> A2LReport 
             protocol=protocol,
             findings=findings,
             total_overlap_pairs=int(data["total_overlap_pairs"]),
+            total_error_overlap_pairs=raw_err_ov,
+            total_warning_overlap_pairs=raw_warn_ov,
             total_alias_pairs=int(data["total_alias_pairs"]),
             total_parse_errors=int(data["total_parse_errors"]),
             actionable_overlap_symbols=int(data["actionable_overlap_symbols"]),
             alias_overlap_symbols=int(data["alias_overlap_symbols"]),
             firmware=None,
+            audit_summary=audit_summary,
         )
     except (KeyError, IndexError, TypeError, ValueError):
         return None

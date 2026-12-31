@@ -18,10 +18,19 @@ MAX_SNIPPET_CHARS: int = 4096
 MAX_OVERLAP_FINDINGS: int = 200
 MAX_OVERLAP_PEERS: int = 16
 MAX_PARSE_ERRORS: int = 200
+MAX_ERROR_CLUSTER_WITNESSES: int = 5000
+MAX_ACTIONABLE_CLUSTERS: int = 500
 UNMAPPED_CLUSTER_GAP: int = 0x1000
 MAX_ADDRESS_SPACE: int = 1 << 64
 MAX_ALIGNMENT_BYTES: int = 64
 SEVERITY_RANK: dict[str, int] = {"ERROR": 0, "WARNING": 1, "INFO": 2}
+AUDIT_DOMAIN_ORDER: tuple[str, ...] = (
+    "FIRMWARE",
+    "A2L_STRUCTURE",
+    "A2L_OVERLAPS",
+    "CROSS_FORENSICS",
+    "CAL_SANITY",
+)
 
 # Linear, non-backtracking regexes for terminal/control/bidi sanitization.
 # Note: Inner negated classes exclude \x1b and \x80-\x9f (C1 controls) so repeated
@@ -329,6 +338,58 @@ class AuditFinding:
     message: str
 
 
+@dataclass(frozen=True, slots=True)
+class ActionableCluster:
+    """Deterministic root-cause cluster aggregating one or more raw findings."""
+
+    cluster_id: str
+    severity: str
+    domain: str
+    code: str
+    root_cause_tag: str
+    headline: str
+    primary_symbol: str
+    record_layout: str
+    addr_start: int | None
+    addr_end: int | None
+    raw_finding_count: int
+    affected_symbols: tuple[str, ...]
+    forensics_summary: tuple[str, ...]
+    sample_findings: tuple[AuditFinding, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DomainGate:
+    """Per-domain verification gate summary with exact untruncated counts."""
+
+    domain: str
+    status: str
+    error_count: int
+    warning_count: int
+    info_count: int
+    actionable_clusters: int
+    truncated_detail_rows: int
+
+
+@dataclass(frozen=True, slots=True)
+class AuditSummaryV2:
+    """Untruncated per-severity/per-code accounting, clustering, and 5-domain gates."""
+
+    overall_verdict: str
+    raw_counts_by_severity: dict[str, int]
+    raw_counts_by_code: dict[str, int]
+    truncated_by_severity: dict[str, int]
+    truncated_by_code: dict[str, int]
+    gates: tuple[DomainGate, ...]
+    island_clusters: tuple[ActionableCluster, ...]
+    pattern_clusters: tuple[ActionableCluster, ...]
+    actionable_cluster_count: int
+    error_cluster_count: int
+    warning_cluster_count: int
+    info_cluster_count: int
+    truncated_sentinel_count: int = 0
+
+
 def _to_json_safe(value: Any) -> Any:
     """Recursively convert values into strict RFC 8259 JSON-compatible Python data."""
     if value is None or isinstance(value, (bool, int, str)):
@@ -385,11 +446,14 @@ class A2LReport:
     protocol: ProtocolReport = field(default_factory=ProtocolReport)
     findings: list[AuditFinding] = field(default_factory=list)
     total_overlap_pairs: int = 0
+    total_error_overlap_pairs: int = 0
+    total_warning_overlap_pairs: int = 0
     total_alias_pairs: int = 0
     total_parse_errors: int = 0
     actionable_overlap_symbols: int = 0
     alias_overlap_symbols: int = 0
     firmware: Any | None = None
+    audit_summary: AuditSummaryV2 | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize report into strict RFC 8259 JSON-compatible dicts and lists."""
