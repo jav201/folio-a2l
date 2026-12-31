@@ -25,6 +25,11 @@ from .model import (
     SymbolReport,
     sanitize_text,
 )
+from .rule_catalog import (
+    build_rule_coverage,
+    resolve_rule,
+    rule_catalog_dicts,
+)
 
 __all__ = [
     "ACTIONABLE_OVERLAP_CODES",
@@ -1304,18 +1309,32 @@ def _append_audit_v2_summary(lines: list[str], report: A2LReport) -> None:
         lines.append("")
 
     if raw_by_code:
+        cov = build_rule_coverage(raw_by_code, trunc_by_code)
+        tier_counts = cov["criticality_counts"]
+        lines.append("### Criticality Summary (P0–P3)")
+        lines.append("")
+        lines.append(
+            f"Checked **{cov['total_rules']} rules**: "
+            f"**{cov['passed_rules']} passed**, **{cov['triggered_rules']} triggered** "
+            f"(P0 Blocker: {tier_counts['P0']}, P1 High: {tier_counts['P1']}, "
+            f"P2 Medium: {tier_counts['P2']}, P3 Info: {tier_counts['P3']})."
+        )
+        lines.append("")
         lines.append("### Untruncated Code Accounting")
         lines.append("")
         code_rows: list[tuple[str, ...]] = []
         for code, raw_cnt in raw_by_code.items():
+            rule = resolve_rule(str(code))
             code_rows.append(
                 (
+                    _md_cell(rule.criticality),
+                    _md_cell(rule.rule_id),
                     _md_cell(code),
                     str(_safe_nonneg_int(raw_cnt)),
                     str(_safe_nonneg_int(trunc_by_code.get(code, 0))),
                 )
             )
-        lines.extend(_md_table(("Code", "Exact Total", "Capped Rows"), code_rows))
+        lines.extend(_md_table(("Tier", "Rule ID", "Code", "Exact Total", "Capped Rows"), code_rows))
         lines.append("")
 
     islands = list(_safe_seq(getattr(summary, "island_clusters", None)))
@@ -1337,9 +1356,11 @@ def _append_audit_v2_summary(lines: list[str], report: A2LReport) -> None:
             hints = [str(h) for h in _safe_seq(getattr(cl, "forensics_summary", None)) if h]
             hl = str(getattr(cl, "headline", "") or "")
             detail = f"{hl} — {hints[0]}" if (hints and hints[0] not in hl) else hl
+            rule = resolve_rule(str(getattr(cl, "code", "")), str(getattr(cl, "severity", "")))
             cl_rows.append(
                 (
                     _md_cell(getattr(cl, "cluster_id", "")),
+                    _md_cell(f"{rule.criticality} · {rule.rule_id}"),
                     _md_cell(getattr(cl, "severity", "")),
                     _md_cell(getattr(cl, "domain", "")),
                     _md_cell(getattr(cl, "code", "")),
@@ -1354,6 +1375,7 @@ def _append_audit_v2_summary(lines: list[str], report: A2LReport) -> None:
             _md_table(
                 (
                     "Cluster",
+                    "Rule",
                     "Severity",
                     "Domain",
                     "Code",
@@ -1509,6 +1531,28 @@ def render_json_report(report: A2LReport) -> str:
     if report is None:
         raise ValueError("A2L report must not be None")
     payload = report.to_dict()
+    av2 = payload.get("audit_summary")
+    if isinstance(av2, dict):
+        cov = build_rule_coverage(
+            av2.get("raw_counts_by_code"),
+            av2.get("truncated_by_code"),
+        )
+        av2["criticality_counts"] = cov["criticality_counts"]
+        av2["rule_counts"] = cov["rule_counts"]
+        av2["rule_coverage"] = {
+            "total_rules": cov["total_rules"],
+            "triggered_rules": cov["triggered_rules"],
+            "passed_rules": cov["passed_rules"],
+        }
+        for key in ("island_clusters", "pattern_clusters"):
+            items = av2.get(key)
+            if isinstance(items, list):
+                for cl in items:
+                    if isinstance(cl, dict):
+                        rule = resolve_rule(str(cl.get("code", "")), str(cl.get("severity", "")))
+                        cl["rule_id"] = rule.rule_id
+                        cl["criticality"] = rule.criticality
+        av2["rule_catalog"] = rule_catalog_dicts()
     return json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
 

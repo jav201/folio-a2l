@@ -23,6 +23,7 @@ FORBIDDEN_UI_MODULES = frozenset({"textual"})
 NON_UI_FILENAMES = (
     "__init__.py",
     "model.py",
+    "rule_catalog.py",
     "clustering.py",
     "cache.py",
     "parser.py",
