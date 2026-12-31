@@ -27,6 +27,7 @@ __all__ = [
     "OVERLAP_CODE_SEVERITY",
     "build_audit_summary_v2",
     "classify_finding_domain",
+    "merge_firmware_audit_into_summary",
 ]
 
 OVERLAP_CODE_SEVERITY: dict[str, str] = {
@@ -976,4 +977,306 @@ def build_audit_summary_v2(
         warning_cluster_count=warn_cl_cnt,
         info_cluster_count=info_cl_cnt,
         truncated_sentinel_count=sentinel_count,
+    )
+
+
+_FW_DOMAINS: frozenset[str] = frozenset({"FIRMWARE", "CROSS_FORENSICS", "CAL_SANITY"})
+
+
+def _enrich_overlap_cluster_with_s19_proof(
+    cl: ActionableCluster,
+    overlap_s19_proofs: dict[str, tuple[str, tuple[str, ...]]],
+) -> ActionableCluster:
+    """Attach live S19 forensic proof strings and verdict tag to an ADDR_OVERLAP_PARTIAL cluster."""
+    if not overlap_s19_proofs or cl.code != "ADDR_OVERLAP_PARTIAL" or cl.severity != "ERROR":
+        return cl
+    matched: tuple[str, tuple[str, ...]] | None = overlap_s19_proofs.get(cl.primary_symbol)
+    if matched is None:
+        for sym_nm in cl.affected_symbols:
+            if sym_nm in overlap_s19_proofs:
+                matched = overlap_s19_proofs[sym_nm]
+                break
+    if matched is None:
+        return cl
+    verdict_tag, proof_hints = matched
+    merged_hints: list[str] = []
+    for h in (*proof_hints, *cl.forensics_summary):
+        if h and h not in merged_hints and len(merged_hints) < _MAX_FORENSIC_HINTS:
+            merged_hints.append(h)
+    return ActionableCluster(
+        cluster_id=cl.cluster_id,
+        severity=cl.severity,
+        domain=cl.domain,
+        code=cl.code,
+        root_cause_tag=verdict_tag or cl.root_cause_tag,
+        headline=cl.headline,
+        primary_symbol=cl.primary_symbol,
+        record_layout=cl.record_layout,
+        addr_start=cl.addr_start,
+        addr_end=cl.addr_end,
+        raw_finding_count=cl.raw_finding_count,
+        affected_symbols=cl.affected_symbols,
+        forensics_summary=tuple(merged_hints),
+        sample_findings=cl.sample_findings,
+    )
+
+
+def merge_firmware_audit_into_summary(
+    base_summary: AuditSummaryV2 | None,
+    base_findings: list[AuditFinding],
+    fw_findings: list[AuditFinding],
+    symbols: list[SymbolReport],
+    record_layouts: list[RecordLayoutReport],
+    *,
+    fw_exact_code_counts: dict[str, int] | None = None,
+    fw_code_severity: dict[str, str] | None = None,
+    overlap_s19_proofs: dict[str, tuple[str, tuple[str, ...]]] | None = None,
+) -> AuditSummaryV2:
+    """Return a new AuditSummaryV2 merging firmware/cross-forensic findings into base_summary.
+
+    Preserves 100% of untruncated A2L_STRUCTURE and A2L_OVERLAPS counts, truncation
+    deltas, and overlap islands from ``base_summary`` (even when loaded from cache v2),
+    strips any prior firmware-domain entries so re-pairing is idempotent, and enriches
+    ``ADDR_OVERLAP_PARTIAL`` clusters with live S19 header/trailer proofs.
+    """
+    clean_base_findings = [
+        f
+        for f in base_findings
+        if f.code == "FINDINGS_TRUNCATED" or classify_finding_domain(f.code) not in _FW_DOMAINS
+    ]
+    if base_summary is None:
+        base_summary = build_audit_summary_v2(clean_base_findings, symbols, record_layouts)
+
+    # Separate firmware sentinels from real firmware findings.
+    fw_sentinels = sum(1 for f in fw_findings if f.code == "FINDINGS_TRUNCATED")
+    fw_non_sentinel = [f for f in fw_findings if f.code != "FINDINGS_TRUNCATED"]
+
+    # Keep A2L-only per-code & truncation maps from base_summary (idempotent across re-pairing).
+    a2l_raw_by_code: dict[str, int] = {
+        c: cnt
+        for c, cnt in base_summary.raw_counts_by_code.items()
+        if classify_finding_domain(c) not in _FW_DOMAINS
+    }
+    a2l_trunc_by_code: dict[str, int] = {
+        c: cnt
+        for c, cnt in base_summary.truncated_by_code.items()
+        if classify_finding_domain(c) not in _FW_DOMAINS
+    }
+
+    # Recover exact A2L-only per-domain severity totals from base_summary.gates.
+    dom_exact_sev: dict[str, dict[str, int]] = {
+        dom: {"ERROR": 0, "WARNING": 0, "INFO": 0} for dom in AUDIT_DOMAIN_ORDER
+    }
+    dom_truncated: dict[str, int] = {dom: 0 for dom in AUDIT_DOMAIN_ORDER}
+    for gate in base_summary.gates:
+        if gate.domain in dom_exact_sev and gate.domain not in _FW_DOMAINS:
+            dom_exact_sev[gate.domain] = {
+                "ERROR": gate.error_count,
+                "WARNING": gate.warning_count,
+                "INFO": gate.info_count,
+            }
+            dom_truncated[gate.domain] = gate.truncated_detail_rows
+
+    # Count emitted and exact untruncated firmware findings.
+    fw_emitted_by_code: Counter[str] = Counter()
+    fw_sev_lookup: dict[str, str] = dict(fw_code_severity or {})
+    for f in fw_non_sentinel:
+        fw_emitted_by_code[f.code] += 1
+        fw_sev_lookup.setdefault(f.code, f.severity if f.severity in SEVERITY_RANK else "INFO")
+
+    fw_raw_by_code: dict[str, int] = dict(fw_emitted_by_code)
+    if fw_exact_code_counts:
+        for code, exact_cnt in fw_exact_code_counts.items():
+            if exact_cnt > 0:
+                fw_raw_by_code[code] = max(fw_emitted_by_code.get(code, 0), int(exact_cnt))
+
+    merged_raw_code_map = dict(a2l_raw_by_code)
+    merged_trunc_code_map = dict(a2l_trunc_by_code)
+
+    for code, raw_cnt in fw_raw_by_code.items():
+        if raw_cnt <= 0:
+            continue
+        merged_raw_code_map[code] = raw_cnt
+        sev = fw_sev_lookup.get(code, "INFO")
+        if sev not in SEVERITY_RANK:
+            sev = "INFO"
+        dom = classify_finding_domain(code)
+        dom_exact_sev[dom][sev] += raw_cnt
+        omitted = raw_cnt - fw_emitted_by_code.get(code, 0)
+        if omitted > 0:
+            merged_trunc_code_map[code] = omitted
+            dom_truncated[dom] += omitted
+
+    raw_counts_by_code = dict(
+        sorted(merged_raw_code_map.items(), key=lambda kv: (-kv[1], kv[0]))
+    )
+    truncated_by_code = dict(
+        sorted(merged_trunc_code_map.items(), key=lambda kv: (-kv[1], kv[0]))
+    )
+
+    raw_counts_by_severity: dict[str, int] = {
+        sev: sum(dom_exact_sev[dom][sev] for dom in AUDIT_DOMAIN_ORDER)
+        for sev in ("ERROR", "WARNING", "INFO")
+    }
+
+    # Exact truncated_by_severity: exact raw totals minus emitted non-sentinel findings.
+    a2l_emitted_by_sev: dict[str, int] = {"ERROR": 0, "WARNING": 0, "INFO": 0}
+    for f in clean_base_findings:
+        if f.code == "FINDINGS_TRUNCATED":
+            continue
+        sev = f.severity if f.severity in a2l_emitted_by_sev else "INFO"
+        a2l_emitted_by_sev[sev] += 1
+    fw_emitted_by_sev: dict[str, int] = {"ERROR": 0, "WARNING": 0, "INFO": 0}
+    for f in fw_non_sentinel:
+        sev = f.severity if f.severity in fw_emitted_by_sev else "INFO"
+        fw_emitted_by_sev[sev] += 1
+
+    truncated_by_severity: dict[str, int] = {
+        sev: max(0, raw_counts_by_severity[sev] - (a2l_emitted_by_sev[sev] + fw_emitted_by_sev[sev]))
+        for sev in ("ERROR", "WARNING", "INFO")
+    }
+
+    # Build firmware clusters (island + pattern), reconciling any capped CROSS_* counts.
+    def _build_fw_clusters(mode: str) -> list[ActionableCluster]:
+        raw_cl = _build_non_overlap_clusters(
+            mode=mode,
+            non_overlap_findings=fw_non_sentinel,
+            raw_counts_by_code=raw_counts_by_code,
+            symbols=symbols,
+        )
+        # Reconcile any capped firmware code whose exact raw count exceeds emitted count.
+        out_cl: list[ActionableCluster] = []
+        emitted_in_code: Counter[str] = Counter()
+        for cl in raw_cl:
+            emitted_in_code[cl.code] += cl.raw_finding_count
+        omitted_rem: dict[str, int] = {
+            c: max(0, fw_raw_by_code[c] - emitted_in_code.get(c, 0))
+            for c in fw_raw_by_code
+            if fw_raw_by_code[c] > emitted_in_code.get(c, 0)
+        }
+        reconciled: set[str] = set()
+        for cl in raw_cl:
+            extra = omitted_rem.get(cl.code, 0)
+            if extra > 0 and cl.code not in reconciled and (
+                cl.severity != "ERROR" or mode == "pattern"
+            ):
+                reconciled.add(cl.code)
+                new_cnt = cl.raw_finding_count + extra
+                headline = sanitize_text(
+                    f"{cl.code}: {new_cnt} finding(s) ({extra} omitted past detail cap)"
+                )
+                out_cl.append(
+                    ActionableCluster(
+                        cluster_id=cl.cluster_id,
+                        severity=cl.severity,
+                        domain=cl.domain,
+                        code=cl.code,
+                        root_cause_tag=cl.root_cause_tag,
+                        headline=headline,
+                        primary_symbol=cl.primary_symbol,
+                        record_layout=cl.record_layout,
+                        addr_start=cl.addr_start,
+                        addr_end=cl.addr_end,
+                        raw_finding_count=new_cnt,
+                        affected_symbols=cl.affected_symbols,
+                        forensics_summary=cl.forensics_summary,
+                        sample_findings=cl.sample_findings,
+                    )
+                )
+            else:
+                out_cl.append(cl)
+        for code, extra in sorted(omitted_rem.items()):
+            if extra > 0 and code not in reconciled:
+                sev = fw_sev_lookup.get(code, "WARNING")
+                dom = classify_finding_domain(code)
+                out_cl.append(
+                    ActionableCluster(
+                        cluster_id="",
+                        severity=sev,
+                        domain=dom,
+                        code=code,
+                        root_cause_tag=f"PATTERN:{code}" if (mode == "pattern" and sev != "ERROR") else code,
+                        headline=sanitize_text(
+                            f"{code}: {extra} additional truncated finding(s)"
+                        ),
+                        primary_symbol=code,
+                        record_layout="",
+                        addr_start=None,
+                        addr_end=None,
+                        raw_finding_count=extra,
+                        affected_symbols=(),
+                        forensics_summary=(
+                            sanitize_text(f"{extra} finding(s) omitted past detail cap."),
+                        ),
+                        sample_findings=(),
+                    )
+                )
+        return out_cl
+
+    proofs = overlap_s19_proofs or {}
+    a2l_islands = [
+        _enrich_overlap_cluster_with_s19_proof(cl, proofs)
+        for cl in base_summary.island_clusters
+        if cl.domain not in _FW_DOMAINS
+    ]
+    a2l_patterns = [
+        _enrich_overlap_cluster_with_s19_proof(cl, proofs)
+        for cl in base_summary.pattern_clusters
+        if cl.domain not in _FW_DOMAINS
+    ]
+
+    island_clusters = _sort_and_number_clusters(
+        a2l_islands + _build_fw_clusters("island"), prefix="C"
+    )
+    pattern_clusters = _sort_and_number_clusters(
+        a2l_patterns + _build_fw_clusters("pattern"), prefix="C"
+    )
+
+    gates_list: list[DomainGate] = []
+    for dom in AUDIT_DOMAIN_ORDER:
+        e_cnt = dom_exact_sev[dom]["ERROR"]
+        w_cnt = dom_exact_sev[dom]["WARNING"]
+        i_cnt = dom_exact_sev[dom]["INFO"]
+        act_cl = sum(
+            1
+            for cl in island_clusters
+            if cl.domain == dom and cl.severity in ("ERROR", "WARNING")
+        )
+        status = "BLOCK" if e_cnt > 0 else ("WARN" if w_cnt > 0 else "PASS")
+        gates_list.append(
+            DomainGate(
+                domain=dom,
+                status=status,
+                error_count=e_cnt,
+                warning_count=w_cnt,
+                info_count=i_cnt,
+                actionable_clusters=act_cl,
+                truncated_detail_rows=dom_truncated[dom],
+            )
+        )
+
+    overall_verdict = (
+        "BLOCK"
+        if raw_counts_by_severity["ERROR"] > 0
+        else ("WARN" if raw_counts_by_severity["WARNING"] > 0 else "PASS")
+    )
+    err_cl_cnt = sum(1 for cl in island_clusters if cl.severity == "ERROR")
+    warn_cl_cnt = sum(1 for cl in island_clusters if cl.severity == "WARNING")
+    info_cl_cnt = sum(1 for cl in island_clusters if cl.severity == "INFO")
+
+    base_sentinels = sum(1 for f in clean_base_findings if f.code == "FINDINGS_TRUNCATED")
+    return AuditSummaryV2(
+        overall_verdict=overall_verdict,
+        raw_counts_by_severity=raw_counts_by_severity,
+        raw_counts_by_code=raw_counts_by_code,
+        truncated_by_severity=truncated_by_severity,
+        truncated_by_code=truncated_by_code,
+        gates=tuple(gates_list),
+        island_clusters=island_clusters,
+        pattern_clusters=pattern_clusters,
+        actionable_cluster_count=err_cl_cnt + warn_cl_cnt,
+        error_cluster_count=err_cl_cnt,
+        warning_cluster_count=warn_cl_cnt,
+        info_cluster_count=info_cl_cnt,
+        truncated_sentinel_count=base_sentinels + fw_sentinels,
     )
